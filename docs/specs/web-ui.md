@@ -8,6 +8,8 @@ Sidecar / CLI flags (also `crew-server.exe` / `crew serve`): `--cwd <dir>` `--po
 
 ## HTTP
 
+Routes live in `apps/web/src/routes/*`; `http.ts` handles auth, JSON, and errors once. A foreign `Host`, `Origin`, or cross-site request is 403 before routing (`ADR-0064`). A body that is not a JSON object is 400.
+
 | Method | Path | What |
 |---|---|---|
 | GET | `/api/health` | `{ ok: true, version }` |

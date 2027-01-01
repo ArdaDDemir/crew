@@ -16,16 +16,17 @@ Breaking: `feat!:` or a `BREAKING CHANGE:` footer. In 0.x that is a **minor** bu
 
 ## Architecture decisions
 
-Irreversible choices go in `docs/adr/` as the next `NNNN-kebab.md` (index: `docs/adr/README.md`, currently **0064**). Accepted ADRs are not rewritten; supersede or qualify them.
+Irreversible choices go in `docs/adr/` as the next `NNNN-kebab.md` (index: `docs/adr/README.md`, next is **0065**). Accepted ADRs are not rewritten; supersede or qualify them.
 
-User-visible change: a bullet under `CHANGELOG.md` `[Unreleased]`. Current version is root `package.json` (**0.11.0**). Release ritual: `docs/versioning.md`.
+User-visible change: a bullet under `CHANGELOG.md` `[Unreleased]`. The current version is in the root `package.json`. Release ritual: `docs/versioning.md`.
 
 ## Tests
 
 TDD: failing test first, then minimal production code. Domain tests do not call OpenRouter. Use a scripted fake provider.
 
 ```
-bun test
+bun run check   # typecheck + tests, same as CI
+bun run demo    # the office without an API key
 bun run ui
 ```
 
