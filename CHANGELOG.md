@@ -4,6 +4,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [`do
 
 ## [Unreleased]
 
+## [0.14.0] - 2027-01-01
+
 ### Security
 
 - **Install** in the browser office checks the release signature before it runs anything. It used to download and run whatever https address the request named. Crew.exe already checked.
@@ -20,6 +22,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [`do
 ### Fixed
 
 - The settings button failed in a second chat with the same person.
+- The line under a room's name was cut off in a narrow window.
 
 ## [0.13.0] - 2027-01-01
 
