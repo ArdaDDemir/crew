@@ -7,6 +7,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [`do
 ### Added
 
 - **Replay** plays the last job of a room again, in the thread and on the floor, with pause, speed, and a position bar. It reads the log: no model is called and no file changes ([ADR-0072](docs/adr/0072-replay-from-the-log.md)). Also as `/replay`.
+- **Several accounts for Claude Code, Codex, Grok, and OpenCode**, each a sign-in or an API key. Settings → Providers has the list and the default; a person can have another account. Signing in happens in the CLI's own window, and Crew never changes accounts by itself ([ADR-0073](docs/adr/0073-several-accounts-for-a-cli.md)).
+
+### Changed
+
+- People with Claude Code and no model use `sonnet`, which is always the newest one. The model list has the current Claude models.
+
+### Fixed
+
+- People with Claude Code failed with "unknown option '-m'". Crew now uses `--model`.
+- Codex people failed in a folder without git.
+- A short connection loss ended a Codex turn, although Codex tries again by itself.
+- With an MCP server enabled, Codex, Grok, and OpenCode people got a flag they do not know and failed. Only Claude Code gets the MCP servers now.
 
 ## [0.15.0] - 2027-01-01
 

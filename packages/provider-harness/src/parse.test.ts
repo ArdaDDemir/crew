@@ -68,3 +68,9 @@ test("parses OpenCode run --format json text parts", () => {
   ).toEqual({ type: "error", message: "rate limited upstream" });
   expect(parseHarnessLine("opencode", '{"type":"tool_use"}')).toBeNull();
 });
+
+test("a lost connection that Codex tries again is not an error yet", () => {
+  const row = (message: string) => parseHarnessLine("codex", JSON.stringify({ type: "error", message }));
+  expect(row("Reconnecting... 1/5 (stream closed)")).toBeNull();
+  expect(row("unexpected status 401 Unauthorized")).toEqual({ type: "error", message: "unexpected status 401 Unauthorized" });
+});

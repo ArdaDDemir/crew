@@ -4,6 +4,7 @@ import { attachDiscordHost } from "./discord-attach";
 import { foreignRequest } from "./guard";
 import { createHost, type Host } from "./host";
 import { dispatch, json, messageOf, type Route } from "./http";
+import { accountRoutes } from "./routes/accounts";
 import { chatRoutes } from "./routes/chat";
 import { officeRoutes } from "./routes/office";
 import { orgRoutes } from "./routes/org";
@@ -11,7 +12,7 @@ import { settingsRoutes } from "./routes/settings";
 
 export { ndjsonStream } from "./streams";
 
-export const routes: Route[] = [...officeRoutes, ...orgRoutes, ...chatRoutes, ...settingsRoutes];
+export const routes: Route[] = [...officeRoutes, ...orgRoutes, ...chatRoutes, ...settingsRoutes, ...accountRoutes];
 
 export type ServerOpts = {
   cwd?: string;

@@ -62,7 +62,7 @@ The rest are in the [decision records](docs/adr/README.md).
 
 - Channels, direct messages between people, and split panes
 - A model, personality, standing orders, and [`SKILL.md`](docs/specs/skills.md) skills for each person
-- OpenRouter or any OpenAI-compatible API, or the Claude, Codex, Grok, and OpenCode CLIs you already have
+- OpenRouter or any OpenAI-compatible API, or the Claude, Codex, Grok, and OpenCode CLIs you already have, with several accounts or API keys for each
 - MCP servers over stdio or HTTP
 - An isolated browser the agents can use
 - A receipt under each reply: files changed, lines added and removed, commands run

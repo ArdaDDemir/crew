@@ -9,6 +9,7 @@ import {
   syncBotFallback,
   vendorLogo,
 } from "./model-picker.js";
+import { paintAccounts, refreshAccounts } from "./settings-accounts.js";
 import { fillJobs } from "./settings-jobs.js";
 import { fillSettingsSelects } from "./settings-models.js";
 import { state } from "./state.js";
@@ -34,6 +35,7 @@ function providerFileFromCards() {
 }
 
 export function paintProviderCards() {
+  paintAccounts();
   const cards = state.bootstrap?.providerCards ?? [];
   const file = state.bootstrap?.providers ?? {};
   const orPill = document.getElementById("prov-openrouter-pill");
@@ -54,7 +56,6 @@ export function paintProviderCards() {
     const bin = card.querySelector("[data-prov-bin]");
     const status = card.querySelector("[data-prov-status]");
     const pill = card.querySelector("[data-prov-pill]");
-    const login = card.querySelector("[data-prov-login]");
     const enabled = Boolean(row?.enabled ?? slot.enabled);
     if (on) on.checked = enabled;
     if (bin && document.activeElement !== bin) bin.value = row?.binary || slot.binary || "";
@@ -73,9 +74,6 @@ export function paintProviderCards() {
     if (pill) {
       pill.textContent =
         st === "ready" ? "Ready" : st === "installed" ? "Installed" : st === "missing" ? "Missing" : "Off";
-    }
-    if (login) {
-      login.textContent = row?.login ? `Log in: ${row.login}` : "";
     }
     const mark = card.querySelector(".provider-mark");
     if (mark && !mark.dataset.ink) {
@@ -115,6 +113,7 @@ export async function refreshProviderHealth() {
     const data = await (await api("/api/providers/health")).json();
     if (Array.isArray(data.cards)) state.bootstrap.providerCards = data.cards;
     paintProviderCards();
+    await refreshAccounts();
     const botModel = document.getElementById("bot-model");
     if (document.getElementById("bot-modal")?.open && botModel) {
       const cur = readImplPicker(botModel);
@@ -148,7 +147,7 @@ document.querySelector("[data-settings-panel='providers']")?.addEventListener("k
   ev.target.closest("[data-harness]")?.querySelector("[data-prov-custom-add]")?.click();
 });
 document.querySelector("[data-settings-panel='providers']")?.addEventListener("change", (ev) => {
-  if (!ev.target.closest("[data-harness]")) return;
+  if (!ev.target.closest("[data-harness]") || ev.target.closest(".accounts")) return;
   if (ev.target.matches("[data-prov-custom]")) return;
   const card = ev.target.closest("[data-harness]");
   if (ev.target.matches("[data-prov-on]") && ev.target.checked) card.classList.add("open");

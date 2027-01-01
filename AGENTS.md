@@ -74,7 +74,7 @@ apps/web               local UI adapter (Bun.serve); providers, jobs, mcp json
 apps/demo              scripted office, no key; also takes the README screenshot
 apps/discord           Discord Gateway in / webhook out (`ADR-0049`)
 apps/desktop           Crew.exe (Tauri + WebView2); sidecar is compiled `apps/web`
-docs/adr               decisions (immutable once accepted; next is 0073)
+docs/adr               decisions (immutable once accepted; next is 0074)
 docs/specs             wire contracts
 ```
 

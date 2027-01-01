@@ -5,6 +5,7 @@ import { api } from "./api.js";
 import { ico, randomId } from "./dom.js";
 import { iconPickers, paintFace } from "./icon-picker.js";
 import { fillImplPicker, fillModelSelect, syncBotFallback } from "./model-picker.js";
+import { fillAccountSelect } from "./settings-accounts.js";
 import { paneOpen } from "./panes.js";
 import { displayName, faceFor } from "./people.js";
 import { fillBotRooms } from "./person-sheet.js";
@@ -225,6 +226,7 @@ export function openCreate(kind) {
     document.getElementById("bot-orders").value = "";
     iconPickers.bot?.set("");
     fillImplPicker(document.getElementById("bot-model"), "", null, "workspace default");
+    fillAccountSelect("");
     fillModelSelect(document.getElementById("bot-fallback"), "", "workspace fallback");
     syncBotFallback();
     fillModelSelect(document.getElementById("bot-title-model"), "", "Jobs Title default");

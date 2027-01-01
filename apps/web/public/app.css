@@ -905,6 +905,21 @@ dialog.modal:not([open]) { display: none; }
 .provider-card[data-status="installed"] .provider-pill { background: var(--brass-wash); color: var(--brass-soft); }
 .provider-card[data-status="missing"] .provider-pill { background: var(--stop-fill); color: var(--stop); }
 
+.account-list { margin: 0; padding: 0; list-style: none; }
+.account { display: flex; align-items: center; gap: 6px; min-height: 38px; }
+.account + .account { border-top: 1px solid var(--line); }
+.account-pick { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; cursor: pointer; }
+.account-pick input[type="radio"] { flex: none; width: 16px; height: 16px; min-height: 0; margin: 0; padding: 0; accent-color: var(--brass); }
+.account-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-state { color: var(--go); font-size: var(--t-s); }
+.account-state.off { color: var(--muted); }
+.account-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin: 6px 0; padding: 12px; border-radius: var(--r-m); background: var(--lift); }
+.provider-card .account-form :is(input, select) { background: var(--bg); }
+.account-field { display: grid; gap: 4px; color: var(--muted); font-size: var(--t-s); }
+.account-field[hidden], .account-add[hidden] { display: none; }
+.account-field :is(input, select) { color: var(--text); font-size: var(--t-m); }
+.account-actions { display: flex; gap: 6px; grid-column: 1 / -1; }
+
 .custom-chips, .allowed-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .custom-chip, .allowed-chips button { padding: 4px 10px; border: 0; border-radius: var(--r-s); background: var(--lift-2); font: var(--t-xs) var(--mono); }
 .custom-chip:hover, .allowed-chips button:hover { background: var(--stop-fill); color: var(--stop-text); }

@@ -9,6 +9,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium, type Browser, type Page } from "playwright";
+import { defaultProviders, saveProviders } from "../../web/src/providers";
 import { DEMO_PROMPT, startDemo } from "./demo";
 
 let browser: Browser;
@@ -257,6 +258,37 @@ test("opening another room ends a replay", async () => {
     await page.waitForTimeout(1500); // the next steps would have come by now
     expect(await page.locator("#pane-0 .msg").count()).toBe(0);
     expect(await page.locator("#pane-0 .composer").isVisible()).toBe(true);
+  });
+});
+
+test("a second account for a CLI can be given to one person", async () => {
+  await office(async (page, url, cwd) => {
+    // any program that exists stands in for Claude Code
+    saveProviders(cwd, { ...defaultProviders(), claude: { enabled: true, binary: process.execPath } });
+    await page.goto(url);
+    await page.getByText("Settings", { exact: true }).click();
+    await page.getByRole("button", { name: "Providers" }).or(page.getByRole("tab", { name: "Providers" })).first().click();
+    const card = page.locator("#prov-claude");
+    await card.locator(".account-add").click();
+    await card.getByLabel("Name").fill("Side project");
+    await card.getByLabel("How it pays").selectOption("key");
+    await card.getByLabel("Key", { exact: true }).fill("sample-key-1234");
+    await card.locator(".account-form .primary").click();
+    await card.getByText("Key samp…1234").waitFor();
+    await page.keyboard.press("Escape");
+
+    const sheet = page.locator("#bot-modal");
+    const open = () => page.evaluate(() => import("/office/person-sheet.js" as string).then((m) => m.openBotSettings("coder")));
+    await open();
+    await sheet.locator(".model-picker-btn").first().waitFor();
+    expect(await sheet.getByLabel("Account").isVisible()).toBe(false); // OpenRouter has none
+    await sheet.locator("#bot-model").selectOption("harness:claude", { force: true });
+    await sheet.getByLabel("Account").selectOption({ label: "Side project" });
+    await sheet.getByRole("button", { name: "Save" }).click();
+    await sheet.waitFor({ state: "hidden" });
+    await open();
+    await sheet.getByLabel("Account").waitFor();
+    expect(await sheet.getByLabel("Account").inputValue()).toBe("side-project");
   });
 });
 

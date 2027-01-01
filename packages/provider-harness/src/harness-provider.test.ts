@@ -98,3 +98,26 @@ test("OpenCode exit failure surfaces the stderr detail", async () => {
   }
   expect(errors).toEqual(["OpenCode exited 1: Error: Model not found: bogus/model"]);
 });
+
+test("an account changes the environment of the CLI, and its name is in the error", async () => {
+  let env: Record<string, string> | undefined;
+  const provider = new HarnessCliProvider({
+    kind: "claude",
+    binary: "claude",
+    cwd: "/proj",
+    account: { name: "Work", dir: "/accounts/work", key: "k" },
+    writePrompt: async () => "/tmp/p.txt",
+    unlinkPrompt: async () => {},
+    run: async function* (_argv, opts) {
+      env = opts.env;
+      // what Claude Code 2.1 prints for a wrong key
+      yield '{"type":"assistant","error":"authentication_failed","message":{"content":[{"type":"text","text":"Invalid API key"}]}}';
+      yield '{"type":"result","subtype":"success","is_error":true,"result":"Invalid API key"}';
+    },
+  });
+  const events = [];
+  for await (const e of provider.complete({ model: "sonnet", messages: [{ role: "user", content: "hi" }] })) events.push(e);
+  expect(events).toEqual([{ type: "error", message: 'Claude account "Work": Invalid API key' }, { type: "done" }]);
+  expect(env?.CLAUDE_CONFIG_DIR).toBe("/accounts/work");
+  expect(env?.ANTHROPIC_API_KEY).toBe("k");
+});

@@ -377,6 +377,10 @@
           <select id="bot-fallback"></select>
         </section>
       </div>
+      <section class="field" hidden>
+        <p class="field-label">Account <button type="button" class="help" data-tip="Which account of this CLI pays for this person's turns. Add accounts in Settings, Providers.">?</button></p>
+        <select id="bot-account" aria-label="Account"></select>
+      </section>
       <section class="field">
         <p class="field-label">Reasoning effort <button type="button" class="help" data-tip="How hard the model thinks. Default = the provider's own choice; some models ignore effort entirely. OpenRouter turns send reasoning_effort; OpenCode turns send --variant.">?</button></p>
         <select id="bot-effort">
@@ -552,14 +556,14 @@
             <label class="check-row"><input type="checkbox" data-prov-on /> Enable</label>
           </header>
           <div class="provider-body">
-            <input data-prov-bin placeholder="Binary path (optional)" spellcheck="false" />
+            <p class="field-label">Program</p>
+            <input data-prov-bin placeholder="Found by itself. A path here wins." aria-label="Path of the program" spellcheck="false" />
             <p class="field-label">Custom models</p>
             <div class="custom-chips" data-prov-customs></div>
             <div class="custom-add">
               <input data-prov-custom placeholder="e.g. claude-opus-4-7" spellcheck="false" />
               <button type="button" class="ghost" data-prov-custom-add>Add</button>
             </div>
-            <p class="field-hint" data-prov-login></p>
           </div>
         </article>
         <article class="provider-card" id="prov-codex" data-harness="codex">
@@ -573,14 +577,14 @@
             <label class="check-row"><input type="checkbox" data-prov-on /> Enable</label>
           </header>
           <div class="provider-body">
-            <input data-prov-bin placeholder="Binary path (optional)" spellcheck="false" />
+            <p class="field-label">Program</p>
+            <input data-prov-bin placeholder="Found by itself. A path here wins." aria-label="Path of the program" spellcheck="false" />
             <p class="field-label">Custom models</p>
             <div class="custom-chips" data-prov-customs></div>
             <div class="custom-add">
               <input data-prov-custom placeholder="e.g. gpt-5.6-sol" spellcheck="false" />
               <button type="button" class="ghost" data-prov-custom-add>Add</button>
             </div>
-            <p class="field-hint" data-prov-login></p>
           </div>
         </article>
         <article class="provider-card" id="prov-grok" data-harness="grok">
@@ -594,14 +598,14 @@
             <label class="check-row"><input type="checkbox" data-prov-on /> Enable</label>
           </header>
           <div class="provider-body">
-            <input data-prov-bin placeholder="Binary path (optional)" spellcheck="false" />
+            <p class="field-label">Program</p>
+            <input data-prov-bin placeholder="Found by itself. A path here wins." aria-label="Path of the program" spellcheck="false" />
             <p class="field-label">Custom models</p>
             <div class="custom-chips" data-prov-customs></div>
             <div class="custom-add">
               <input data-prov-custom placeholder="Model id" spellcheck="false" />
               <button type="button" class="ghost" data-prov-custom-add>Add</button>
             </div>
-            <p class="field-hint" data-prov-login></p>
           </div>
         </article>
         <article class="provider-card" id="prov-opencode" data-harness="opencode">
@@ -615,14 +619,14 @@
             <label class="check-row"><input type="checkbox" data-prov-on /> Enable</label>
           </header>
           <div class="provider-body">
-            <input data-prov-bin placeholder="Binary path (optional)" spellcheck="false" />
+            <p class="field-label">Program</p>
+            <input data-prov-bin placeholder="Found by itself. A path here wins." aria-label="Path of the program" spellcheck="false" />
             <p class="field-label">Custom models</p>
             <div class="custom-chips" data-prov-customs></div>
             <div class="custom-add">
               <input data-prov-custom placeholder="Model id" spellcheck="false" />
               <button type="button" class="ghost" data-prov-custom-add>Add</button>
             </div>
-            <p class="field-hint" data-prov-login></p>
           </div>
         </article>
         <button type="button" class="ghost" id="prov-recheck">Recheck health</button>

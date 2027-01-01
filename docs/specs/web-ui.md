@@ -47,6 +47,10 @@ Routes live in `apps/web/src/routes/*`; `http.ts` handles auth, JSON, and errors
 | GET/PUT | `/api/mcp` | `.crew/mcp.json` `{ servers: [{ name, enabled, command, args, env, url, headers }] }`. Stdio or HTTP. Max 8. Missing file → `[]` |
 | GET | `/api/mcp/tools` | `{ tools: [{ name, description }] }` from live initialize + `tools/list`, plus `mcp_<server>_resources_*` / `_prompts_*` when advertised (`ADR-0038`). Dead servers skipped |
 | PUT | `/api/jobs` | same shape. `botId` null or an existing bot (not reserved). `harness` null or `claude\|codex\|grok\|opencode`. 400 on bad id. Writes `.crew/jobs.json` (not `config.json`) |
+| GET | `/api/accounts` | per CLI `{ defaultId, accounts: [{ id, name, kind: login\|key, vendor?, key?, signedIn, plan? }] }`. `key` is only its ends. `computer` is always first. Bootstrap has the same list without `signedIn` (`ADR-0073`) |
+| POST | `/api/accounts/:cli` | `{ name, kind, key?, vendor? }`. 400 on a bad key or a sign-in token |
+| PATCH DELETE | `/api/accounts/:cli/:id` | `{ key }` or `{ default: true }`. DELETE: 409 while a person here uses it, 400 for the default; deletes its folder |
+| POST | `/api/accounts/:cli/:id/sign-in` | opens the CLI's own sign-in in a terminal (Windows) → `{ opened, command }` |
 | GET/PUT | `/api/dm-prefs` | `.crew/dm-prefs.json` `{ archived, deleted, modes }`. Deleted omitted from bootstrap `dms`; archived flagged. `modes[threadId]` is that DM's permission mode (`ADR-0041`). JSONL stays |
 | POST | `/api/thread-title` | `{ kind, id }` appends `thread.titled` (last wins). Title job is not a channel wake |
 | GET/PUT | `/api/floor` | channel furniture `{ channelId, furniture: [{ id, kind, x, y }] }`. Kinds `plant\|lamp\|sofa\|shelf\|rug`. Max 24. GET `?id=`. PUT `{ id, furniture }`. Unknown channel 400. Guest PUT 403 (`ADR-0059`) |

@@ -10,6 +10,7 @@ import {
 } from "./model-picker.js";
 import { paneOpen } from "./panes.js";
 import { renderRail } from "./rail.js";
+import { fillAccountSelect } from "./settings-accounts.js";
 import { clearSkillForm, renderSkills, setSkillOpenEnabled } from "./skills.js";
 import { els, state } from "./state.js";
 import { paintEmptyWorkspace, repaintBriefs } from "./thread.js";
@@ -62,6 +63,7 @@ export async function openBotSettings(id) {
       "workspace default",
       data.harnessModel,
     );
+    fillAccountSelect(data.harnessAccount ?? "");
     ensureProviderModels().then(() => {
       if (state.editBotId !== id) return;
       fillImplPicker(
@@ -137,6 +139,7 @@ document.getElementById("bot-form").addEventListener("submit", async (ev) => {
     titleModel: document.getElementById("bot-title-model").value,
     harness: impl.harness,
     harnessModel: impl.harness ? impl.harnessModel || "" : null,
+    harnessAccount: (impl.harness && document.getElementById("bot-account").value) || null,
     effort: document.getElementById("bot-effort")?.value ?? "",
   };
   if (!impl.harness) patch.model = impl.model;

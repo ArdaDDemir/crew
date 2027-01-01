@@ -2,6 +2,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ChatEvent, ChatRequest, Provider } from "@crew/core";
+import { accountEnv, withEnv, type HarnessAccount } from "./account";
 import { buildHarnessArgv, type CrewPermissionMode, type HarnessKind } from "./argv";
 import { isClaudeSuccessResult, parseHarnessLine } from "./parse";
 import { flattenHarnessPrompt } from "./prompt";
@@ -17,6 +18,8 @@ export type HarnessCliOptions = {
   unlinkPrompt?: (path: string) => Promise<void>;
   mode?: CrewPermissionMode;
   mcpConfigPath?: string;
+  /** Without one the CLI uses the login of the computer. */
+  account?: HarnessAccount & { name: string };
 };
 
 export class HarnessCliProvider implements Provider {
@@ -30,6 +33,7 @@ export class HarnessCliProvider implements Provider {
   private readonly unlinkPrompt: (path: string) => Promise<void>;
   private readonly mode: CrewPermissionMode;
   private readonly mcpConfigPath?: string;
+  private readonly account?: HarnessAccount & { name: string };
 
   constructor(opts: HarnessCliOptions) {
     this.kind = opts.kind;
@@ -41,6 +45,7 @@ export class HarnessCliProvider implements Provider {
     this.unlinkPrompt = opts.unlinkPrompt ?? unlinkPromptFile;
     this.mode = opts.mode ?? "auto-accept";
     this.mcpConfigPath = opts.mcpConfigPath;
+    this.account = opts.account;
   }
 
   async *complete(req: ChatRequest): AsyncIterable<ChatEvent> {
@@ -59,7 +64,8 @@ export class HarnessCliProvider implements Provider {
         mcpConfigPath: this.mcpConfigPath,
         effort: req.effort,
       });
-      const stream = this.run(argv, { cwd: this.cwd, signal: this.signal });
+      const env = this.account && withEnv(process.env, accountEnv(this.kind, this.account));
+      const stream = this.run(argv, { cwd: this.cwd, env, signal: this.signal });
       for await (const line of stream) {
         const event = parseHarnessLine(this.kind, line);
         if (!event) continue;
@@ -67,20 +73,29 @@ export class HarnessCliProvider implements Provider {
           continue;
         }
         if (event.type === "text-delta") hadText = true;
-        if (event.type === "error") hadError = true;
-        yield event;
+        if (event.type === "error") {
+          if (hadError) continue; // the same failure, told again in other words
+          hadError = true;
+          yield this.errorOf(event.message);
+        } else yield event;
       }
       const code = stream.exited ? await stream.exited : 0;
       if (!hadText && !hadError && code !== 0) {
-        yield { type: "error", message: await exitMessage(this.kind, code, stream.stderrText) };
+        yield this.errorOf(await exitMessage(this.kind, code, stream.stderrText));
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      if (!hadError) yield { type: "error", message };
+      if (!hadError) yield this.errorOf(message);
     } finally {
       await this.unlinkPrompt(promptFile).catch(() => undefined);
     }
     yield { type: "done" };
+  }
+
+  /** With several accounts, a limit or a bad key means little without the name. */
+  private errorOf(message: string): ChatEvent {
+    const who = this.account ? `${label(this.kind)} account "${this.account.name}": ` : "";
+    return { type: "error", message: `${who}${message}` };
   }
 }
 
@@ -126,6 +141,15 @@ async function unlinkPromptFile(path: string): Promise<void> {
 }
 
 export type { HarnessKind } from "./argv";
+export {
+  OPENCODE_VENDORS,
+  accountEnv,
+  homeVar,
+  signInArgv,
+  withEnv,
+  type HarnessAccount,
+  type OpencodeVendor,
+} from "./account";
 export { spawnHarness, onHarnessAbort, type HarnessRunner } from "./spawn";
 export {
   DEFAULT_HARNESS_MODEL,

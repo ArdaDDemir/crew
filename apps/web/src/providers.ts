@@ -107,6 +107,11 @@ export function loadProviders(cwd: string): ProvidersFile {
   return next;
 }
 
+/** Call it when an account changes. */
+export function forgetModels(): void {
+  modelsCache = null;
+}
+
 let modelsCache: { at: number; cwd: string; data: Record<string, { id: string; label: string }[]> } | null = null;
 
 export function saveProviders(cwd: string, file: ProvidersFile): ProvidersFile {
@@ -301,10 +306,10 @@ const FALLBACK_MODELS: Record<HarnessId, HarnessModel[]> = {
     { id: "opus", label: "Opus" },
     { id: "haiku", label: "Haiku" },
     { id: "fable", label: "Fable" },
-    { id: "claude-sonnet-4-6", label: "Claude Sonnet 4.6" },
-    { id: "claude-opus-4-6", label: "Claude Opus 4.6" },
-    { id: "claude-haiku-4-5", label: "Claude Haiku 4.5" },
-    { id: "claude-fable-5", label: "Claude Fable 5" },
+    { id: "claude-fable-5-2", label: "Claude Fable 5.2" },
+    { id: "claude-opus-5-6", label: "Claude Opus 5.6" },
+    { id: "claude-sonnet-5-6", label: "Claude Sonnet 5.6" },
+    { id: "claude-haiku-5-5", label: "Claude Haiku 5.5" },
   ],
   codex: [
     { id: "gpt-5.6-sol", label: "GPT-5.6 Sol" },
@@ -398,7 +403,12 @@ export function readCodexModelCache(home = homedir()): HarnessModel[] {
   }
 }
 
-async function runText(bin: string, args: string[], ms = 6000): Promise<string> {
+/** Runs a CLI to its end, or stops it after `ms`. */
+export async function runCli(
+  bin: string,
+  args: string[],
+  { ms = 6000, env }: { ms?: number; env?: Record<string, string> } = {},
+): Promise<{ out: string; err: string; code: number }> {
   const winCmd = process.platform === "win32" && /\.cmd$/i.test(bin);
   const cmd = winCmd ? "cmd.exe" : bin;
   const argv = winCmd ? ["/c", bin, ...args] : args;
@@ -406,6 +416,7 @@ async function runText(bin: string, args: string[], ms = 6000): Promise<string> 
     stdout: "pipe",
     stderr: "pipe",
     stdin: "ignore",
+    ...(env ? { env } : {}),
   });
   const timer = setTimeout(() => {
     try {
@@ -418,12 +429,16 @@ async function runText(bin: string, args: string[], ms = 6000): Promise<string> 
     new Response(proc.stdout).text(),
     new Response(proc.stderr).text(),
   ]);
-  await proc.exited;
+  const code = await proc.exited;
   clearTimeout(timer);
-  return `${out}\n${err}`;
+  return { out, err, code };
 }
 
-export async function listHarnessModels(id: HarnessId, binary?: string): Promise<HarnessModel[]> {
+export async function listHarnessModels(
+  id: HarnessId,
+  binary?: string,
+  env?: Record<string, string>,
+): Promise<HarnessModel[]> {
   const found = whichBinary((binary || "").trim() || id);
   const fallback = FALLBACK_MODELS[id];
   if (!found) return fallback;
@@ -434,8 +449,8 @@ export async function listHarnessModels(id: HarnessId, binary?: string): Promise
     }
     const args =
       id === "grok" ? ["models"] : id === "opencode" ? ["models"] : id === "claude" ? ["--help"] : ["--help"];
-    const text = await runText(found, args);
-    const parsed = parseHarnessModelList(id, text);
+    const { out, err } = await runCli(found, args, { env });
+    const parsed = parseHarnessModelList(id, `${out}\n${err}`);
     return parsed.length ? uniqModels([...parsed, ...fallback]) : fallback;
   } catch {
     return fallback;
@@ -445,6 +460,8 @@ export async function listHarnessModels(id: HarnessId, binary?: string): Promise
 export async function listAllProviderModels(
   cwd: string,
   openrouter: string[],
+  /** One per account: which models OpenCode offers depends on who signed in. */
+  opencodeEnvs: (Record<string, string> | undefined)[] = [undefined],
 ): Promise<Record<string, HarnessModel[]>> {
   if (modelsCache && modelsCache.cwd === cwd && Date.now() - modelsCache.at < 60_000) {
     return modelsCache.data;
@@ -462,7 +479,9 @@ export async function listAllProviderModels(
         data[id] = custom;
         return;
       }
-      data[id] = uniqModels([...custom, ...(await listHarnessModels(id, slot.binary))]);
+      const envs = id === "opencode" ? opencodeEnvs : [undefined];
+      const lists = await Promise.all(envs.map((env) => listHarnessModels(id, slot.binary, env)));
+      data[id] = uniqModels([...custom, ...lists.flat()]);
     }),
   );
   modelsCache = { at: Date.now(), cwd, data };

@@ -23,17 +23,13 @@ import { JsonlEventStore } from "@crew/store-jsonl";
 import { FsWorkspace } from "@crew/workspace-fs";
 import { OpenAICompatProvider } from "@crew/provider-openai";
 import {
-  DEFAULT_HARNESS_MODEL,
-  HarnessCliProvider,
-  shouldSpawnHarness,
   type CrewPermissionMode,
-  type HarnessKind,
   type HarnessRunner,
 } from "@crew/provider-harness";
 import { lazyPlaywrightBrowser, nativeTools } from "@crew/tools-native";
-import { loadMcp, writeHarnessMcpConfig, type McpServer } from "../../web/src/mcp";
+import { bindHarness } from "../../web/src/harness";
+import { loadMcp, type McpServer } from "../../web/src/mcp";
 import { collectMcpSessions, type McpRpc } from "../../web/src/mcp-client";
-import { loadProviders, whichBinary } from "../../web/src/providers";
 import { dmModeOf, ensureDmMode, loadDmPrefs, saveDmPrefs, setDmMode } from "../../web/src/dm-prefs";
 import {
   defaultHome,
@@ -237,36 +233,6 @@ function resolveProvider(
   });
 }
 
-function bindHarness(
-  cwd: string,
-  workspace: FsWorkspace,
-  botId: string,
-  mode: CrewPermissionMode,
-  deps: CliDeps,
-) {
-  if (!shouldSpawnHarness(mode)) return undefined;
-  const bot = workspace.getBot(botId);
-  const file = loadProviders(cwd);
-  const kind = (bot?.harness || "") as string;
-  if (kind !== "grok" && kind !== "claude" && kind !== "codex" && kind !== "opencode") return undefined;
-  const slot = file[kind];
-  if (!slot.enabled) return undefined;
-  const binary = (slot.binary || "").trim() || whichBinary(kind) || kind;
-  const model = bot?.harnessModel?.trim() || DEFAULT_HARNESS_MODEL[kind as HarnessKind] || kind;
-  return {
-    provider: new HarnessCliProvider({
-      kind: kind as HarnessKind,
-      binary,
-      cwd,
-      run: deps.harnessRun,
-      mode,
-      mcpConfigPath: writeHarnessMcpConfig(cwd, loadMcp(cwd)),
-    }),
-    model,
-    fallbackModel: undefined,
-  };
-}
-
 const USAGE = `crew — local multi-bot CLI
   crew bot create <id> [--name TEXT] [--model ID] [--soul FILE] [--icon TEXT]
   crew bot update <id> [--name TEXT] [--model ID] [--fallback ID] [--soul FILE] [--orders FILE] [--icon TEXT]
@@ -353,6 +319,18 @@ export async function runCli(
     deps.tools ??
     nativeTools({ browser: lazyPlaywrightBrowser(join(io.cwd, ".crew", "browser")) });
   const home = io.home ?? defaultHome();
+  const bindCli = (mode: CrewPermissionMode) => (botId: string) => {
+    const bot = workspace.getBot(botId);
+    return bindHarness({
+      cwd: io.cwd,
+      home,
+      harness: bot?.harness,
+      harnessModel: bot?.harnessModel,
+      account: bot?.harnessAccount,
+      mode,
+      run: deps.harnessRun,
+    });
+  };
   const env = io.env ?? process.env;
   const cfg = mergeConfig({ cwd: io.cwd, home, env });
   const model = deps.model ?? cfg.model ?? "z-ai/glm-5.3-flash";
@@ -640,7 +618,7 @@ export async function runCli(
       const result = await dispatchChannelPost({
         ...dispatchBase(),
         tools: [...tools, ...mcp.tools],
-        providerForBot: (botId) => bindHarness(io.cwd, workspace, botId, mode, deps),
+        providerForBot: bindCli(mode),
         channelId,
         text,
       });
@@ -711,7 +689,7 @@ export async function runCli(
       const result = await dispatchDm({
         ...dispatchBase(),
         tools: [...tools, ...mcp.tools],
-        providerForBot: (botId) => bindHarness(io.cwd, workspace, botId, mode, deps),
+        providerForBot: bindCli(mode),
         permissionModeFor: (thread) =>
           thread.kind === "dm" ? dmModeOf(loadDmPrefs(io.cwd), thread.id, "auto-accept") : undefined,
         from: party(a),

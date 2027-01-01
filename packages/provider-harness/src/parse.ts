@@ -48,6 +48,7 @@ function grok(row: Record<string, unknown>): ChatEvent | null {
 function claude(row: Record<string, unknown>): ChatEvent | null {
   const type = str(row.type);
   if (type === "assistant") {
+    if (str(row.error)) return null; // the result that follows says it again, as an error
     const message = row.message as { content?: unknown } | undefined;
     const content = Array.isArray(message?.content) ? message.content : [];
     let thinking = "";
@@ -112,7 +113,9 @@ function codex(row: Record<string, unknown>): ChatEvent | null {
   }
   if (/error|failed/i.test(type)) {
     const err = (row.error as { message?: unknown } | undefined) ?? item;
-    return { type: "error", message: str(err?.message) || str(row.message) || "Codex error" };
+    const message = str(err?.message) || str(row.message) || "Codex error";
+    // it tries again by itself, and reports the end of it in another row
+    return message.startsWith("Reconnecting") ? null : { type: "error", message };
   }
   return null;
 }
