@@ -195,3 +195,8 @@ test("buildUpdaterManifest embeds the signature with an absolute GitHub url", ()
   );
   expect(typeof got.pub_date).toBe("string");
 });
+
+test("the update date is RFC 3339, the only form Crew.exe's updater reads", () => {
+  const { pub_date } = buildUpdaterManifest({ version: "9.0.0", notes: "", signature: "sig" });
+  expect(pub_date).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/);
+});

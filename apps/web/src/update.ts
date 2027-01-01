@@ -226,7 +226,7 @@ export function buildUpdaterManifest(input: UpdaterManifestInput): {
   return {
     version,
     notes: input.notes,
-    pub_date: input.now ? input.now() : new Date().toUTCString(),
+    pub_date: input.now ? input.now() : new Date().toISOString(),
     platforms: { "windows-x86_64": { signature: input.signature, url } },
   };
 }

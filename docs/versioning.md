@@ -39,3 +39,4 @@ Conventional Commits on squash to `main`:
 4. `bun run desktop:build`. It fails if the installer lacks the engine
 5. `bun run desktop:smoke`, then again on a copy installed from the setup.exe: `bun run desktop:smoke <folder>\Crew.exe`
 6. Merge, tag `v0.N.0`, and attach the setup.exe, the MSI, both `.sig` files, the portable zip, and `dist/latest.json`
+7. Install the previous version in a spare folder and let it update itself. Nothing else tests the live feed

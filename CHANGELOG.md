@@ -4,6 +4,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [`do
 
 ## [Unreleased]
 
+### Fixed
+
+- Crew.exe never updated itself. Since 0.11.0 the update feed had a date that the updater could not read. The feed of 0.14.0 was corrected after its release, so older versions can update too.
+
 ## [0.14.0] - 2027-01-01
 
 ### Security
