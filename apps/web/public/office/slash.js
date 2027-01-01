@@ -9,6 +9,7 @@ import { openModeSheet } from "./mode.js";
 import { hidePalette } from "./palette.js";
 import { parseDm } from "./people.js";
 import { newPersonChat } from "./rail.js";
+import { startReplay } from "./replay.js";
 import { openAppSettings } from "./settings.js";
 import { els, state } from "./state.js";
 import { paintEmptyThread } from "./thread.js";
@@ -24,6 +25,7 @@ export const SLASH_CMDS = [
   { id: "model", hint: "default model" },
   { id: "status", hint: "window and counts" },
   { id: "diff", hint: "files in this thread" },
+  { id: "replay", hint: "watch the last job again" },
   { id: "export", hint: "download JSON" },
   { id: "new", hint: "new chat with this person" },
   { id: "retry", hint: "resend last message" },
@@ -101,6 +103,10 @@ export function runSlash(id) {
   }
   if (id === "diff") {
     openFilesModal();
+    return;
+  }
+  if (id === "replay") {
+    startReplay();
     return;
   }
   if (id === "export") {

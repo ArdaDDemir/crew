@@ -94,3 +94,4 @@ Format: MADR-lite in `docs/adr/`. Numbers are monotonic. Never reuse a number. A
 | 0069 | A turn can be undone from its receipt | accepted |
 | 0070 | The receipt shows tokens and cost | accepted; amends 0065 |
 | 0071 | The office keeps waiting questions, and can notify you | accepted; amends 0066 |
+| 0072 | A job can be watched again from the log | accepted; qualifies 0063 |

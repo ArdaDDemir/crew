@@ -20,7 +20,7 @@ afterAll(() => browser?.close());
 type FloorWindow = {
   __floorGame: {
     debugWorldToScreen(x: number, y: number): { x: number; y: number };
-    debugState(): { you: { at: { x: number; y: number } }; doors: { id: string; slot: { x: number } }[] };
+    debugState(): { members: { pose: string }[]; you: { at: { x: number; y: number } }; doors: { id: string; slot: { x: number } }[] };
   };
 };
 
@@ -193,6 +193,69 @@ test("a receipt shows the tokens and the cost", async () => {
     await send(page);
     await page.getByText("will wait for your next message").waitFor();
     await page.locator("#pane-0 .receipt", { hasText: "web/pricing.html" }).getByText(/^[\d,]+ tokens, \$0\.00$/).waitFor();
+  });
+});
+
+test("a replay acts the last job out again and changes nothing", async () => {
+  await office(async (page, url) => {
+    await supervised(url);
+    await send(page);
+    for (const who of ["Designer", "Coder"]) {
+      await page.locator(".ask-card", { hasText: who }).getByRole("button", { name: "Allow" }).click();
+    }
+    await page.getByText("will wait for your next message").waitFor();
+    await page.locator("#pane-0 .send", { hasText: "Send" }).waitFor();
+
+    const writes: string[] = [];
+    page.on("request", (req) => req.method() !== "GET" && writes.push(req.url()));
+    const messages = page.locator("#pane-0 .msg");
+    const player = page.getByRole("region", { name: "Replay" });
+    const composer = page.locator("#pane-0 .composer");
+    await page.getByRole("button", { name: "Replay the last job" }).click();
+    await player.getByText("Job 1 of 1").waitFor();
+    expect(await composer.isVisible()).toBe(false);
+    expect(await messages.count()).toBeLessThan(3);
+
+    // the floor moves with it
+    await page.waitForFunction(() => {
+      const { members } = (window as unknown as FloorWindow).__floorGame.debugState();
+      return members.some((m) => m.pose !== "idle");
+    });
+    await player.getByRole("button", { name: "Pause" }).click();
+    const position = player.getByRole("slider");
+    await position.fill((await position.getAttribute("max"))!);
+    expect(await messages.count()).toBe(4);
+    await page.getByText("Coder asked to edit web/pricing.html. You allowed it.").waitFor();
+    expect(await page.getByRole("button", { name: "Undo" }).count()).toBe(0);
+
+    // it also fits a phone
+    await page.setViewportSize({ width: 390, height: 780 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    expect((await player.boundingBox())!.width).toBeLessThan(390);
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    await position.fill("0");
+    expect(await messages.count()).toBe(1);
+    await player.getByRole("button", { name: "Close the replay" }).click();
+    await composer.waitFor();
+    expect(await messages.count()).toBe(4);
+    expect(await page.getByRole("button", { name: "Undo" }).count()).toBe(2);
+    expect(writes).toEqual([]);
+  });
+});
+
+test("opening another room ends a replay", async () => {
+  await office(async (page) => {
+    await send(page);
+    await page.getByText("will wait for your next message").waitFor();
+    await page.locator("#pane-0 .send", { hasText: "Send" }).waitFor();
+    await page.getByRole("button", { name: "Replay the last job" }).click();
+    await page.getByRole("region", { name: "Replay" }).waitFor();
+    await page.locator("#channel-list").getByText("Ops").click();
+    await page.getByText("Give #ops a job").waitFor();
+    await page.waitForTimeout(1500); // the next steps would have come by now
+    expect(await page.locator("#pane-0 .msg").count()).toBe(0);
+    expect(await page.locator("#pane-0 .composer").isVisible()).toBe(true);
   });
 });
 

@@ -11,6 +11,7 @@ import { activatePane, closeSplit, paneOpen } from "./panes.js";
 import { openBotSettings } from "./person-sheet.js";
 import { renderPinStrip } from "./pins.js";
 import { setRailOpen } from "./rail.js";
+import { startReplay } from "./replay.js";
 import { applySearch, nearBottom, scrollThread } from "./scroll.js";
 import { els, paneRoot, state } from "./state.js";
 import { parseDm } from "./people.js";
@@ -21,6 +22,7 @@ function decoratePane(r) {
   const map = [
     [".menu-btn", "menu"],
     [".files-btn", "file"],
+    [".replay-btn", "play"],
     [".export-btn", "download"],
     [".title-regen", "pencil"],
     [".settings-btn", "hash"],
@@ -176,6 +178,10 @@ export function wirePane(i) {
   r.querySelector(".files-btn")?.addEventListener("click", () => {
     activatePane(i);
     openFilesModal();
+  });
+  r.querySelector(".replay-btn")?.addEventListener("click", () => {
+    activatePane(i);
+    startReplay();
   });
   r.querySelector(".export-btn")?.addEventListener("click", () => {
     activatePane(i);
