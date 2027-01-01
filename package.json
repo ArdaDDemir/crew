@@ -1,6 +1,6 @@
 {
   "name": "aibuildingapp",
-  "version": "0.12.9",
+  "version": "0.13.0",
   "private": true,
   "type": "module",
   "packageManager": "bun@1.4.0",
@@ -18,7 +18,8 @@
     "ui": "bun run apps/web/src/server.ts",
     "serve": "bun run apps/web/src/server.ts",
     "desktop": "bun run --cwd apps/desktop dev",
-    "desktop:build": "bun run scripts/build-desktop.ts"
+    "desktop:build": "bun run scripts/build-desktop.ts",
+    "desktop:smoke": "bun run apps/demo/src/smoke-desktop.ts"
   },
   "devDependencies": {
     "@types/bun": "^1.5.0",

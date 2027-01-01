@@ -1,0 +1,8 @@
+{
+  "bundle": {
+    "resources": {
+      "target/sidecar/crew-server.exe": "crew-server.exe",
+      "../../web/public/": "public/"
+    }
+  }
+}

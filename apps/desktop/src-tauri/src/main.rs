@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(windows)]
+mod child_job;
 mod last_project;
 mod listen_url;
 
@@ -139,6 +141,10 @@ fn spawn_office(cwd: &Path) -> Result<(Child, String), String> {
         cmd.creation_flags(0x0800_0000);
     }
     let mut child = cmd.spawn().map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    if let Err(err) = child_job::end_with_us(&child) {
+        log_line(&format!("engine is not tied to the window: {err}"));
+    }
     let url = wait_for_url(&mut child)?;
     Ok((child, url))
 }
