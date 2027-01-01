@@ -69,7 +69,7 @@ import {
   saveProviders,
   whichBinary,
 } from "./providers";
-import { asUpdateUrl, checkCrewUpdate, effectiveUpdateFeed } from "./update";
+import { asUpdateUrl, checkCrewUpdate, effectiveUpdateFeed, type FetchFn } from "./update";
 import { CREW_VERSION } from "./version";
 
 const MODES = new Set<PermissionMode>([
@@ -698,7 +698,7 @@ export function skillDetail(host: Host, botId: string, name: string) {
   return skill;
 }
 
-export function fileTouchLabel(tool: string, args: Record<string, unknown>): string {
+export function fileTouchLabel(args: Record<string, unknown>): string {
   if (typeof args.path === "string" && args.path.trim()) return args.path.trim();
   if (typeof args.command === "string") {
     const cmd = args.command.replace(/\s+/g, " ").trim();
@@ -750,13 +750,13 @@ export function threadDiff(host: Host, kind: "channel" | "dm", id: string): Diff
     if (event.type !== "tool.requested") continue;
     const tool = String(event.payload.name ?? "");
     const args = (event.payload.args ?? {}) as Record<string, unknown>;
-    const path = fileTouchLabel(tool, args);
+    const path = fileTouchLabel(args);
     if (!path) continue;
     const snippet = applyPatchSnippet(tool, args, path);
     const at = index.get(path);
     if (at !== undefined) {
       if (snippet === undefined) continue;
-      const row = out[at];
+      const row = out[at]!;
       row.tool = tool;
       row.botId = String(event.payload.botId ?? "");
       row.ts = event.ts;
@@ -1024,7 +1024,7 @@ export function resetCatalogCache() {
 export async function listCatalog(
   host: Host,
   query = "",
-  fetchImpl: typeof fetch = fetch,
+  fetchImpl: FetchFn = fetch,
 ): Promise<CatalogModel[]> {
   const now = Date.now();
   if (!catalogCache.models.length || now - catalogCache.at > 10 * 60 * 1000) {
@@ -1182,9 +1182,8 @@ export function setAutoUpdate(host: Host, raw: unknown) {
 }
 
 export async function updateInstall(
-  host: Host,
   input: { url?: string },
-  deps?: { fetchImpl?: typeof fetch; launch?: (file: string) => void },
+  deps?: { fetchImpl?: FetchFn; launch?: (file: string) => void },
 ): Promise<{ ok: boolean; path: string; bytes: number }> {
   const url = asUpdateUrl(String(input.url ?? ""));
   if (!url) throw new Error("https url required");
@@ -1213,7 +1212,7 @@ export async function updateInstall(
   return { ok: true, path: file, bytes: buf.byteLength };
 }
 
-export function checkHostUpdate(host: Host, fetchImpl: typeof fetch = fetch) {
+export function checkHostUpdate(host: Host, fetchImpl: FetchFn = fetch) {
   return checkCrewUpdate({
     current: CREW_VERSION,
     updateUrl: effectiveUpdateFeed(host.cfg.autoUpdate, host.cfg.updateUrl),

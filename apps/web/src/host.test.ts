@@ -514,7 +514,7 @@ test("checkHostUpdate uses injected fetch and does not hit the network", async (
   const home = await mkdtemp(join(tmpdir(), "crew-home-"));
   const host = createHost({ cwd, home, provider: new ScriptedProvider([]) });
   setUpdateUrl(host, "https://example.com/latest.json");
-  const fetchImpl: typeof fetch = async () =>
+  const fetchImpl = async () =>
     new Response(JSON.stringify({ version: "9.0.0", notes: "n", url: "https://example.com/Crew.msi" }), {
       headers: { "Content-Type": "application/json" },
     });

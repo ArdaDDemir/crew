@@ -14,6 +14,7 @@ import {
   effectiveUpdateFeed,
   parseUpdateManifest,
   writeReleaseManifest,
+  type FetchFn,
 } from "./update";
 
 test("cmpCrewVersion orders 0.x minors", () => {
@@ -50,7 +51,7 @@ test("checkCrewUpdate is disabled without a url", async () => {
 });
 
 test("checkCrewUpdate reports available when manifest is newer", async () => {
-  const fetchImpl: typeof fetch = async () =>
+  const fetchImpl: FetchFn = async () =>
     new Response(
       JSON.stringify({ version: "0.5.0", notes: "MSI", url: "https://example.com/Crew.msi" }),
       { headers: { "Content-Type": "application/json" } },
@@ -110,7 +111,7 @@ test("writeReleaseManifest writes dist/latest.json", async () => {
 });
 
 test("checkCrewUpdate reports current when versions match", async () => {
-  const fetchImpl: typeof fetch = async () =>
+  const fetchImpl: FetchFn = async () =>
     new Response(JSON.stringify({ version: "0.4.0", url: "https://example.com/Crew.msi" }), {
       headers: { "Content-Type": "application/json" },
     });
@@ -166,7 +167,7 @@ test("effectiveUpdateFeed: custom url wins, empty + auto uses GitHub, opt-out di
 });
 
 test("checkCrewUpdate reads the GitHub feed", async () => {
-  const fetchImpl: typeof fetch = async () =>
+  const fetchImpl: FetchFn = async () =>
     new Response(
       JSON.stringify({
         tag_name: "v0.11.0",
@@ -188,8 +189,8 @@ test("buildUpdaterManifest embeds the signature with an absolute GitHub url", ()
     repo: "ArdaDDemir/crew",
   });
   expect(got.version).toBe("0.11.0");
-  expect(got.platforms["windows-x86_64"].signature).toBe("SIGDATA");
-  expect(got.platforms["windows-x86_64"].url).toBe(
+  expect(got.platforms["windows-x86_64"]?.signature).toBe("SIGDATA");
+  expect(got.platforms["windows-x86_64"]?.url).toBe(
     "https://github.com/ArdaDDemir/crew/releases/download/v0.11.0/Crew_0.11.0_x64-setup.exe",
   );
   expect(typeof got.pub_date).toBe("string");
