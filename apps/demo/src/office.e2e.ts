@@ -162,6 +162,8 @@ test("a DM shows what the person is for, and says when nobody wrote it", async (
     const brief = page.locator("#pane-0 .room-brief");
     await openChat("Sam");
     expect(await brief.textContent()).toBe("No soul yet. Works as a generalist.");
+    await page.setViewportSize({ width: 1280, height: 800 });
+    expect(await brief.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true); // not cut off
     await brief.click();
     await page.locator("#bot-modal[open]").waitFor();
     expect(await page.locator("#bot-id").inputValue()).toBe("@sam");
