@@ -17,12 +17,13 @@ import type {
   Provider,
   ToolCall,
   ToolSpec,
+  Usage,
 } from "./provider";
 import { maybeCompact } from "./compact";
 import { buildHistory, buildSystemPrompt } from "./prompt";
 import { buildCrossThreadNote } from "./orders";
 import type { Participant } from "./router";
-import { buildTurnReceipt, type ToolRun, type TurnReceipt } from "./receipt";
+import { buildTurnReceipt, sumUsage, type ToolRun, type TurnReceipt } from "./receipt";
 import type { PatchPlace } from "./undo";
 import { ORG_TOOL_NAMES, orgNeedsAsk, orgToolSpecs, runOrgTool } from "./org";
 
@@ -159,6 +160,7 @@ const ACCOUNT_NUDGE =
 async function collect(
   stream: AsyncIterable<ChatEvent>,
   onEvent?: (event: ChatEvent) => void,
+  onUsage?: (usage: Usage) => void,
 ): Promise<{
   text: string;
   toolCalls: ToolCall[];
@@ -172,6 +174,11 @@ async function collect(
       continue;
     }
     if (event.type === "done") continue;
+    if (event.type === "usage") {
+      const { type: _, ...usage } = event;
+      onUsage?.(usage);
+      continue;
+    }
     onEvent?.(event);
     if (event.type === "tool-call") {
       toolCalls.push({
@@ -269,6 +276,7 @@ export async function runBotTurn(input: RunBotTurnInput): Promise<{
 
   const toolNames: string[] = [];
   const toolRuns: ToolRun[] = [];
+  const usages: Usage[] = [];
   let finalText = "";
   let error: string | undefined;
   const maxRounds = input.maxRounds ?? 4;
@@ -287,6 +295,7 @@ export async function runBotTurn(input: RunBotTurnInput): Promise<{
       if (event.type === "reasoning-delta") reasoning.push(event.text);
       input.onEvent?.(event);
     };
+    const onUsage = (usage: Usage) => void usages.push(usage);
     const runModel = async (id: string) => {
       let next = await collect(
         input.provider.complete({
@@ -296,6 +305,7 @@ export async function runBotTurn(input: RunBotTurnInput): Promise<{
           effort: bot.effort || undefined,
         }),
         onDelta,
+        onUsage,
       );
       if (next.error && /inference processing failed/i.test(next.error)) {
         next = await collect(
@@ -313,6 +323,7 @@ export async function runBotTurn(input: RunBotTurnInput): Promise<{
             effort: bot.effort || undefined,
           }),
           onDelta,
+          onUsage,
         );
       }
       return next;
@@ -485,7 +496,8 @@ export async function runBotTurn(input: RunBotTurnInput): Promise<{
   }
 
   if (!input.provider.runsOwnTools) {
-    const receipt = buildTurnReceipt(toolRuns);
+    const usage = sumUsage(usages);
+    const receipt: TurnReceipt = { ...buildTurnReceipt(toolRuns), ...(usage ? { usage } : {}) };
     const { id } = append(input, input.thread, "turn.receipt", { botId: input.botId, ...receipt });
     input.onReceipt?.({ id, ...receipt });
   }

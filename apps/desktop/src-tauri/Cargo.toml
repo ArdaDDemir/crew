@@ -21,10 +21,12 @@ rfd = "0.15"
 url = "2"
 
 [target.'cfg(windows)'.dependencies]
+tauri-winrt-notification = "0.7"
 windows-sys = { version = "0.59", features = [
   "Win32_Foundation",
   "Win32_Security",
   "Win32_System_JobObjects",
+  "Win32_System_Registry",
   "Win32_System_Threading",
 ] }
 

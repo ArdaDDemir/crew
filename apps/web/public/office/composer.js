@@ -1,7 +1,7 @@
 // Writing and sending a message, and reading the run back.
 
 import { api, connectionLostMessage, inviteHeaders } from "./api.js";
-import { showAsk } from "./ask-card.js";
+import { dropAsks, showAsk } from "./ask-card.js";
 import { maybeAutoCompact, renderContextChip } from "./context.js";
 import { ico, toast } from "./dom.js";
 import { clearFloorHold } from "./floor.js";
@@ -233,6 +233,11 @@ export async function onComposerSubmit(ev) {
   }
   const runKind = state.kind;
   const runId = state.id;
+  /** False while you look at another room: its rows are in the log and load when you return. */
+  const inView = () => {
+    const pane = state.panes[state.runPane];
+    return pane?.kind === runKind && pane.id === runId;
+  };
   let workingEl = null;
   try {
       setRunning(true);
@@ -259,6 +264,7 @@ export async function onComposerSubmit(ev) {
           if (!line.trim()) continue;
           const row = JSON.parse(line);
           bindPane(state.runPane);
+          if (!inView() && row.type !== "ask" && row.type !== "done") continue;
           if (row.type === "status") {
             const call = /^([a-z0-9-]+) → (fallback )?(.+)$/.exec(String(row.message));
             if (call) {
@@ -286,7 +292,7 @@ export async function onComposerSubmit(ev) {
             sealTurn(row.botId);
             setActivity(row.botId, null);
           } else if (row.type === "ask") {
-            showAsk(row);
+            showAsk(row, runKind, runId);
           } else if (row.type === "error") {
             workingEl?.remove();
             workingEl = null;
@@ -299,11 +305,11 @@ export async function onComposerSubmit(ev) {
           } else if (row.type === "done") {
             workingEl?.remove();
             workingEl = null;
-            if (row.ignored?.text) appendStatus(row.ignored.text);
-            if (row.held?.text) appendStatus(row.held.text);
+            if (row.ignored?.text && inView()) appendStatus(row.ignored.text);
+            if (row.held?.text && inView()) appendStatus(row.held.text);
             sealAllTurns();
             state.bootstrap = await (await api("/api/bootstrap")).json();
-            markRead(runKind, runId);
+            if (inView()) markRead(runKind, runId);
             renderRail();
             await maybeAutoCompact(runKind, runId);
             await renderContextChip();
@@ -319,8 +325,7 @@ export async function onComposerSubmit(ev) {
   workingEl?.remove();
   workingEl = null;
   sealAllTurns();
-  // a stopped run has nobody left to answer
-  for (const card of document.querySelectorAll(".ask-card")) card.remove();
+  dropAsks(runKind, runId);
   setRunning(false);
   bindPane(state.runPane);
   if (els.send) els.send.disabled = false;

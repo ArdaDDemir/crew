@@ -17,7 +17,7 @@ import { deleteBot, openBotSettings } from "./person-sheet.js";
 import { renderPresence } from "./presence.js";
 import { els, paneShows, state } from "./state.js";
 import { addMessage } from "./turns.js";
-import { badgeEl, unreadOf } from "./unread.js";
+import { roomBadge } from "./unread.js";
 
 export function renderRail() {
   const b = state.bootstrap;
@@ -32,8 +32,7 @@ export function renderRail() {
     label.textContent = `${icon}  ${ch.title || ch.id}`;
     btn.title = ch.brief || "No About — set CONTEXT.md";
     btn.append(label);
-    const unread = unreadOf("channel", ch.id);
-    const badge = badgeEl(unread);
+    const badge = roomBadge([{ kind: "channel", id: ch.id }]);
     if (badge) btn.append(badge);
     btn.dataset.id = ch.id;
     btn.className = paneShows("channel", ch.id) ? "on" : "";
@@ -104,8 +103,7 @@ function dmChatButton(row) {
   col.className = "dm-col";
   col.append(title, sub);
   btn.append(col);
-  const unread = unreadOf("dm", row.id);
-  const badge = badgeEl(unread);
+  const badge = roomBadge([{ kind: "dm", id: row.id }]);
   if (badge) btn.append(badge);
   btn.onclick = () => {
     if (railPullMoved) return;
@@ -172,8 +170,7 @@ function renderPeople() {
     label.title = `@${id}: ${role || "no soul yet, works as a generalist"}`;
     row.append(av, label);
     const live = humanChatsFor(id).filter((d) => !d.archived);
-    const unread = live.reduce((n, d) => n + unreadOf("dm", d.id), 0);
-    const badge = badgeEl(unread);
+    const badge = roomBadge(live.map((d) => ({ kind: "dm", id: d.id })));
     if (badge) row.append(badge);
     row.onclick = () => {
       if (railPullMoved) return;

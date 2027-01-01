@@ -1,6 +1,7 @@
 // Opening a room or a DM.
 
 import { api } from "./api.js";
+import { syncAsks } from "./ask-card.js";
 import { renderContextChip } from "./context.js";
 import { toast } from "./dom.js";
 import { syncModeChip } from "./mode.js";
@@ -206,6 +207,7 @@ async function loadThread(pane, kind, id, isLatest) {
     state.busy.clear();
     state.activity = {};
   }
+  syncAsks();
   renderPresence();
   renderWorkChip();
   renderContextChip();

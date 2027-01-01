@@ -188,8 +188,15 @@ function undoControl(row, box) {
   if (row.undone) settle();
 }
 
+function costText({ input, output, cost }) {
+  const tokens = `${(input + output).toLocaleString("en")} tokens`;
+  if (cost === undefined) return tokens;
+  if (cost > 0 && cost < 0.0001) return `${tokens}, under $0.0001`;
+  return `${tokens}, $${cost > 0 && cost < 0.01 ? cost.toFixed(4) : cost.toFixed(2)}`;
+}
+
 export function appendReceipt(row) {
-  const { files = [], failed = [], commands = [] } = row;
+  const { files = [], failed = [], commands = [], usage } = row;
   const nothing = !files.length && !failed.length && !commands.length;
   if (nothing && !openTurns.has(row.botId)) return;
   const turn = ensureTurn(row.botId, row.ts);
@@ -236,6 +243,13 @@ export function appendReceipt(row) {
     box.append(fold);
   }
   if (files.length && row.id) undoControl(row, box);
+  if (usage) {
+    const el = document.createElement("span");
+    el.className = "receipt-cost";
+    el.textContent = costText(usage);
+    el.title = `${usage.input.toLocaleString("en")} in, ${usage.output.toLocaleString("en")} out, as the model provider reported it`;
+    box.append(el);
+  }
   turn.copy.after(box);
   pinBottom();
 }

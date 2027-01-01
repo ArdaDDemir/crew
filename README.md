@@ -67,6 +67,8 @@ The rest are in the [decision records](docs/adr/README.md).
 - An isolated browser the agents can use
 - A receipt under each reply: files changed, lines added and removed, commands run
 - Undo on a receipt: the files of that turn go back, and your later edits stay
+- Tokens and cost on the receipt, as the provider reports them
+- A Windows notification when someone needs your permission
 - An isometric office floor, drawn on canvas, where people type while they work
 - A Windows app with signed updates, and an optional Discord adapter
 
@@ -92,7 +94,7 @@ bun run desktop       # the Windows app from source, needs Rust
 - The shell tool runs as you, in your project folder. The deny list blocks obvious mistakes. It is not a sandbox.
 - Installers are Windows only. The web UI runs wherever Bun does.
 - CLI harness turns have no receipt and no undo, because those tools run outside the engine.
-- The browser UI is one large script without a framework. Splitting it up is the next cleanup.
+- The browser UI is plain JavaScript modules, without a framework or a build step.
 
 ## Credits
 

@@ -53,6 +53,13 @@ async function office(
   }
 }
 
+async function supervised(url: string): Promise<void> {
+  await fetch(`${url}/api/channel/landing`, {
+    method: "PATCH",
+    body: JSON.stringify({ permissionMode: "supervised" }),
+  });
+}
+
 async function send(page: Page): Promise<void> {
   const composer = page.locator("#pane-0 textarea");
   await composer.fill(DEMO_PROMPT);
@@ -96,10 +103,7 @@ test("undo takes one person's work back, and a file you edited since is left alo
 
 test("two permission cards: the one you allow is the one that runs", async () => {
   await office(async (page, url) => {
-    await fetch(`${url}/api/channel/landing`, {
-      method: "PATCH",
-      body: JSON.stringify({ permissionMode: "supervised" }),
-    });
+    await supervised(url);
     await send(page);
     const card = (who: string) => page.locator(".ask-card", { hasText: `${who} wants to edit` });
     await card("Designer").waitFor();
@@ -108,6 +112,86 @@ test("two permission cards: the one you allow is the one that runs", async () =>
     await card("Designer").getByRole("button", { name: "Allow" }).click();
     await page.getByRole("button", { name: /copy\/pricing\.md/ }).waitFor();
     expect(await page.getByRole("button", { name: /web\/pricing\.html/ }).count()).toBe(0);
+  });
+});
+
+test("a waiting question survives leaving the room and a reload", async () => {
+  await office(async (page, url) => {
+    await supervised(url);
+    await send(page);
+    const cards = page.locator("#pane-0 .ask-card");
+    const rooms = page.locator("#channel-list");
+    await cards.nth(1).waitFor();
+
+    await rooms.getByText("Ops").click();
+    await rooms.getByLabel("Waiting for your answer").waitFor();
+    expect(await cards.count()).toBe(0);
+    expect(await page.title()).toBe("(2) Crew");
+
+    await rooms.getByText("Landing").click();
+    await cards.nth(1).waitFor();
+    await page.reload();
+    await cards.nth(1).waitFor();
+    await cards.filter({ hasText: "Designer" }).getByRole("button", { name: "Allow" }).click();
+    await cards.filter({ hasText: "Coder" }).getByRole("button", { name: "Deny" }).click();
+    await page.getByRole("button", { name: /copy\/pricing\.md/ }).waitFor();
+    expect(await page.title()).toBe("Crew");
+  });
+});
+
+test("what a room says while you are in another one stays out of it", async () => {
+  await office(async (page, url) => {
+    await supervised(url);
+    await send(page);
+    await page.locator("#pane-0 .ask-card").nth(1).waitFor();
+    await page.locator("#channel-list").getByText("Ops").click();
+    await page.getByText("Give #ops a job").waitFor();
+    const { asks } = (await (await fetch(`${url}/api/bootstrap`)).json()) as { asks: { id: string }[] };
+    for (const { id } of asks) {
+      await fetch(`${url}/api/permission`, { method: "POST", body: JSON.stringify({ decision: "allow", id }) });
+    }
+    await page.locator("#channel-list .badge", { hasText: "4" }).waitFor();
+    expect(await page.locator("#pane-0 .msg").count()).toBe(0);
+  });
+});
+
+test("a question sends one notification, and only when you look elsewhere", async () => {
+  await office(async (page, url) => {
+    await page.addInitScript(() => {
+      const sent: string[] = [];
+      class FakeNotification {
+        static permission = "default";
+        static async requestPermission() {
+          return (FakeNotification.permission = "granted");
+        }
+        constructor(title: string, opts: { body: string }) {
+          sent.push(`${title}: ${opts.body}`);
+        }
+      }
+      Object.assign(window, { Notification: FakeNotification, sent, away: false });
+      document.hasFocus = () => !(window as unknown as { away: boolean }).away;
+    });
+    await page.reload();
+    await page.locator("#app-settings").click();
+    await page.getByLabel("Notify me when someone waits for my answer").check();
+    await page.keyboard.press("Escape");
+    await supervised(url);
+    await page.evaluate(() => Object.assign(window, { away: true }));
+    await send(page);
+    await page.locator("#pane-0 .ask-card").nth(1).waitFor();
+    const sent = () => page.evaluate(() => (window as unknown as { sent: string[] }).sent.slice().sort());
+    expect(await sent()).toEqual([
+      "Coder is waiting for you: Wants to edit web/pricing.html",
+      "Designer is waiting for you: Wants to edit copy/pricing.md",
+    ]);
+  });
+});
+
+test("a receipt shows the tokens and the cost", async () => {
+  await office(async (page) => {
+    await send(page);
+    await page.getByText("will wait for your next message").waitFor();
+    await page.locator("#pane-0 .receipt", { hasText: "web/pricing.html" }).getByText(/^[\d,]+ tokens, \$0\.00$/).waitFor();
   });
 });
 

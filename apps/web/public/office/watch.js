@@ -1,6 +1,7 @@
 // Repainting when something changes outside this window.
 
 import { api } from "./api.js";
+import { syncAsks } from "./ask-card.js";
 import { renderRail } from "./rail.js";
 import { bindPane, state } from "./state.js";
 import { openThread } from "./thread.js";
@@ -12,6 +13,7 @@ async function onWatch() {
     const boot = await (await api("/api/bootstrap")).json();
     state.bootstrap = boot;
     renderRail();
+    syncAsks();
     if (state.running) return;
     const stay = state.activePane;
     for (let i = 0; i < 2; i++) {

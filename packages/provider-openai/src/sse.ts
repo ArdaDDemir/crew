@@ -17,7 +17,20 @@ type OpenAIChunk = {
     finish_reason?: string | null;
   }>;
   error?: { message?: string };
+  usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number } | null;
 };
+
+function usageOf({ usage }: OpenAIChunk): ChatEvent[] {
+  if (!usage) return [];
+  return [
+    {
+      type: "usage",
+      input: usage.prompt_tokens ?? 0,
+      output: usage.completion_tokens ?? 0,
+      ...(typeof usage.cost === "number" ? { cost: usage.cost } : {}),
+    },
+  ];
+}
 
 export function parseSseChunk(
   data: string,
@@ -34,8 +47,8 @@ export function parseSseChunk(
     return [{ type: "error", message: json.error.message }, { type: "done" }];
   }
   const choice = json.choices?.[0];
-  if (!choice) return [];
-  const events: ChatEvent[] = [];
+  const events = usageOf(json);
+  if (!choice) return events;
   const text = choice.delta?.content;
   if (text) events.push({ type: "text-delta", text });
   const thinking = choice.delta?.reasoning || choice.delta?.reasoning_content;

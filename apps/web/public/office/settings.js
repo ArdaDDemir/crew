@@ -8,6 +8,7 @@ import { fillJobs } from "./settings-jobs.js";
 import { loadMcp, refreshMcpTools } from "./settings-mcp.js";
 import { fillSettingsSelects, loadCatalog, renderAllowedChips } from "./settings-models.js";
 import { paintProviderCards, refreshProviderHealth } from "./settings-providers.js";
+import { noticesOn, setNotices } from "./notify.js";
 import { els, state } from "./state.js";
 import { addMessage } from "./turns.js";
 
@@ -67,6 +68,7 @@ export async function openAppSettings() {
     : "not set";
   document.getElementById("app-key").value = "";
   fillSettingsSelects();
+  document.getElementById("app-notify").checked = noticesOn();
   renderAllowedChips();
   fillJobs();
   loadMcp();
@@ -180,6 +182,11 @@ document.getElementById("app-default-mode")?.addEventListener("change", async (e
     })
   ).json();
   state.bootstrap.defaultPermissionMode = res.defaultPermissionMode;
+});
+document.getElementById("app-notify").addEventListener("change", async ({ target }) => {
+  const wanted = target.checked;
+  target.checked = await setNotices(wanted);
+  document.getElementById("app-notify-blocked").hidden = target.checked === wanted;
 });
 document.getElementById("app-auto-compact")?.addEventListener("change", async (ev) => {
   const res = await (

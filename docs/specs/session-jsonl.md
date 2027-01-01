@@ -66,11 +66,12 @@ Author kind: `human` | `bot`. Bot authors include `botId`. Human authors may inc
   "botId": "coder",
   "files": [{ "path": "web/pricing.html", "created": true, "added": 4, "removed": 0 }],
   "failed": ["web/old.html"],
-  "commands": [{ "command": "bun test", "ok": true, "tail": "12 pass" }]
+  "commands": [{ "command": "bun test", "ok": true, "tail": "12 pass" }],
+  "usage": { "input": 1940, "output": 210, "cost": 0.0031 }
 }
 ```
 
-Derived from `tool.requested` and `tool.completed`, never from the account. Written just before `bot.turn.completed`. Harness turns have none, because their tools run outside the engine (`ADR-0065`).
+Derived from `tool.requested` and `tool.completed`, never from the account. `usage` is what the provider reported; `cost` is US dollars, and is missing when any call had none (`ADR-0070`). Written just before `bot.turn.completed`. Harness turns have none, because their tools run outside the engine (`ADR-0065`).
 
 ## `turn.undone` payload
 

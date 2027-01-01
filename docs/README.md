@@ -4,7 +4,7 @@ Law: repo-root [`AGENTS.md`](../AGENTS.md). If a file here disagrees, AGENTS + `
 
 | Path | What |
 |---|---|
-| [adr/](adr/) | Decisions 0001–**0069** (immutable once accepted; qualify/supersede, do not rewrite) |
+| [adr/](adr/) | Decisions 0001–**0071** (immutable once accepted; qualify/supersede, do not rewrite) |
 | [specs/bots-and-channels.md](specs/bots-and-channels.md) | Bot / channel fields; reserved ids; `harness` |
 | [specs/mentions-and-routing.md](specs/mentions-and-routing.md) | Scheduler: `@` wake, one turn per `say` |
 | [specs/session-jsonl.md](specs/session-jsonl.md) | Append-only events, `thread.compacted` / `thread.summary` / `thread.titled` |

@@ -7,10 +7,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [`do
 ### Added
 
 - **Undo** on a receipt puts the files of that turn back. If you changed one of them in the same spot since, nothing is touched and the file is named. Commands are not undone ([ADR-0069](docs/adr/0069-undo-a-turn.md)).
+- A Windows notification when someone needs your permission and you are in another window. On in Crew.exe; in a browser, switch it on in **Settings** ([ADR-0071](docs/adr/0071-waiting-questions-and-notifications.md)).
+- The receipt shows the tokens of the turn, and the cost if the provider reports one ([ADR-0070](docs/adr/0070-tokens-and-cost-on-the-receipt.md)).
 
 ### Fixed
 
 - Crew.exe never updated itself. Since 0.11.0 the update feed had a date that the updater could not read. The feed of 0.14.0 was corrected after its release, so older versions can update too.
+- A permission card came back neither after a visit to another room nor after a reload, so the person waited until you pressed Stop. Now it does, and the room is marked in the list.
+- A reload or a closed window ended the run. Now the run goes on.
+- Replies to one room showed up in the room you had opened meanwhile.
 
 ## [0.14.0] - 2027-01-01
 

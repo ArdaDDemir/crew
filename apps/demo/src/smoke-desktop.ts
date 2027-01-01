@@ -4,7 +4,8 @@
  * Starts the built Crew.exe on a throwaway project and profile, with a local
  * server standing in for the model API. A script added to a copy of the office
  * page then uses the real WebView2 window: the engine starts, a job runs, a
- * permission is answered, a file lands on disk.
+ * permission is asked with a Windows notification and answered, a file lands on
+ * disk, and the receipt shows the cost.
  */
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -48,6 +49,7 @@ async function drive(reportUrl: string) {
   const report: Record<string, unknown> = {};
   try {
     await until("the coder in the rail", () => document.querySelector(".person-row"));
+    document.hasFocus = () => false; // as if you were in another window
     const box = await until("composer", () => document.querySelector<HTMLTextAreaElement>("#pane-0 textarea"));
     box.value = "write the page";
     box.dispatchEvent(new Event("input", { bubbles: true }));
@@ -56,6 +58,7 @@ async function drive(reportUrl: string) {
     report.ask = card.querySelector("span")?.textContent;
     (await until("Allow", () => button("Allow"))).click();
     await until("receipt", () => button("index.html"));
+    report.cost = document.querySelector(".receipt-cost")?.textContent;
     report.version = (await (await fetch("/api/health")).json()).version;
     report.office = location.origin;
     report.desktop = "__CREW_DESKTOP__" in window && "__TAURI__" in window;
@@ -73,7 +76,7 @@ async function drive(reportUrl: string) {
   await fetch(reportUrl, { method: "POST", mode: "no-cors", body: JSON.stringify({ ...report, problems }) });
 }
 
-type Report = { office?: string; ask?: string; version?: string; desktop?: boolean; frames?: number; problems: string[] };
+type Report = { office?: string; ask?: string; cost?: string; version?: string; desktop?: boolean; frames?: number; problems: string[] };
 const reported = Promise.withResolvers<Report>();
 
 const PATCH = { path: "index.html", old_text: "", new_text: "<h1>Hi</h1>\n" };
@@ -98,6 +101,7 @@ const model = Bun.serve({
     const chunks = [
       { choices: [{ index: 0, delta }] },
       { choices: [{ index: 0, delta: {}, finish_reason: wrote ? "stop" : "tool_calls" }] },
+      { choices: [], usage: { prompt_tokens: 1000, completion_tokens: 50, cost: 0.002 } },
     ];
     const text = chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join("") + "data: [DONE]\n\n";
     return new Response(text, { headers: { "Content-Type": "text/event-stream" } });
@@ -139,9 +143,11 @@ try {
   const report = await Promise.race([reported.promise, timeout]);
   if (report.problems.length) throw new Error(report.problems.join("\n"));
   if (report.ask !== "Coder wants to edit index.html") throw new Error(`unexpected card: ${report.ask}`);
+  if (report.cost !== "2,100 tokens, $0.0040") throw new Error(`unexpected cost: ${report.cost}`);
+  if (!/^notified$/m.test(log())) throw new Error("no Windows notification for the question");
   if (!report.desktop) throw new Error("the page does not know it runs in the desktop shell");
   if (readFileSync(join(project, "index.html"), "utf8") !== PATCH.new_text) throw new Error("wrong file on disk");
-  console.log(`ok  Crew ${report.version}: engine up, permission answered, file written, ${report.frames} frames in 1 s`);
+  console.log(`ok  Crew ${report.version}: engine up, notification sent, permission answered, file written, ${report.frames} frames in 1 s`);
   await Bun.sleep(holdSeconds * 1000);
 
   // The updater ends Crew.exe without asking. An engine that outlives it keeps

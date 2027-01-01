@@ -61,6 +61,20 @@ export function badgeEl(n) {
   return b;
 }
 
+/** What the rail shows beside a room: a question comes before unread messages. */
+export function roomBadge(rooms) {
+  const asks = state.bootstrap?.asks ?? [];
+  const waits = ({ kind, id }) =>
+    !paneShows(kind, id) && asks.some((ask) => ask.kind === kind && ask.threadId === id);
+  if (!rooms.some(waits)) return badgeEl(rooms.reduce((n, { kind, id }) => n + unreadOf(kind, id), 0));
+  const el = badgeEl(1);
+  el.textContent = "?";
+  el.title = "Waiting for your answer";
+  el.setAttribute("role", "img");
+  el.setAttribute("aria-label", el.title);
+  return el;
+}
+
 export function markUnread(kind, id) {
   const posted = postedOf(kind, id);
   if (!posted) return;
