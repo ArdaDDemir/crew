@@ -2,6 +2,7 @@
 
 import { api } from "./api.js";
 import { slugify, uniqueId } from "./dom.js";
+import { lookFor, paintFigure } from "./faces.js";
 import { paneOpen } from "./panes.js";
 import { renderRail } from "./rail.js";
 import { state } from "./state.js";
@@ -29,10 +30,41 @@ const TOUR_STEPS = [
   },
 ];
 
+/** The people that the form describes. The teammate is optional. */
+function newTeam() {
+  const taken = new Set((state.bootstrap?.bots ?? []).map((b) => b.id));
+  const names = [
+    document.getElementById("onboard-lead").value.trim() || "Lead",
+    document.getElementById("onboard-teammate").value.trim(),
+  ];
+  return names.filter(Boolean).map((name) => {
+    const id = uniqueId(slugify(name), taken);
+    taken.add(id);
+    return { id, name };
+  });
+}
+
+/** Shows them as you name them. */
+function paintTeam() {
+  const figures = newTeam().map(({ id, name }) => {
+    const figure = document.createElement("figure");
+    const canvas = document.createElement("canvas");
+    const caption = document.createElement("figcaption");
+    paintFigure(canvas, lookFor(id));
+    caption.textContent = name;
+    figure.append(canvas, caption);
+    return figure;
+  });
+  document.getElementById("onboard-team").replaceChildren(...figures);
+}
+
+for (const id of ["onboard-lead", "onboard-teammate"]) document.getElementById(id).addEventListener("input", paintTeam);
+
 export function openOnboarding() {
   const dlg = document.getElementById("onboarding");
   if (!dlg || dlg.open) return;
   if (sessionStorage.getItem("crew.onboard.skip") === "1") return;
+  paintTeam();
   dlg.showModal();
 }
 
@@ -100,18 +132,8 @@ document.getElementById("onboard-form")?.addEventListener("submit", async (ev) =
   if (errBox) errBox.hidden = true;
   const channelName =
     document.getElementById("onboard-channel")?.value.trim() || "General";
-  const leadName = document.getElementById("onboard-lead")?.value.trim() || "Lead";
-  const mateName = document.getElementById("onboard-teammate")?.value.trim() || "";
   const mode = document.getElementById("onboard-mode")?.value || "auto-accept";
-  const taken = new Set((state.bootstrap?.bots ?? []).map((b) => b.id));
-  const leadId = uniqueId(slugify(leadName), taken);
-  taken.add(leadId);
-  const bots = [{ id: leadId, name: leadName, icon: "\u{1F9ED}" }];
-  if (mateName) {
-    const mateId = uniqueId(slugify(mateName), taken);
-    taken.add(mateId);
-    bots.push({ id: mateId, name: mateName, icon: "\u{1F4BB}" });
-  }
+  const bots = newTeam();
   const btn = document.getElementById("onboard-start");
   if (btn) btn.disabled = true;
   try {
@@ -131,7 +153,7 @@ document.getElementById("onboard-form")?.addEventListener("submit", async (ev) =
         id: channelId,
         title: channelName,
         memberBotIds: bots.map((b) => b.id),
-        leadBotId: leadId,
+        leadBotId: bots[0].id,
         permissionMode: mode,
       }),
     });

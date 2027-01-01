@@ -971,8 +971,6 @@ test("GET/PUT /api/looks: owner sets bots; guest may only set self", async () =>
     expect(listed.humans.arda.hair).toBe("ponytail");
     const page = await (await fetch(`${url}/`)).text();
     expect(page).toContain('id="floor-look"');
-    const js = await pageSource(url);
-    expect(js).toContain("floorLookOf");
   } finally {
     server.stop(true);
   }
@@ -1140,14 +1138,12 @@ test("floor hold Escape cancels; guest does not remove furniture", async () => {
   }
 });
 
-test("floor furniture fetch is keyed by room and look save is debounced", async () => {
+test("floor furniture fetch is keyed by room", async () => {
   const { server, url } = await setup();
   try {
     const js = await pageSource(url);
     expect(js).toContain("floorFurnRoom");
     expect(js).toContain("floorFetchSeq");
-    expect(js).toContain("flushYouLook");
-    expect(js).toMatch(/lookTimer/);
   } finally {
     server.stop(true);
   }
@@ -1171,10 +1167,8 @@ test("floor layout is pure and stable for many members", async () => {
 test("floor furniture placement and look swatches", async () => {
   const { server, url } = await setup();
   try {
-    const page = await (await fetch(url + "/")).text();
-    expect(page).toContain("floor-swatch");
-    expect(page).toContain('data-look="skin"');
     const js = await pageSource(url);
+    expect(js).toContain("floor-swatch");
     expect(js).toContain("function placeFurnitureAt");
     expect(js).toContain("toTileFurniture");
     expect(js).toContain("setHold");

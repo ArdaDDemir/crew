@@ -7,7 +7,7 @@ import { closeModelPickers, ensureProviderModels, readImplPicker } from "./model
 import { fillJobs } from "./settings-jobs.js";
 import { loadMcp, refreshMcpTools } from "./settings-mcp.js";
 import { fillSettingsSelects, loadCatalog, renderAllowedChips } from "./settings-models.js";
-import { paintProviderCards, refreshProviderHealth } from "./settings-providers.js";
+import { openCard, paintProviderCards, refreshProviderHealth } from "./settings-providers.js";
 import { noticesOn, setNotices } from "./notify.js";
 import { els, state } from "./state.js";
 import { addMessage } from "./turns.js";
@@ -80,6 +80,7 @@ export async function openAppSettings() {
     fillJobs();
   });
   switchSettingsTab("general");
+  openCard(document.getElementById("prov-openrouter"), !state.bootstrap.keySet);
   const once = document.getElementById("invite-once");
   if (once) {
     once.hidden = true;

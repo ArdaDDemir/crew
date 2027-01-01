@@ -21,7 +21,7 @@ afterAll(() => browser?.close());
 type FloorWindow = {
   __floorGame: {
     debugWorldToScreen(x: number, y: number): { x: number; y: number };
-    debugState(): { members: { pose: string }[]; you: { at: { x: number; y: number } }; doors: { id: string; slot: { x: number } }[] };
+    debugState(): { members: { pose: string }[]; notes: { from: string; to: string }[]; you: { at: { x: number; y: number } }; doors: { id: string; slot: { x: number } }[] };
   };
 };
 
@@ -266,9 +266,10 @@ test("a second account for a CLI can be given to one person", async () => {
     // any program that exists stands in for Claude Code
     saveProviders(cwd, { ...defaultProviders(), claude: { enabled: true, binary: process.execPath } });
     await page.goto(url);
-    await page.getByText("Settings", { exact: true }).click();
+    await page.locator("#app-settings").click();
     await page.getByRole("button", { name: "Providers" }).or(page.getByRole("tab", { name: "Providers" })).first().click();
     const card = page.locator("#prov-claude");
+    await card.getByRole("button", { name: "Claude settings" }).press("Enter");
     await card.locator(".account-add").click();
     await card.getByLabel("Name").fill("Side project");
     await card.getByLabel("How it pays").selectOption("key");
@@ -289,6 +290,93 @@ test("a second account for a CLI can be given to one person", async () => {
     await open();
     await sheet.getByLabel("Account").waitFor();
     expect(await sheet.getByLabel("Account").inputValue()).toBe("side-project");
+  });
+});
+
+test("a person has the same face everywhere, and a new look shows at once", async () => {
+  await office(async (page) => {
+    const face = (selector: string) => page.evaluate((s) => getComputedStyle(document.querySelector(s)!).backgroundImage, selector);
+    const inRail = '.person[data-id="coder"] .avatar';
+    await page.locator('#here-list .avatar[data-face="coder"]').waitFor();
+    const before = await face(inRail);
+    expect(before).toStartWith("url(");
+    expect(await face('#here-list .avatar[data-face="coder"]')).toBe(before);
+
+    await page.locator('.person-row:has([data-id="coder"])').hover();
+    await page.getByRole("button", { name: "Edit @coder" }).click();
+    const inSheet = await face("#bot-face");
+    await page.getByRole("button", { name: "Hair: curly" }).click();
+    expect(await face("#bot-face")).not.toBe(inSheet);
+    await page.getByRole("button", { name: "Save" }).click();
+    await page.locator("#bot-modal").waitFor({ state: "hidden" });
+    const after = await face(inRail);
+    expect(after).not.toBe(before);
+    expect(await face('#here-list .avatar[data-face="coder"]')).toBe(after);
+  });
+});
+
+test("your own look changes on the page at once, and quick clicks are saved together", async () => {
+  await office(async (page, url) => {
+    const saves: string[] = [];
+    page.on("request", (req) => req.method() === "PUT" && req.url().endsWith("/api/looks") && saves.push(req.postData()!));
+    await page.locator("#floor-decor > summary").click();
+    await page.getByRole("button", { name: "Skin: dark" }).first().click();
+    await page.getByRole("button", { name: "Hair: curly" }).first().click();
+    const top = page.getByRole("button", { name: "Top: polo" }).first();
+    const answer = page.waitForResponse((res) => res.url().endsWith("/api/looks"));
+    await top.click();
+    expect(await top.getAttribute("aria-pressed")).toBe("true");
+    await answer;
+    const look = { skin: "dark", hair: "curly", top: "polo" };
+    expect(saves.map((body) => JSON.parse(body))).toEqual([look]);
+    const looks = (await (await fetch(`${url}/api/looks`)).json()) as { humans: Record<string, unknown> };
+    expect(Object.values(looks.humans)).toEqual([look]);
+  });
+});
+
+test("a symbol picked for a person replaces their character", async () => {
+  await office(async (page) => {
+    await page.locator('.person-row:has([data-id="tester"])').hover();
+    await page.getByRole("button", { name: "Edit @tester" }).click();
+    await page.locator("#bot-icon-btn").click();
+    const symbol = page.locator("#bot-icon-menu button").nth(3);
+    const picked = (await symbol.textContent())!;
+    await symbol.click();
+    await page.getByRole("button", { name: "Save" }).click();
+    await page.locator("#bot-modal").waitFor({ state: "hidden" });
+    const avatar = page.locator('.person[data-id="tester"] .avatar');
+    expect(await avatar.textContent()).toBe(picked);
+    expect(await avatar.evaluate((el) => getComputedStyle(el).backgroundImage)).toBe("none");
+  });
+});
+
+test("work that is handed over flies to the next desk as a note", async () => {
+  await office(async (page) => {
+    await page.evaluate(() => {
+      const seen = new Set<string>();
+      Object.assign(window, { seen });
+      const floor = (window as unknown as FloorWindow).__floorGame;
+      setInterval(() => floor.debugState().notes.forEach((note) => seen.add(`${note.from} to ${note.to}`)), 15);
+    });
+    const draft = page.locator("#pane-0 textarea");
+    await draft.fill(DEMO_PROMPT);
+    await draft.press("Enter");
+    await page.getByText("will wait for your next message").waitFor();
+    const seen = () => page.evaluate(() => [...(window as unknown as { seen: Set<string> }).seen].sort());
+    expect(await seen()).toEqual(["coder to tester", "lead to coder", "lead to designer", "you to lead"]);
+    await page.waitForFunction(() => !(window as unknown as FloorWindow).__floorGame.debugState().notes.length);
+  });
+});
+
+test("the settings window keeps its size from one page to the next", async () => {
+  await office(async (page) => {
+    await page.locator("#app-settings").click();
+    const sizes = new Set<string>();
+    for (const tab of await page.locator("[data-settings-tab]").all()) {
+      await tab.click();
+      sizes.add(JSON.stringify(await page.locator("#app-modal").boundingBox()));
+    }
+    expect(sizes.size).toBe(1);
   });
 });
 

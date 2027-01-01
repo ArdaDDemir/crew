@@ -183,53 +183,7 @@
         </div>
         <details id="floor-decor" class="floor-decor">
           <summary>Your look and the furniture</summary>
-          <div id="floor-look" class="floor-look">
-            <div class="look-group">
-              <span>Skin</span>
-              <div class="floor-swatches" data-look="skin">
-                <button type="button" class="floor-swatch skin-light" data-value="light" aria-label="light"></button>
-                <button type="button" class="floor-swatch skin-mid" data-value="mid" aria-label="mid"></button>
-                <button type="button" class="floor-swatch skin-dark" data-value="dark" aria-label="dark"></button>
-              </div>
-              <select id="look-skin" class="floor-look-select" aria-hidden="true" tabindex="-1">
-                <option value="light">light</option>
-                <option value="mid">mid</option>
-                <option value="dark">dark</option>
-              </select>
-            </div>
-            <div class="look-group">
-              <span>Hair</span>
-              <div class="floor-swatches" data-look="hair">
-                <button type="button" class="floor-swatch hair-short" data-value="short" aria-label="short"></button>
-                <button type="button" class="floor-swatch hair-ponytail" data-value="ponytail" aria-label="ponytail"></button>
-                <button type="button" class="floor-swatch hair-buzz" data-value="buzz" aria-label="buzz"></button>
-                <button type="button" class="floor-swatch hair-curly" data-value="curly" aria-label="curly"></button>
-                <button type="button" class="floor-swatch hair-none" data-value="none" aria-label="none"></button>
-              </div>
-              <select id="look-hair" class="floor-look-select" aria-hidden="true" tabindex="-1">
-                <option value="short">short</option>
-                <option value="ponytail">ponytail</option>
-                <option value="buzz">buzz</option>
-                <option value="curly">curly</option>
-                <option value="none">none</option>
-              </select>
-            </div>
-            <div class="look-group">
-              <span>Top</span>
-              <div class="floor-swatches" data-look="top">
-                <button type="button" class="floor-swatch top-hoodie" data-value="hoodie" aria-label="hoodie"></button>
-                <button type="button" class="floor-swatch top-tee" data-value="tee" aria-label="tee"></button>
-                <button type="button" class="floor-swatch top-polo" data-value="polo" aria-label="polo"></button>
-                <button type="button" class="floor-swatch top-sweater" data-value="sweater" aria-label="sweater"></button>
-              </div>
-              <select id="look-top" class="floor-look-select" aria-hidden="true" tabindex="-1">
-                <option value="hoodie">hoodie</option>
-                <option value="tee">tee</option>
-                <option value="polo">polo</option>
-                <option value="sweater">sweater</option>
-              </select>
-            </div>
-          </div>
+          <div id="floor-look" class="floor-look"></div>
           <div id="floor-kit" class="floor-kit" hidden>
             <button type="button" class="floor-kind" data-kind="plant">Plant</button>
             <button type="button" class="floor-kind" data-kind="lamp">Lamp</button>
@@ -302,8 +256,8 @@
         <p class="field-label">Files <button type="button" class="help" data-tip="Workspace-relative paths this room cares about. Add a file, a folder, or type a path. Hint for tools; disk is still the project. Not .env or .ssh.">?</button></p>
         <ul id="ch-paths" class="path-list"></ul>
         <div class="path-add">
-          <button type="button" class="ghost" id="ch-add-file">+ File</button>
-          <button type="button" class="ghost" id="ch-add-folder">+ Folder</button>
+          <button type="button" class="ghost" id="ch-add-file">File</button>
+          <button type="button" class="ghost" id="ch-add-folder">Folder</button>
           <input id="ch-path-extra" placeholder="or type a path" spellcheck="false" />
           <button type="button" class="add" id="ch-path-plus" title="Add path">+</button>
         </div>
@@ -317,56 +271,25 @@
       </div>
     </form>
   </dialog>
-  <dialog id="bot-modal" class="modal sheet">
+  <dialog id="bot-modal" class="modal sheet" aria-label="Person">
     <form id="bot-form" autocomplete="off">
-      <header class="sheet-top">
-        <p class="modal-title">Person <button type="button" class="help" data-tip="A coworker. @id is permanent. Soul is voice; skills are procedures. Delete removes the person, not their chat log.">?</button></p>
+      <header class="person-top">
+        <div class="person-stage"><canvas id="bot-figure"></canvas></div>
+        <div>
+          <input id="bot-name" class="title-input" placeholder="Name" aria-label="Name" />
+          <input id="bot-id" readonly spellcheck="false" tabindex="-1" aria-label="Id" title="Mentions and logs use this. It never changes." />
+          <div id="bot-look" class="floor-look"></div>
+        </div>
       </header>
       <section class="field">
-        <p class="field-label">Id <button type="button" class="help" data-tip="Permanent slug (@coder). Mentions and logs use this. Assigned at create. It never changes.">?</button></p>
-        <input id="bot-id" readonly spellcheck="false" tabindex="-1" />
-      </section>
-      <div class="ident">
-        <span class="ident-face" id="bot-face">?</span>
-        <div class="ident-fields ident-stack">
-          <p class="field-label">Icon <button type="button" class="help" data-tip="Face in People and in chat. Auto derives a glyph from @id.">?</button></p>
-          <div class="icon-dd" data-icon="bot-icon" data-face="bot-face">
-            <button type="button" class="icon-dd-btn" id="bot-icon-btn">Auto</button>
-            <div class="icon-dd-menu" id="bot-icon-menu" hidden></div>
-            <input type="hidden" id="bot-icon" />
-          </div>
-          <p class="field-label">Name <button type="button" class="help" data-tip="Display name. Mentions always use @id (the slug in the header), not this name.">?</button></p>
-          <input id="bot-name" placeholder="Name" />
-        </div>
-      </div>
-      <section class="field">
-        <p class="field-label">Look <button type="button" class="help" data-tip="How they appear on the 2.5D floor. Skin, hair, top. Not a mention id.">?</button></p>
-        <div class="look-row">
-          <select id="bot-skin" aria-label="Skin">
-            <option value="light">light</option>
-            <option value="mid">mid</option>
-            <option value="dark">dark</option>
-          </select>
-          <select id="bot-hair" aria-label="Hair">
-            <option value="short">short</option>
-            <option value="ponytail">ponytail</option>
-            <option value="buzz">buzz</option>
-            <option value="curly">curly</option>
-            <option value="none">none</option>
-          </select>
-          <select id="bot-top" aria-label="Top">
-            <option value="hoodie">hoodie</option>
-            <option value="tee">tee</option>
-            <option value="polo">polo</option>
-            <option value="sweater">sweater</option>
-          </select>
-        </div>
+        <p class="field-label">Soul <button type="button" class="help" data-tip="Personality: voice, taste, how they show up. Loaded every turn. Not a how-to — that is a skill.">?</button></p>
+        <textarea id="bot-soul" rows="6" placeholder="Who they are when they speak"></textarea>
       </section>
       <section class="field">
-        <p class="field-label">Rooms <button type="button" class="help" data-tip="On create you pick rooms. After that, membership is edited on the channel, not here.">?</button></p>
-        <div id="bot-rooms" class="roster"></div>
-        <p class="field-hint" id="bot-rooms-hint" hidden>Membership is edited on the channel.</p>
+        <p class="field-label">Standing orders <button type="button" class="help" data-tip="Always-do list (AGENTS.md). Short durable rules, like never invent specs. Not the room's Rules.">?</button></p>
+        <textarea id="bot-orders" rows="4" placeholder="Always do this"></textarea>
       </section>
+      <h3 class="sheet-section">What they work with</h3>
       <div class="field-row">
         <section class="field">
           <p class="field-label">Model <button type="button" class="help" data-tip="This person's implementation. Empty = workspace default. OpenRouter and enabled harnesses from Settings → Providers. Grok / Claude / Codex / OpenCode turns spawn that CLI. Jobs stay OpenRouter.">?</button></p>
@@ -381,6 +304,7 @@
         <p class="field-label">Account <button type="button" class="help" data-tip="Which account of this CLI pays for this person's turns. Add accounts in Settings, Providers.">?</button></p>
         <select id="bot-account" aria-label="Account"></select>
       </section>
+      <div class="field-row">
       <section class="field">
         <p class="field-label">Reasoning effort <button type="button" class="help" data-tip="How hard the model thinks. Default = the provider's own choice; some models ignore effort entirely. OpenRouter turns send reasoning_effort; OpenCode turns send --variant.">?</button></p>
         <select id="bot-effort">
@@ -396,18 +320,28 @@
         <p class="field-label">Chat titles <button type="button" class="help" data-tip="Model that names Direct chats with this person after the first message. Empty = Settings → Jobs → Title default.">?</button></p>
         <select id="bot-title-model"></select>
       </section>
+      </div>
+      <h3 class="sheet-section">Where you see them</h3>
       <section class="field">
-        <p class="field-label">Soul <button type="button" class="help" data-tip="Personality: voice, taste, how they show up. Loaded every turn. Not a how-to — that is a skill.">?</button></p>
-        <textarea id="bot-soul" rows="6" placeholder="Who they are when they speak"></textarea>
+        <p class="field-label">Rooms <button type="button" class="help" data-tip="On create you pick rooms. After that, membership is edited on the channel, not here.">?</button></p>
+        <div id="bot-rooms" class="roster"></div>
+        <p class="field-hint" id="bot-rooms-hint" hidden>Membership is edited on the channel.</p>
       </section>
       <section class="field">
-        <p class="field-label">Standing orders <button type="button" class="help" data-tip="Always-do list (AGENTS.md). Short durable rules, like never invent specs. Not the room's Rules.">?</button></p>
-        <textarea id="bot-orders" rows="4" placeholder="Always do this"></textarea>
+        <p class="field-label">Face in chat <button type="button" class="help" data-tip="Their character from the floor, or a symbol.">?</button></p>
+        <div class="face-row">
+          <span class="avatar" id="bot-face"></span>
+          <div class="icon-dd" data-icon="bot-icon" data-face="bot-face">
+            <button type="button" class="icon-dd-btn" id="bot-icon-btn">Character</button>
+            <div class="icon-dd-menu" id="bot-icon-menu" hidden></div>
+            <input type="hidden" id="bot-icon" />
+          </div>
+        </div>
       </section>
       <section class="field skill-block">
         <p class="field-label">Skills <button type="button" class="help" data-tip="SKILL.md procedures. Click a card to edit in its own sheet. Name is a slug. Description = what and when. Body = how.">?</button></p>
         <ul id="bot-skills" class="skill-list"></ul>
-        <button type="button" class="skill-open" id="skill-open">+ Add skill</button>
+        <button type="button" class="skill-open" id="skill-open">Add skill</button>
         <p class="field-hint" id="skill-open-hint" hidden>Save the person first, then add skills.</p>
       </section>
       <div class="modal-actions">
@@ -458,12 +392,11 @@
       <button type="button" class="ghost" id="mode-close" data-close>Close</button>
     </div>
   </dialog>
-  <dialog id="app-modal" class="modal sheet">
+  <dialog id="app-modal" class="modal sheet settings" aria-label="Settings">
     <form id="app-form" autocomplete="off">
-      <header class="sheet-top">
-        <p class="modal-title">Settings <button type="button" class="help" data-tip="General defaults, Providers, Jobs, MCP stdio servers (Crew-native turns), Always allow, About. Harness CLIs keep their own MCP.">?</button></p>
-      </header>
-      <nav class="settings-tabs" id="settings-tabs">
+      <aside class="settings-side">
+        <p class="modal-title">Settings</p>
+        <nav class="settings-tabs" id="settings-tabs">
         <button type="button" class="on" data-settings-tab="general">General</button>
         <button type="button" data-settings-tab="providers">Providers</button>
         <button type="button" data-settings-tab="jobs">Jobs</button>
@@ -471,7 +404,11 @@
         <button type="button" data-settings-tab="permissions">Permissions</button>
         <button type="button" data-settings-tab="about">About</button>
       </nav>
+      </aside>
+      <div class="settings-main">
       <div class="settings-panel" data-settings-panel="general">
+        <h2 class="panel-title">General</h2>
+        <p class="panel-sub">How new rooms start, and what this computer does for you.</p>
         <div class="field-row">
           <section class="field">
             <p class="field-label">Default model <button type="button" class="help" data-tip="Used when a person has no model of their own. Same picker as Person: OpenRouter whitelist plus enabled harnesses.">?</button></p>
@@ -496,12 +433,12 @@
             <p class="field-label">Auto-compact <button type="button" class="help" data-tip="When on, a long thread is compacted once after 56 messages. Off means only /compact.">?</button></p>
             <label class="check-row"><input type="checkbox" id="app-auto-compact" /> Compact long threads</label>
           </section>
-          <section class="field">
-            <p class="field-label">Notifications <button type="button" class="help" data-tip="A Windows notification when someone needs your permission and you are in another window.">?</button></p>
-            <label class="check-row"><input type="checkbox" id="app-notify" /> Notify me when someone waits for my answer</label>
-            <p class="field-hint" id="app-notify-blocked" hidden>This browser blocks notifications for Crew. Allow them in the site settings, then try again.</p>
-          </section>
         </div>
+        <section class="field">
+          <p class="field-label">Notifications <button type="button" class="help" data-tip="A Windows notification when someone needs your permission and you are in another window.">?</button></p>
+          <label class="check-row"><input type="checkbox" id="app-notify" /> Notify me when someone waits for my answer</label>
+          <p class="field-hint" id="app-notify-blocked" hidden>This browser blocks notifications for Crew. Allow them in the site settings, then try again.</p>
+        </section>
         <section class="field">
           <p class="field-label">People invites <button type="button" class="help" data-tip="Owner only. Create shows the raw token once — paste it in the top-bar chip on another browser. Hash is never shown. Revoke clears the invite; the person row stays.">?</button></p>
           <div class="invite-create-row">
@@ -514,6 +451,8 @@
         </section>
       </div>
       <div class="settings-panel" data-settings-panel="providers" hidden>
+        <h2 class="panel-title">Providers</h2>
+        <p class="panel-sub">Who does the thinking. People choose from the ones that are on.</p>
         <article class="provider-card" id="prov-openrouter">
           <header class="provider-head">
             <span class="provider-mark or">OR</span>
@@ -522,7 +461,9 @@
               <p class="provider-status" id="prov-openrouter-status">Crew engine</p>
             </div>
             <span class="provider-pill" id="prov-openrouter-pill">Ready</span>
+            <button type="button" class="provider-open" aria-expanded="false" aria-label="OpenRouter settings"></button>
           </header>
+          <div class="provider-body">
           <section class="field">
             <p class="field-label">API key <button type="button" class="help" data-tip="API key for models. Saved on this machine. The UI never talks to OpenRouter directly — the engine does.">?</button></p>
             <div class="key-row">
@@ -544,6 +485,7 @@
             <input id="model-search" placeholder="Search models…" />
             <div id="catalog" class="catalog"></div>
           </section>
+          </div>
         </article>
         <article class="provider-card" id="prov-claude" data-harness="claude">
           <header class="provider-head">
@@ -552,18 +494,21 @@
               <p class="provider-name">Claude</p>
               <p class="provider-status" data-prov-status>Checking…</p>
             </div>
-            <span class="provider-pill" data-prov-pill>Off</span>
-            <label class="check-row"><input type="checkbox" data-prov-on /> Enable</label>
+            <label class="check-row"><input type="checkbox" data-prov-on aria-label="Use this CLI" /></label>
+            <button type="button" class="provider-open" aria-expanded="false" aria-label="Claude settings"></button>
           </header>
           <div class="provider-body">
-            <p class="field-label">Program</p>
-            <input data-prov-bin placeholder="Found by itself. A path here wins." aria-label="Path of the program" spellcheck="false" />
-            <p class="field-label">Custom models</p>
-            <div class="custom-chips" data-prov-customs></div>
-            <div class="custom-add">
-              <input data-prov-custom placeholder="e.g. claude-opus-4-7" spellcheck="false" />
-              <button type="button" class="ghost" data-prov-custom-add>Add</button>
-            </div>
+            <details class="more">
+              <summary>Program and models</summary>
+              <p class="field-label">Program</p>
+              <input data-prov-bin placeholder="Found by itself. A path here wins." aria-label="Path of the program" spellcheck="false" />
+              <p class="field-label">Custom models</p>
+              <div class="custom-chips" data-prov-customs></div>
+              <div class="custom-add">
+                <input data-prov-custom placeholder="e.g. claude-opus-4-7" spellcheck="false" />
+                <button type="button" class="ghost" data-prov-custom-add>Add</button>
+              </div>
+            </details>
           </div>
         </article>
         <article class="provider-card" id="prov-codex" data-harness="codex">
@@ -573,18 +518,21 @@
               <p class="provider-name">Codex</p>
               <p class="provider-status" data-prov-status>Checking…</p>
             </div>
-            <span class="provider-pill" data-prov-pill>Off</span>
-            <label class="check-row"><input type="checkbox" data-prov-on /> Enable</label>
+            <label class="check-row"><input type="checkbox" data-prov-on aria-label="Use this CLI" /></label>
+            <button type="button" class="provider-open" aria-expanded="false" aria-label="Codex settings"></button>
           </header>
           <div class="provider-body">
-            <p class="field-label">Program</p>
-            <input data-prov-bin placeholder="Found by itself. A path here wins." aria-label="Path of the program" spellcheck="false" />
-            <p class="field-label">Custom models</p>
-            <div class="custom-chips" data-prov-customs></div>
-            <div class="custom-add">
-              <input data-prov-custom placeholder="e.g. gpt-5.6-sol" spellcheck="false" />
-              <button type="button" class="ghost" data-prov-custom-add>Add</button>
-            </div>
+            <details class="more">
+              <summary>Program and models</summary>
+              <p class="field-label">Program</p>
+              <input data-prov-bin placeholder="Found by itself. A path here wins." aria-label="Path of the program" spellcheck="false" />
+              <p class="field-label">Custom models</p>
+              <div class="custom-chips" data-prov-customs></div>
+              <div class="custom-add">
+                <input data-prov-custom placeholder="e.g. gpt-5.6-sol" spellcheck="false" />
+                <button type="button" class="ghost" data-prov-custom-add>Add</button>
+              </div>
+            </details>
           </div>
         </article>
         <article class="provider-card" id="prov-grok" data-harness="grok">
@@ -594,18 +542,21 @@
               <p class="provider-name">Grok</p>
               <p class="provider-status" data-prov-status>Checking…</p>
             </div>
-            <span class="provider-pill" data-prov-pill>Off</span>
-            <label class="check-row"><input type="checkbox" data-prov-on /> Enable</label>
+            <label class="check-row"><input type="checkbox" data-prov-on aria-label="Use this CLI" /></label>
+            <button type="button" class="provider-open" aria-expanded="false" aria-label="Grok settings"></button>
           </header>
           <div class="provider-body">
-            <p class="field-label">Program</p>
-            <input data-prov-bin placeholder="Found by itself. A path here wins." aria-label="Path of the program" spellcheck="false" />
-            <p class="field-label">Custom models</p>
-            <div class="custom-chips" data-prov-customs></div>
-            <div class="custom-add">
-              <input data-prov-custom placeholder="Model id" spellcheck="false" />
-              <button type="button" class="ghost" data-prov-custom-add>Add</button>
-            </div>
+            <details class="more">
+              <summary>Program and models</summary>
+              <p class="field-label">Program</p>
+              <input data-prov-bin placeholder="Found by itself. A path here wins." aria-label="Path of the program" spellcheck="false" />
+              <p class="field-label">Custom models</p>
+              <div class="custom-chips" data-prov-customs></div>
+              <div class="custom-add">
+                <input data-prov-custom placeholder="Model id" spellcheck="false" />
+                <button type="button" class="ghost" data-prov-custom-add>Add</button>
+              </div>
+            </details>
           </div>
         </article>
         <article class="provider-card" id="prov-opencode" data-harness="opencode">
@@ -615,25 +566,30 @@
               <p class="provider-name">OpenCode</p>
               <p class="provider-status" data-prov-status>Checking…</p>
             </div>
-            <span class="provider-pill" data-prov-pill>Off</span>
-            <label class="check-row"><input type="checkbox" data-prov-on /> Enable</label>
+            <label class="check-row"><input type="checkbox" data-prov-on aria-label="Use this CLI" /></label>
+            <button type="button" class="provider-open" aria-expanded="false" aria-label="OpenCode settings"></button>
           </header>
           <div class="provider-body">
-            <p class="field-label">Program</p>
-            <input data-prov-bin placeholder="Found by itself. A path here wins." aria-label="Path of the program" spellcheck="false" />
-            <p class="field-label">Custom models</p>
-            <div class="custom-chips" data-prov-customs></div>
-            <div class="custom-add">
-              <input data-prov-custom placeholder="Model id" spellcheck="false" />
-              <button type="button" class="ghost" data-prov-custom-add>Add</button>
-            </div>
+            <details class="more">
+              <summary>Program and models</summary>
+              <p class="field-label">Program</p>
+              <input data-prov-bin placeholder="Found by itself. A path here wins." aria-label="Path of the program" spellcheck="false" />
+              <p class="field-label">Custom models</p>
+              <div class="custom-chips" data-prov-customs></div>
+              <div class="custom-add">
+                <input data-prov-custom placeholder="Model id" spellcheck="false" />
+                <button type="button" class="ghost" data-prov-custom-add>Add</button>
+              </div>
+            </details>
           </div>
         </article>
-        <button type="button" class="ghost" id="prov-recheck">Recheck health</button>
+        <button type="button" class="ghost" id="prov-recheck">Check again</button>
       </div>
       <div class="settings-panel" data-settings-panel="jobs" hidden>
+        <h2 class="panel-title">Jobs</h2>
+        <p class="panel-sub">Small tasks in the background. They use OpenRouter models.</p>
         <section class="field" id="jobs-section">
-          <p class="field-label">Jobs <button type="button" class="help" data-tip="Hidden workers, not People. Each slot uses the same implementation picker as Default model. Chat titles can still be overridden on the Person sheet. Empty vision or read skips that job.">?</button></p>
+          <p class="field-label">Who does them <button type="button" class="help" data-tip="Hidden workers, not People. Each slot uses the same implementation picker as Default model. Chat titles can still be overridden on the Person sheet. Empty vision or read skips that job.">?</button></p>
           <div class="job-row">
             <span class="job-name">Title <button type="button" class="help" data-tip="Default model for chat titles when a person has no title model of their own. Override on the Person sheet. Empty = workspace default.">?</button></span>
             <select id="job-title-model" aria-label="Title model"></select>
@@ -653,17 +609,21 @@
         </section>
       </div>
       <div class="settings-panel" data-settings-panel="mcp" hidden>
+        <h2 class="panel-title">MCP servers</h2>
+        <p class="panel-sub">Extra tools for your people.</p>
         <section class="field" id="mcp-section">
-          <p class="field-label">MCP servers <button type="button" class="help" data-tip="stdio or HTTP JSON-RPC in .crew/mcp.json. Crew-native turns get mcp_server_tool, plus resources list/read and prompts list/get when the server advertises them. Harness people use that CLI's own MCP. Dead servers are skipped.">?</button></p>
+          <p class="field-label">Servers <button type="button" class="help" data-tip="stdio or HTTP JSON-RPC in .crew/mcp.json. Crew-native turns get mcp_server_tool, plus resources list/read and prompts list/get when the server advertises them. Harness people use that CLI's own MCP. Dead servers are skipped.">?</button></p>
           <p class="field-hint" id="mcp-tools-meta"></p>
           <div id="mcp-list"></div>
           <div class="mcp-actions">
-            <button type="button" class="ghost" id="mcp-add">+ Add server</button>
+            <button type="button" class="ghost" id="mcp-add">Add server</button>
             <button type="button" class="primary" id="mcp-save">Save MCP</button>
           </div>
         </section>
       </div>
       <div class="settings-panel" data-settings-panel="permissions" hidden>
+        <h2 class="panel-title">Permissions</h2>
+        <p class="panel-sub">What they may do without asking you.</p>
         <section class="field">
           <p class="field-label">Always allow <button type="button" class="help" data-tip="Tool fingerprints you accepted with Always, or added here. Same path/command. Stored in .crew/permissions.json.">?</button></p>
           <div class="always-add">
@@ -683,6 +643,7 @@
         </section>
       </div>
       <div class="settings-panel" data-settings-panel="about" hidden>
+        <h2 class="panel-title">About</h2>
         <section class="field">
           <p class="field-label">Crew</p>
           <p class="field-hint" id="app-about-ver"></p>
@@ -704,9 +665,8 @@
           <p class="field-hint" id="app-update-meta"></p>
         </section>
       </div>
-      <div class="modal-actions">
-        <button type="button" class="ghost" id="app-close" data-close>Close</button>
       </div>
+      <button type="button" class="icon-btn settings-close" id="app-close" data-close aria-label="Close settings"></button>
     </form>
   </dialog>
   <dialog id="files-modal" class="modal">
@@ -718,6 +678,7 @@
   </dialog>
   <dialog id="onboarding" class="modal sheet">
     <form id="onboard-form">
+      <div class="team-stage" id="onboard-team"></div>
       <p class="modal-title">Welcome to Crew</p>
       <p class="field-hint">Your local bot office. You own channels; <b>@name</b> wakes a bot; it works at its desk, then accounts in the room. Set up a first channel to start.</p>
       <div class="field">

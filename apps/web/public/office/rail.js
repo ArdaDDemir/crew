@@ -3,12 +3,12 @@
 import { api } from "./api.js";
 import { ico } from "./dom.js";
 import { railPullMoved } from "./drag.js";
+import { paintFace } from "./faces.js";
 import { paneOpen } from "./panes.js";
 import {
   displayName,
   dmHeadline,
   dmWhen,
-  faceFor,
   humanChatsFor,
   latestHumanDm,
   parseDm,
@@ -138,7 +138,6 @@ function renderPeople() {
   const open = peopleOpenSet();
   const show = (state.bootstrap?.bots ?? []).map((b) => b.id);
   for (const id of show) {
-    const face = faceFor(id);
     const block = document.createElement("div");
     block.className = "person-block";
     if (open.has(id)) block.classList.add("open");
@@ -160,9 +159,7 @@ function renderPeople() {
     }
     const av = document.createElement("span");
     av.className = "avatar";
-    av.textContent = face.glyph;
-    av.style.background = face.bg;
-    av.style.color = face.fg;
+    paintFace(av, id);
     const label = document.createElement("span");
     label.className = "person-name";
     label.textContent = displayName(id);

@@ -1,12 +1,12 @@
 // Who is in the room and what they are doing.
 
+import { paintFace } from "./faces.js";
 import { renderFloor } from "./floor.js";
 import { paneOpen } from "./panes.js";
-import { displayName, faceFor, parseDm } from "./people.js";
+import { displayName, parseDm } from "./people.js";
 import { currentChannel, els, state } from "./state.js";
 
 function presenceRow(id, leadId) {
-  const face = faceFor(id);
   const btn = document.createElement("button");
   btn.type = "button";
   btn.className = "here-row";
@@ -17,9 +17,7 @@ function presenceRow(id, leadId) {
   avWrap.className = "here-av";
   const av = document.createElement("span");
   av.className = "avatar";
-  av.textContent = face.glyph;
-  av.style.background = face.bg;
-  av.style.color = face.fg;
+  paintFace(av, id);
   const dot = document.createElement("span");
   dot.className = "here-dot";
   avWrap.append(av, dot);
