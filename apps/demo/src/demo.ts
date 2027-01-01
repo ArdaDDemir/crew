@@ -151,7 +151,7 @@ export function startDemo(opts: { port?: number; delayMs?: number } = {}) {
     asksHuman: true,
   });
   host.cfg.autoUpdate = false;
-  return { server, url, cwd };
+  return { server, url, cwd, host };
 }
 
 if (import.meta.main) {

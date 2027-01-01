@@ -52,7 +52,7 @@ flowchart LR
 | Agents that wake each other can loop forever | A mention is the only way to wake someone, and each person gets [one turn per message](docs/adr/0013-one-turn-per-bot-per-say.md). Later mentions are held and shown to you. |
 | Agents can run shell on your machine | [Four permission modes](docs/wiki/Permissions.md), plus denials that no mode can lift for `.env` and `.ssh`. |
 | A server on localhost is reachable from any web page | [Foreign hosts and origins are refused](docs/adr/0064-loopback-rejects-foreign-origins.md) before routing. |
-| An agent can say it changed a file when it did not | The engine builds [a receipt](docs/adr/0065-turn-receipts.md) from the tool calls and shows it under the reply. The model cannot edit it. |
+| An agent can say it changed a file when it did not | The engine builds [a receipt](docs/adr/0065-turn-receipts.md) from the tool calls, or from the disk if a CLI did the work, and shows it under the reply. The model cannot edit it. |
 | You need to know what happened last week | Every message, tool call, and permission answer is appended to a [JSONL log](docs/specs/session-jsonl.md) that is never rewritten. |
 | Long threads outgrow the context window | [Three layers of compaction](docs/adr/0028-compact-layers.md). None of them edits the log. |
 
@@ -94,7 +94,7 @@ bun run desktop       # the Windows app from source, needs Rust
 - One machine and one owner. The server binds to `127.0.0.1` only.
 - The shell tool runs as you, in your project folder. The deny list blocks obvious mistakes. It is not a sandbox.
 - Installers are Windows only. The web UI runs wherever Bun does.
-- CLI harness turns have no receipt and no undo, because those tools run outside the engine.
+- People on a CLI get a receipt from [comparing the folder](docs/adr/0074-cli-receipts-from-the-disk.md) before and after. It has no commands or cost, and it cannot tell your own edits during the turn from theirs.
 - The browser UI is plain JavaScript modules, without a framework or a build step.
 
 ## Credits

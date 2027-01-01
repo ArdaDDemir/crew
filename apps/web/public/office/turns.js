@@ -152,7 +152,6 @@ export function appendTool(botId, name, args, output, shot) {
   pinBottom();
 }
 
-/** What the engine saw this turn: patched files and commands (ADR-0065). Not the bot's words. */
 /** Takes the files of one turn back to how they were before it (ADR-0069). */
 function undoControl(row, box) {
   const { kind, id } = state;
@@ -172,7 +171,8 @@ function undoControl(row, box) {
     note.textContent = "Undone";
   };
   btn.onclick = async () => {
-    if (!confirm(`Undo what @${row.botId} changed in ${count}? Commands it ran are not undone.`)) return;
+    const rest = row.disk ? "Your own edits to the same lines during that turn go too." : "Commands it ran are not undone.";
+    if (!confirm(`Undo what @${row.botId} changed in ${count}? ${rest}`)) return;
     btn.disabled = true;
     try {
       await api("/api/undo", { method: "POST", body: JSON.stringify({ kind, id, receiptId: row.id }) });
@@ -187,6 +187,19 @@ function undoControl(row, box) {
   if (row.undone) settle();
 }
 
+/** A CLI runs its own tools, so its files come from comparing the folder. What that leaves open is said here. */
+function diskNote({ checked, alongside, more }) {
+  const note = document.createElement("span");
+  note.className = "receipt-note";
+  if (!checked) note.textContent = "The project folder could not be compared, so changes are not listed.";
+  else if (alongside.length) {
+    const names = alongside.map(displayName).join(" and ");
+    note.textContent = `${names} ${alongside.length > 1 ? "were" : "was"} at work too. Some of this may be theirs, so there is no Undo.`;
+  } else if (more) note.textContent = "Too many files changed, so there is no Undo.";
+  else note.textContent = "Crew did not read all of these files, so there is no Undo.";
+  return note;
+}
+
 function costText({ input, output, cost }) {
   const tokens = `${(input + output).toLocaleString("en")} tokens`;
   if (cost === undefined) return tokens;
@@ -194,17 +207,22 @@ function costText({ input, output, cost }) {
   return `${tokens}, $${cost > 0 && cost < 0.01 ? cost.toFixed(4) : cost.toFixed(2)}`;
 }
 
+/** Files named on a receipt. The rest are one click away. */
+const MAX_SHOWN = 8;
+
+/** What the engine saw this turn: changed files and commands (ADR-0065, ADR-0074). Not the bot's words. */
 export function appendReceipt(row) {
-  const { files = [], failed = [], commands = [], usage } = row;
+  const { files = [], failed = [], commands = [], usage, disk } = row;
   const nothing = !files.length && !failed.length && !commands.length;
   if (nothing && !openTurns.has(row.botId)) return;
   const turn = ensureTurn(row.botId, row.ts);
   turn.col.querySelector(".receipt")?.remove();
   const box = document.createElement("div");
   box.className = "receipt";
-  if (nothing) {
+  if (nothing && disk?.checked !== false) {
     box.classList.add("none");
     box.textContent = "No files changed";
+    if (disk) box.title = "Crew compared the project folder before and after. Files that git ignores are not compared.";
   }
   const count = (cls, sign, n) => {
     const el = document.createElement("span");
@@ -212,15 +230,27 @@ export function appendReceipt(row) {
     el.textContent = `${sign}${n}`;
     return el;
   };
-  for (const file of files) {
+  const shown = files.length > MAX_SHOWN ? files.slice(0, MAX_SHOWN) : files;
+  for (const file of shown) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "receipt-file";
-    btn.title = `${file.created ? "Created" : "Changed"} by @${row.botId}. Open the diff.`;
+    const verb = file.deleted ? "Deleted" : file.created ? "Created" : "Changed";
+    btn.title = disk ? `${verb} during this turn. Open the diff.` : `${verb} by @${row.botId}. Open the diff.`;
     btn.append(ico("file"), file.path);
+    if (file.deleted) btn.append(" deleted");
     if (file.added) btn.append(count("diff-add", "+", file.added));
     if (file.removed) btn.append(count("diff-del", "−", file.removed));
     btn.onclick = () => openFilesModal(file.path);
+    box.append(btn);
+  }
+  const rest = files.length - shown.length + (disk?.more ?? 0);
+  if (rest) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "receipt-file";
+    btn.textContent = `${rest} more ${rest === 1 ? "file" : "files"}`;
+    btn.onclick = () => openFilesModal();
     box.append(btn);
   }
   for (const path of failed) {
@@ -241,7 +271,8 @@ export function appendReceipt(row) {
     fold.append(summary, tail);
     box.append(fold);
   }
-  if (files.length && row.id) undoControl(row, box);
+  if (files.length && row.id && (!disk || disk.undo)) undoControl(row, box);
+  if (disk && (!disk.checked || (files.length && !disk.undo))) box.append(diskNote(disk));
   if (usage) {
     const el = document.createElement("span");
     el.className = "receipt-cost";

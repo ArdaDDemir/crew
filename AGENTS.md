@@ -63,7 +63,7 @@ No Docker.
 ```
 packages/core          domain + ports. NO fetch, NO clap, NO discord, NO console-as-product
 packages/store-jsonl   append-only JSONL EventStore
-packages/workspace-fs  .crew/ bots + channels on disk
+packages/workspace-fs  .crew/ bots + channels on disk; compares the project folder for CLI receipts
 packages/tools-native  read / apply_patch / list_dir / shell
 packages/provider-openai  OpenRouter-compatible adapter
 packages/provider-grok    Grok CLI spawn adapter (`ADR-0034`)
@@ -74,7 +74,7 @@ apps/web               local UI adapter (Bun.serve); providers, jobs, mcp json
 apps/demo              scripted office, no key; also takes the README screenshot
 apps/discord           Discord Gateway in / webhook out (`ADR-0049`)
 apps/desktop           Crew.exe (Tauri + WebView2); sidecar is compiled `apps/web`
-docs/adr               decisions (immutable once accepted; next is 0074)
+docs/adr               decisions (immutable once accepted; next is 0075)
 docs/specs             wire contracts
 ```
 

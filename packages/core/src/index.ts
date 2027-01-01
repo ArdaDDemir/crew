@@ -63,6 +63,15 @@ export {
   type ToolRun,
   type TurnReceipt,
 } from "./receipt";
+export {
+  diskReceipt,
+  type ChangedFile,
+  type DiskChange,
+  type DiskReport,
+  type DiskVisit,
+  type DiskWatch,
+  type FileText,
+} from "./disk";
 export { runOrgTool, MAX_BOTS, MAX_CHANNELS } from "./org";
 export {
   fingerprint,

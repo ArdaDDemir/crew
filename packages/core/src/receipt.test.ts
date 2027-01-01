@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { MemoryEventStore } from "./store";
 import { MemoryWorkspace } from "./workspace";
 import { ScriptedProvider, type ChatEvent, type Provider } from "./provider";
+import type { DiskWatch } from "./disk";
 import { buildTurnReceipt, type TurnReceipt } from "./receipt";
 import { runBotTurn, type Tool } from "./turn";
 
@@ -82,7 +83,7 @@ const patchTool: Tool = {
   },
 };
 
-async function turn(provider: Provider) {
+async function turn(provider: Provider, extra: { disk?: DiskWatch } = {}) {
   const store = new MemoryEventStore();
   const workspace = new MemoryWorkspace();
   workspace.addBot({ id: "coder", name: "Coder" });
@@ -96,6 +97,7 @@ async function turn(provider: Provider) {
   const live: (TurnReceipt & { id: string })[] = [];
   let n = 0;
   await runBotTurn({
+    ...extra,
     store,
     workspace,
     provider,
@@ -174,4 +176,54 @@ test("a cost that is known for only some calls is not shown as the total", async
     ]),
   );
   expect(logged[0]?.payload.usage).toEqual({ input: 220, output: 40 });
+});
+
+test("a harness with a disk watch gets a receipt from the disk, whatever it claims", async () => {
+  const steps: string[] = [];
+  const disk: DiskWatch = {
+    enter: (botId) => ({
+      look: async () => void steps.push(`look ${botId}`),
+      report: async () => {
+        steps.push("report");
+        return { checked: true, alongside: [], changes: [{ path: "real.txt", before: "a\n", after: "b\n" }] };
+      },
+      leave: () => void steps.push("leave"),
+    }),
+  };
+  const provider: Provider = {
+    runsOwnTools: true,
+    async *complete() {
+      steps.push("work");
+      yield CLAIM;
+    },
+  };
+  const { live, logged } = await turn(provider, { disk });
+  expect(steps).toEqual(["look coder", "work", "report", "leave"]);
+  expect(live[0]).toMatchObject({
+    files: [{ path: "real.txt", created: false, added: 1, removed: 1 }],
+    disk: { checked: true, alongside: [], undo: true },
+  });
+  expect(logged[0]?.payload.files).toEqual(live[0]!.files);
+});
+
+test("a person whose tools the engine runs is in the folder only from the first tool that can write", async () => {
+  const entered: string[] = [];
+  const disk: DiskWatch = {
+    enter: (botId) => {
+      entered.push(botId);
+      return { look: async () => {}, report: async () => ({ checked: false }), leave: () => void entered.push("left") };
+    },
+  };
+  await turn(new ScriptedProvider([[CLAIM]]), { disk });
+  expect(entered).toEqual([]);
+  const patch = { path: "index.html", old_text: "", new_text: "<p>hi</p>" };
+  const { logged } = await turn(
+    new ScriptedProvider([
+      [{ type: "tool-call", id: "c1", name: "apply_patch", arguments: JSON.stringify(patch) }],
+      [CLAIM],
+    ]),
+    { disk },
+  );
+  expect(entered).toEqual(["coder", "left"]);
+  expect(logged[0]?.payload.disk).toBeUndefined();
 });

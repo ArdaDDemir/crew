@@ -1,17 +1,27 @@
 /** Takes one turn's patches back off the files, from the log alone (ADR-0069). No I/O here. */
 import type { CrewEvent } from "./events";
+import type { ChangedFile } from "./disk";
 import { cleanPath, errored } from "./receipt";
 
 /** The text on both sides of a patch. It finds the spot again, also when the patch only deleted. */
 export type PatchPlace = { before: string; after: string };
-export type Patch = { path: string; oldText: string; newText: string; place?: PatchPlace };
+export type Patch = {
+  path: string;
+  oldText: string;
+  newText: string;
+  place?: PatchPlace;
+  /** The file was there before, so an empty `oldText` does not mean that the turn created it. */
+  existed?: boolean;
+  /** The turn deleted the file. `oldText` is all of it. */
+  deleted?: boolean;
+};
 
 const PLACE_CHARS = 80;
 
-export function placeOf(body: string, at: number, length: number): PatchPlace {
+export function placeOf(body: string, at: number, length: number, chars = PLACE_CHARS): PatchPlace {
   return {
-    before: body.slice(Math.max(0, at - PLACE_CHARS), at),
-    after: body.slice(at + length, at + length + PLACE_CHARS),
+    before: body.slice(Math.max(0, at - chars), at),
+    after: body.slice(at + length, at + length + chars),
   };
 }
 
@@ -26,6 +36,10 @@ export function turnPatches(events: CrewEvent[], receiptId: string): Patch[] {
   let args: Record<string, unknown> = {};
   for (const { type, payload } of turn) {
     if (type === "tool.requested") args = (payload.args ?? {}) as Record<string, unknown>;
+    if (type === "file.changed") {
+      const { path, patches: own } = payload as ChangedFile;
+      patches.push(...(own ?? []).map((patch) => ({ path, ...patch })));
+    }
     if (type !== "tool.completed" || payload.name !== "apply_patch") continue;
     if (errored(String(payload.output ?? ""))) continue;
     patches.push({
@@ -59,8 +73,9 @@ function findPatch(body: string, { newText, place }: Patch): number | undefined 
 
 /** The text without the patch: null when the file should not exist, undefined when it changed since. */
 function takeOff(body: string | null, patch: Patch): string | null | undefined {
+  if (patch.deleted) return body === null ? patch.oldText : undefined;
   if (body === null) return undefined;
-  if (patch.oldText === "") return body === patch.newText ? null : undefined;
+  if (patch.oldText === "" && !patch.existed) return body === patch.newText ? null : undefined;
   const at = findPatch(body, patch);
   if (at === undefined) return undefined;
   return body.slice(0, at) + patch.oldText + body.slice(at + patch.newText.length);

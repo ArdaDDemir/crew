@@ -30,10 +30,10 @@ type FloorWindow = {
  * `refusal` is the console line of a request that the check expects the office to turn down.
  */
 async function office(
-  run: (page: Page, url: string, cwd: string) => Promise<void>,
+  run: (page: Page, url: string, cwd: string, host: ReturnType<typeof startDemo>["host"]) => Promise<void>,
   refusal?: RegExp,
 ): Promise<void> {
-  const { server, url, cwd } = startDemo({ port: 0, delayMs: 20 });
+  const { server, url, cwd, host } = startDemo({ port: 0, delayMs: 20 });
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   page.setDefaultTimeout(8000);
   const problems: string[] = [];
@@ -45,7 +45,7 @@ async function office(
   try {
     await page.goto(url);
     await page.waitForFunction(() => "__floorGame" in window);
-    await run(page, url, cwd);
+    await run(page, url, cwd, host);
     if (refusal) expect(problems.splice(problems.findIndex((p) => refusal.test(p)), 1)[0]).toMatch(refusal);
     expect(problems).toEqual([]);
   } finally {
@@ -194,6 +194,59 @@ test("a receipt shows the tokens and the cost", async () => {
     await send(page);
     await page.getByText("will wait for your next message").waitFor();
     await page.locator("#pane-0 .receipt", { hasText: "web/pricing.html" }).getByText(/^[\d,]+ tokens, \$0\.00$/).waitFor();
+  });
+});
+
+test("someone on a CLI gets a receipt from the disk, with Undo only if they worked alone", async () => {
+  await office(async (page, url, cwd, host) => {
+    saveProviders(cwd, { ...defaultProviders(), claude: { enabled: true, binary: process.execPath } });
+    for (const id of ["coder", "designer"]) host.workspace.updateBot(id, { harness: "claude" });
+    const pages = ["index.html", "a.html", "b.html"];
+    let work = () => writeFileSync(join(cwd, pages.shift()!), "<h1>Hi</h1>\n");
+    host.harnessRun = async function* () {
+      await Bun.sleep(300); // long enough for both to have looked at the folder
+      work();
+      await Bun.sleep(300);
+      yield JSON.stringify({ type: "result", subtype: "success", result: "I only changed `other.txt`." });
+    };
+    const draft = page.locator("#pane-0 textarea");
+    const receipt = page.locator("#pane-0 .receipt").last();
+    await draft.fill("@coder go");
+    await draft.press("Enter");
+    await receipt.locator(".receipt-file", { hasText: "index.html" }).waitFor();
+    page.once("dialog", (dialog) => void dialog.accept());
+    await receipt.getByRole("button", { name: "Undo" }).click();
+    await receipt.getByText("Undone").waitFor();
+    expect(existsSync(join(cwd, "index.html"))).toBe(false);
+
+    await draft.fill("@coder @designer go");
+    await draft.press("Enter");
+    await page.getByText("Designer was at work too.").waitFor();
+    await page.getByText("Coder was at work too.").waitFor();
+    expect(await page.locator("#pane-0 .receipt-undo").count()).toBe(0);
+
+    work = () => writeFileSync(join(cwd, ".env"), "KEY=sample");
+    await draft.fill("@coder settings");
+    await draft.press("Enter");
+    await receipt.getByText("Crew did not read all of these files, so there is no Undo.").waitFor();
+
+    work = () => {
+      for (let i = 0; i < 104; i += 1) writeFileSync(join(cwd, `f${i}.txt`), "x\n");
+    };
+    await draft.fill("@coder many");
+    await draft.press("Enter");
+    await receipt.getByText("Too many files changed").waitFor();
+    expect(await receipt.locator(".receipt-file").count()).toBe(9); // eight files and the button
+    await receipt.getByRole("button", { name: "96 more files" }).click();
+    await page.getByRole("dialog").locator("summary", { hasText: "f95.txt" }).waitFor();
+    await page.keyboard.press("Escape");
+
+    work = () => {};
+    await draft.fill("@coder again");
+    await draft.press("Enter");
+    await receipt.getByText("No files changed").waitFor();
+    await page.goto(url);
+    await page.getByText("Designer was at work too.").waitFor();
   });
 });
 

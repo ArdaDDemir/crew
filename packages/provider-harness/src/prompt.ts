@@ -23,7 +23,7 @@ export function flattenHarnessPrompt(kind: HarnessKind, messages: ChatMessage[])
     parts.push(`${msg.role}: ${msg.content}`);
   }
   parts.push(
-    `Do the desk work with your own ${name} tools (not Crew's tool list). Then write a first-person English account of what you actually did, files touched, and what is still missing. The Crew office posts only that account.`,
+    `Do the desk work with your own ${name} tools (not Crew's tool list). Then write a first-person English account of what you actually did, files touched, and what is still missing. The Crew office posts only that account, and under it the files that really changed.`,
   );
   return parts.filter(Boolean).join("\n\n");
 }

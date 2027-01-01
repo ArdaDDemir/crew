@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
-import { isDeniedPath, isInsideWorkspace, planUndo, turnPatches } from "@crew/core";
+import { isDeniedPath, isInsideWorkspace, planUndo, turnPatches, type TurnReceipt } from "@crew/core";
 import { clock, type Host } from "./host";
 
 function readText(path: string): string | null {
@@ -33,6 +33,8 @@ export function undoTurn(
   if (events.some((e) => e.type === "turn.undone" && e.payload.receiptId === receiptId)) {
     throw new Error("this turn is already undone");
   }
+  const receipt = events.find((e) => e.id === receiptId)?.payload as Partial<TurnReceipt> | undefined;
+  if (receipt?.disk && !receipt.disk.undo) throw new Error("this turn cannot be undone as a whole, so nothing was changed");
   // one name per file, however the bot spelled it
   const names = new Map<string, string>();
   const patches = turnPatches(events, receiptId).map((patch) => {

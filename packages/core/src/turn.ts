@@ -23,6 +23,7 @@ import { maybeCompact } from "./compact";
 import { buildHistory, buildSystemPrompt } from "./prompt";
 import { buildCrossThreadNote } from "./orders";
 import type { Participant } from "./router";
+import { diskReceipt, type DiskVisit, type DiskWatch } from "./disk";
 import { buildTurnReceipt, sumUsage, type ToolRun, type TurnReceipt } from "./receipt";
 import type { PatchPlace } from "./undo";
 import { ORG_TOOL_NAMES, orgNeedsAsk, orgToolSpecs, runOrgTool } from "./org";
@@ -69,6 +70,8 @@ export type RunBotTurnInput = Clock & {
   onToolDone?: (row: { name: string; output: string }) => void;
   onStatus?: (message: string) => void;
   onReceipt?: (receipt: TurnReceipt & { id: string }) => void;
+  /** Compares the project folder, for a provider that runs its own tools (ADR-0074). */
+  disk?: DiskWatch;
   sendDm?: (toBotId: string, text: string) => Promise<string>;
   shouldStop?: () => boolean;
   permissionMode?: PermissionMode;
@@ -144,6 +147,9 @@ function asKind(name: string): ToolKind {
   return toolKind(name);
 }
 
+/** Tools that can change a file in the project. */
+const WRITERS = new Set<ToolKind>(["apply_patch", "shell", "mcp"]);
+
 function parseArgs(raw: string): Record<string, unknown> {
   try {
     const value = JSON.parse(raw) as unknown;
@@ -192,11 +198,20 @@ async function collect(
   return { text, toolCalls };
 }
 
-export async function runBotTurn(input: RunBotTurnInput): Promise<{
-  text: string;
-  toolNames: string[];
-  error?: string;
-}> {
+type TurnResult = { text: string; toolNames: string[]; error?: string };
+
+export async function runBotTurn(input: RunBotTurnInput): Promise<TurnResult> {
+  let visit: DiskVisit | undefined;
+  // whoever is in the folder can write there, and the receipts of others have to say so
+  const enter = () => (visit ??= input.disk?.enter(input.botId));
+  try {
+    return await playTurn(input, enter);
+  } finally {
+    visit?.leave();
+  }
+}
+
+async function playTurn(input: RunBotTurnInput, enter: () => DiskVisit | undefined): Promise<TurnResult> {
   const bot = input.workspace.getBot(input.botId);
   if (!bot) throw new Error(`unknown bot: ${input.botId}`);
   let model = input.bindModel || bot.model || input.model;
@@ -282,6 +297,9 @@ export async function runBotTurn(input: RunBotTurnInput): Promise<{
   const maxRounds = input.maxRounds ?? 4;
   let denials = 0;
   let accountNudged = false;
+
+  const visit = input.provider.runsOwnTools ? enter() : undefined;
+  await visit?.look();
 
   for (let round = 0; round < maxRounds; round += 1) {
     if (input.shouldStop?.()) {
@@ -446,6 +464,7 @@ export async function runBotTurn(input: RunBotTurnInput): Promise<{
           denials += 1;
           output = `permission denied for ${call.name}. Do not retry this tool. Use read, list_dir, or apply_patch. Then post your final short channel message now.`;
         } else {
+          if (WRITERS.has(asKind(call.name))) enter();
           try {
             output = await tool.execute(args, {
               workspaceRoot: input.workspaceRoot,
@@ -495,9 +514,11 @@ export async function runBotTurn(input: RunBotTurnInput): Promise<{
     input.onEvent?.({ type: "text-delta", text: finalText });
   }
 
-  if (!input.provider.runsOwnTools) {
+  const seen = visit && diskReceipt(await visit.report());
+  for (const row of seen?.changed ?? []) append(input, input.thread, "file.changed", { botId: input.botId, ...row });
+  if (seen || !input.provider.runsOwnTools) {
     const usage = sumUsage(usages);
-    const receipt: TurnReceipt = { ...buildTurnReceipt(toolRuns), ...(usage ? { usage } : {}) };
+    const receipt: TurnReceipt = { ...(seen?.receipt ?? buildTurnReceipt(toolRuns)), ...(usage ? { usage } : {}) };
     const { id } = append(input, input.thread, "turn.receipt", { botId: input.botId, ...receipt });
     input.onReceipt?.({ id, ...receipt });
   }

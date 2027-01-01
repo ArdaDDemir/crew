@@ -30,9 +30,10 @@ import {
   type ThreadRef,
   type Tool,
   type TurnReceipt,
+  type ChangedFile,
 } from "@crew/core";
 import { JsonlEventStore } from "@crew/store-jsonl";
-import { FsWorkspace } from "@crew/workspace-fs";
+import { FolderWatch, FsWorkspace } from "@crew/workspace-fs";
 import { OpenAICompatProvider } from "@crew/provider-openai";
 import {
   type CrewPermissionMode,
@@ -85,6 +86,8 @@ export type Host = {
   home: string;
   workspace: FsWorkspace;
   store: JsonlEventStore;
+  /** One for the office, so that turns in different threads know of each other. */
+  disk: FolderWatch;
   tools: Tool[];
   model: string;
   fallbackModel?: string;
@@ -168,6 +171,7 @@ export function createHost(input: {
     home,
     workspace,
     store,
+    disk: new FolderWatch(cwd),
     tools,
     model,
     fallbackModel: cfg.fallbackModel,
@@ -499,7 +503,7 @@ export function readThread(
       }
       if (event.type === "turn.receipt") {
         const { botId, files, failed, commands } = event.payload as { botId: string } & TurnReceipt;
-        const { usage } = event.payload as TurnReceipt;
+        const { usage, disk } = event.payload as TurnReceipt;
         return {
           type: "receipt" as const,
           id: event.id,
@@ -509,6 +513,7 @@ export function readThread(
           failed,
           commands,
           ...(usage ? { usage } : {}),
+          ...(disk ? { disk } : {}),
           undone: undone.has(event.id),
         };
       }
@@ -627,6 +632,7 @@ export async function sayChannel(
       onStatus,
       onToolDone,
       onReceipt,
+      disk: host.disk,
       channelId,
       text,
       humanId,
@@ -784,6 +790,8 @@ export function fileTouchLabel(args: Record<string, unknown>): string {
 }
 
 const SNIPPET_MAX_LINES = 20;
+/** Tools whose rows are changes. `disk` is a change that a CLI made (ADR-0074). */
+const CHANGES = new Set(["apply_patch", "disk"]);
 
 export type DiffRow = {
   path: string;
@@ -795,27 +803,36 @@ export type DiffRow = {
   undone?: true;
 };
 
-export function patchSnippet(path: string, oldText: string, newText: string): string | undefined {
-  if (oldText === newText) return undefined;
-  const body: string[] = [];
-  if (oldText !== "") {
-    for (const line of oldText.split("\n")) body.push(`-${line}`);
-  }
-  if (newText !== "") {
-    for (const line of newText.split("\n")) body.push(`+${line}`);
-  }
+function diffLines(sign: string, text: string): string[] {
+  return text === "" ? [] : text.replace(/\n$/, "").split("\n").map((line) => sign + line);
+}
+
+function patchSnippet(path: string, patches: { oldText: string; newText: string }[]): string | undefined {
+  const body = patches.flatMap(({ oldText, newText }) => {
+    if (oldText === newText) return [];
+    const lines = [...diffLines("-", oldText), ...diffLines("+", newText)];
+    return lines.length ? ["@@", ...lines] : [];
+  });
   if (!body.length) return undefined;
-  const lines = [`--- a/${path}`, `+++ b/${path}`, "@@", ...body];
-  if (lines.length > SNIPPET_MAX_LINES) {
-    return [...lines.slice(0, SNIPPET_MAX_LINES - 1), "…"].join("\n");
-  }
+  const lines = [`--- a/${path}`, `+++ b/${path}`, ...body];
+  if (lines.length > SNIPPET_MAX_LINES) return [...lines.slice(0, SNIPPET_MAX_LINES - 1), "…"].join("\n");
   return lines.join("\n");
 }
 
-function applyPatchSnippet(tool: string, args: Record<string, unknown>, path: string): string | undefined {
-  if (tool !== "apply_patch") return undefined;
-  if (typeof args.old_text !== "string" || typeof args.new_text !== "string") return undefined;
-  return patchSnippet(path, args.old_text, args.new_text);
+/** The file that an event read or changed, if it is about one. */
+function fileTouch(event: CrewEvent): { path: string; tool: string; snippet?: string } | undefined {
+  if (event.type === "file.changed") {
+    const { path, patches } = event.payload as ChangedFile;
+    return { path, tool: "disk", snippet: patchSnippet(path, patches ?? []) };
+  }
+  if (event.type !== "tool.requested") return undefined;
+  const tool = String(event.payload.name ?? "");
+  const args = (event.payload.args ?? {}) as Record<string, unknown>;
+  const path = fileTouchLabel(args);
+  if (!path) return undefined;
+  const { old_text, new_text } = args;
+  if (tool !== "apply_patch" || typeof old_text !== "string" || typeof new_text !== "string") return { path, tool };
+  return { path, tool, snippet: patchSnippet(path, [{ oldText: old_text, newText: new_text }]) };
 }
 
 export function threadDiff(host: Host, kind: "channel" | "dm", id: string): DiffRow[] {
@@ -832,23 +849,21 @@ export function threadDiff(host: Host, kind: "channel" | "dm", id: string): Diff
     }
     if (event.type === "turn.undone") {
       for (const row of out) {
-        if (row.tool === "apply_patch" && turnOf.get(row) === event.payload.receiptId) row.undone = true;
+        if (CHANGES.has(row.tool) && turnOf.get(row) === event.payload.receiptId) row.undone = true;
       }
     }
-    if (event.type !== "tool.requested") continue;
-    const tool = String(event.payload.name ?? "");
-    const args = (event.payload.args ?? {}) as Record<string, unknown>;
-    const path = fileTouchLabel(args);
-    if (!path) continue;
-    const snippet = applyPatchSnippet(tool, args, path);
+    const touch = fileTouch(event);
+    if (!touch) continue;
+    const { path, tool, snippet } = touch;
     const at = index.get(path);
     if (at !== undefined) {
-      if (snippet === undefined) continue;
+      if (snippet === undefined && tool !== "disk") continue;
       const row = out[at]!;
       row.tool = tool;
       row.botId = String(event.payload.botId ?? "");
       row.ts = event.ts;
-      row.snippet = snippet;
+      if (snippet === undefined) delete row.snippet;
+      else row.snippet = snippet;
       delete row.undone;
       turnOf.delete(row);
       continue;
@@ -919,6 +934,7 @@ export async function sendDm(
       onStatus,
       onToolDone,
       onReceipt,
+      disk: host.disk,
       from: fromParty,
       to: toParty,
       text,

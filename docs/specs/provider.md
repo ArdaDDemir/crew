@@ -14,6 +14,7 @@ Settings may store Claude / Codex / Grok / OpenCode as a Person or Jobs **harnes
 
 Harness spawn contract details:
 - **Accounts** (`ADR-0073`): `accountEnv(kind, account)` says what changes in the environment. No account, no change. Errors of a turn begin with the name of its account.
+- **Receipt** (`ADR-0074`): the project folder is compared before and after the turn. Tool events that a CLI prints are ignored.
 - **Flags**: Claude Code takes `--model` (it has no `-m`) and is the only one that gets `--mcp-config`. Codex gets `--skip-git-repo-check`.
 - **Codex** rows that begin with `Reconnecting` are not errors. Only the first error of a turn is reported.
 - **OpenCode**: the Crew brief is the **first positional after `run`** — opencode's `--file` is a yargs array option and would swallow a trailing message as a second attachment (`File not found`). With no model set, the default is `opencode/big-pickle` (tool-capable; provider auto-routing picks endpoints without tool use). An effort on the person is passed as `--variant <effort>`.

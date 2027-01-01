@@ -4,6 +4,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [`do
 
 ## [Unreleased]
 
+### Added
+
+- **Receipts for people on Claude Code, Codex, Grok, and OpenCode.** Crew compares the project folder before and after their turn, so the receipt lists the files that really changed, whatever the reply says. Undo works if nobody else was working at the time. If someone was, the receipt names them ([ADR-0074](docs/adr/0074-cli-receipts-from-the-disk.md)).
+
 ## [0.16.0] - 2027-01-01
 
 ### Added
