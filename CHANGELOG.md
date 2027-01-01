@@ -9,6 +9,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [`do
 - **Install** in the browser office checks the release signature before it runs anything. It used to download and run whatever https address the request named. Crew.exe already checked.
 - **Always** on a browser or MCP tool covers that exact call. It used to cover every later call of the tool, so one allowed page allowed all pages. Rules saved for these tools will ask once more.
 
+### Added
+
+- A DM shows what the person is for under their name: the first line of their soul, or **No soul yet. Works as a generalist.** Click it to write one.
+
+### Changed
+
+- A person without a soul, standing orders, or skills is now told so, and told not to invent a specialty. The text a new `SOUL.md` starts with counts as not written. Teammates see it in the member list too.
+
+### Fixed
+
+- The settings button failed in a second chat with the same person.
+
 ## [0.13.0] - 2027-01-01
 
 ### Security

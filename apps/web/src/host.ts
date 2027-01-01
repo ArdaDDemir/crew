@@ -19,6 +19,7 @@ import {
   saveAlways,
   shortenChatError,
   summarizeThread,
+  writtenSoul,
   parseReviewerVerdict,
   type AskFn,
   type ChatEvent,
@@ -349,7 +350,7 @@ export function snapshot(host: Host) {
       harness: b.harness ?? null,
       harnessModel: b.harnessModel ?? null,
       effort: b.effort ?? null,
-      role: roleLine(b),
+      role: firstLine(writtenSoul(b)),
     })),
     dms: (() => {
       const prefs = loadDmPrefs(host.cwd);
@@ -985,15 +986,6 @@ function rememberDmMode(host: Host, id: string, isNew: boolean): PermissionMode 
   const next = ensureDmMode(prefs, id, host.cfg.defaultPermissionMode ?? "auto-accept");
   saveDmPrefs(host.cwd, next);
   return dmModeOf(next, id, "auto-accept");
-}
-
-/** What a person does, in their own words. Empty until someone writes a soul. */
-function roleLine(bot: { id: string; name: string; soul?: string }): string {
-  const untouched = `You are ${bot.name} (${bot.id}).`; // the text a new SOUL.md starts with
-  const body = (bot.soul ?? "")
-    .split(/\r?\n/)
-    .filter((line) => !/^\s*#/.test(line) && line.trim() !== untouched);
-  return firstLine(body.join("\n"));
 }
 
 export function firstLine(context?: string): string {

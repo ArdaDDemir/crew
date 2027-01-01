@@ -168,7 +168,8 @@ function renderPeople() {
     const label = document.createElement("span");
     label.className = "person-name";
     label.textContent = displayName(id);
-    label.title = `${displayName(id)} · @${id}`;
+    const role = (state.bootstrap?.bots ?? []).find((b) => b.id === id)?.role;
+    label.title = `@${id}: ${role || "no soul yet, works as a generalist"}`;
     row.append(av, label);
     const live = humanChatsFor(id).filter((d) => !d.archived);
     const unread = live.reduce((n, d) => n + unreadOf("dm", d.id), 0);

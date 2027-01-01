@@ -12,7 +12,7 @@ import { paneOpen } from "./panes.js";
 import { renderRail } from "./rail.js";
 import { clearSkillForm, renderSkills, setSkillOpenEnabled } from "./skills.js";
 import { els, state } from "./state.js";
-import { paintEmptyWorkspace } from "./thread.js";
+import { paintEmptyWorkspace, repaintBriefs } from "./thread.js";
 import { addMessage } from "./turns.js";
 
 export function fillBotRooms(botId, editable) {
@@ -185,6 +185,7 @@ document.getElementById("bot-form").addEventListener("submit", async (ev) => {
     state.creating = "";
     state.bootstrap = await (await api("/api/bootstrap")).json();
     renderRail();
+    repaintBriefs();
   } catch (err) {
     addMessage({ who: "error", text: String(err), kind: "error" });
   }

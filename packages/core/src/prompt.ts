@@ -2,6 +2,7 @@ import { lastSummary, postedMessages, windowPosted } from "./compact";
 import type { CrewEvent, ThreadRef } from "./events";
 import type { ChatMessage } from "./provider";
 import type { Participant } from "./router";
+import { writtenSoul } from "./soul";
 import type { BotRecord, Workspace } from "./workspace";
 
 export type PromptInput = {
@@ -53,7 +54,8 @@ function botLine(bot: BotRecord, selfId: string, leadId?: string): string {
   const bits = [`- @${bot.id} (${bot.name})`];
   if (bot.id === selfId) bits.push("← YOU");
   if (leadId && bot.id === leadId) bits.push("[channel lead]");
-  if (bot.soul) bits.push(`— ${bot.soul.split("\n")[0]!.slice(0, 120)}`);
+  const role = writtenSoul(bot).split("\n")[0]!.slice(0, 120);
+  bits.push(`— ${role || "generalist, no specialty written"}`);
   return bits.join(" ");
 }
 
@@ -64,9 +66,17 @@ export function buildSystemPrompt(input: PromptInput): string {
   parts.push(
     `# You\nYou are ${self?.name ?? input.botId} (@${input.botId}).\nid: ${input.botId}\nname: ${self?.name ?? input.botId}\nmodel: ${self?.model ?? "(workspace default)"}`,
   );
-  if (self?.soul?.trim()) parts.push(`## Soul\n${self.soul.trim()}`);
+  if (self?.soul && writtenSoul(self)) {
+    parts.push(`## Soul\n${self.soul.trim()}`);
+  } else {
+    parts.push(
+      "## Soul\n(not set). Nobody has written what you are for. Do not invent a specialty, a job title, or a personality. Work as a generalist, or ask the human.",
+    );
+  }
   if (self?.standingOrders?.trim()) {
     parts.push(`## Standing orders\n${self.standingOrders.trim()}`);
+  } else {
+    parts.push("## Standing orders\n(not set). Do not claim rules that nobody gave you.");
   }
   if (self?.skills?.length) {
     const blocks = self.skills.map((s) => {
@@ -83,6 +93,10 @@ export function buildSystemPrompt(input: PromptInput): string {
     });
     parts.push(
       `## Skills\nEach block is a SKILL.md (YAML frontmatter + instructions). Follow it.\n\n${blocks.join("\n\n")}`,
+    );
+  } else {
+    parts.push(
+      "## Skills\n(not set). You have no SKILL.md. Do not invent a procedure and call it a skill. Use your tools, or ask.",
     );
   }
 

@@ -13,6 +13,7 @@ import { renderPinStrip } from "./pins.js";
 import { setRailOpen } from "./rail.js";
 import { applySearch, nearBottom, scrollThread } from "./scroll.js";
 import { els, paneRoot, state } from "./state.js";
+import { parseDm } from "./people.js";
 import { regenerateTitle, setDraftPlaceholder } from "./thread.js";
 import { addMessage } from "./turns.js";
 
@@ -55,13 +56,12 @@ export function wirePane(i) {
   r.querySelector(".settings-btn")?.addEventListener("click", () => {
     activatePane(i);
     if (state.kind === "channel") openChannelSettings();
-    else if (state.id.startsWith("human__")) {
-      openBotSettings(state.id.slice("human__".length));
-    }
+    else if (parseDm(state.id).withHuman) openBotSettings(parseDm(state.id).b);
   });
   r.querySelector(".room-brief")?.addEventListener("click", () => {
     activatePane(i);
     if (state.kind === "channel") openChannelSettings();
+    else openBotSettings(parseDm(state.id).b);
   });
   r.querySelector(".title-regen")?.addEventListener("click", () => {
     activatePane(i);

@@ -101,6 +101,27 @@ function paintRoomBrief(ch) {
   }
 }
 
+/** In a DM the same line says what the person is for. */
+function paintPersonBrief(dm) {
+  if (!els.brief) return;
+  els.brief.hidden = !dm.withHuman;
+  const role = state.bootstrap?.bots?.find((b) => b.id === dm.b)?.role ?? "";
+  els.brief.textContent = role || "No soul yet. Works as a generalist.";
+  els.brief.classList.toggle("empty", !role);
+  els.brief.title = role ? "First line of their soul. Click to edit." : "Click to write what they are for";
+}
+
+/** After a sheet was saved: every open room says the new thing at once. */
+export function repaintBriefs() {
+  for (const [i, pane] of state.panes.entries()) {
+    if (!pane) continue;
+    bindPane(i);
+    if (pane.kind === "dm") paintPersonBrief(parseDm(pane.id));
+    else paintRoomBrief(state.bootstrap?.channels?.find((c) => c.id === pane.id));
+  }
+  bindPane(state.activePane);
+}
+
 /** Per pane: the room being loaded. A later open replaces it, and a send waits for it. */
 export const paneLoads = [null, null];
 
@@ -128,10 +149,7 @@ async function loadThread(pane, kind, id, isLatest) {
       els.kicker.textContent = dm.withHuman ? "with you" : dmSubline({ withHuman: false, a: dm.a, b: dm.b });
     }
     if (els.title) els.title.textContent = dmHeadline(id);
-    if (els.brief) {
-      els.brief.hidden = true;
-      els.brief.textContent = "";
-    }
+    paintPersonBrief(dm);
   }
   syncTitleRegen();
   syncModeChip();

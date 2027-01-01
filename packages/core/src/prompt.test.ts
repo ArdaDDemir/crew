@@ -156,6 +156,65 @@ test("empty channel context rules and folders tell the bot not to invent the pro
   expect(text).toMatch(/ask the human/i);
 });
 
+test("a person with nothing written is told to stay a generalist", () => {
+  const workspace = new MemoryWorkspace();
+  // what a new SOUL.md says before anyone edits it
+  workspace.addBot({ id: "sam", name: "Sam", soul: "# Sam\n\nYou are Sam (sam).\n" });
+  const text = buildSystemPrompt({
+    workspace,
+    botId: "sam",
+    thread: { kind: "dm", id: "human__sam" },
+    toolNames: ["read"],
+  });
+  const section = (name: string) => text.split(`## ${name}\n`)[1]?.split("\n\n#")[0] ?? "";
+  expect(section("Soul")).toContain("(not set)");
+  expect(section("Soul")).toContain("Do not invent a specialty");
+  expect(section("Standing orders")).toContain("(not set)");
+  expect(section("Skills")).toContain("(not set)");
+  expect(section("Skills")).toContain("Do not invent a procedure");
+});
+
+test("a written soul, orders, and skills replace the (not set) notes", () => {
+  const workspace = new MemoryWorkspace();
+  workspace.addBot({
+    id: "sam",
+    name: "Sam",
+    soul: "# Sam\n\nYou are Sam (sam).\nYou own the pricing page.",
+    standingOrders: "Run the tests.",
+    skills: [{ name: "ship", description: "how we ship", body: "Tag it." }],
+  });
+  const text = buildSystemPrompt({
+    workspace,
+    botId: "sam",
+    thread: { kind: "dm", id: "human__sam" },
+    toolNames: [],
+  });
+  expect(text).toContain("You own the pricing page.");
+  expect(text).toContain("Run the tests.");
+  expect(text).toContain("Tag it.");
+  expect(text).not.toContain("(not set)");
+});
+
+test("the roster shows each person's own words, not the file heading", () => {
+  const workspace = crew();
+  workspace.addBot({ id: "sam", name: "Sam", soul: "# Sam\n\nYou own the pricing page." });
+  workspace.addBot({ id: "kit", name: "Kit", soul: "# Kit\n\nYou are Kit (kit).\n" });
+  workspace.addChannel({
+    id: "price",
+    leadBotId: "sam",
+    memberBotIds: ["sam", "kit"],
+    permissionMode: "auto-accept",
+  });
+  const text = buildSystemPrompt({
+    workspace,
+    botId: "sam",
+    thread: { kind: "channel", id: "price" },
+    toolNames: [],
+  });
+  expect(text).toContain("- @sam (Sam) ← YOU [channel lead] — You own the pricing page.");
+  expect(text).toContain("- @kit (Kit) — generalist, no specialty written");
+});
+
 test("DM prompt lists only the two parties", () => {
   const text = buildSystemPrompt({
     workspace: crew(),
