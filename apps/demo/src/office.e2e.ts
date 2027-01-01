@@ -238,6 +238,7 @@ test("a replay acts the last job out again and changes nothing", async () => {
     expect(await messages.count()).toBe(1);
     await player.getByRole("button", { name: "Close the replay" }).click();
     await composer.waitFor();
+    await page.getByRole("button", { name: "Undo" }).nth(1).waitFor(); // the room is loaded again
     expect(await messages.count()).toBe(4);
     expect(await page.getByRole("button", { name: "Undo" }).count()).toBe(2);
     expect(writes).toEqual([]);
