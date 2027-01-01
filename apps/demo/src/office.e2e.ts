@@ -189,6 +189,27 @@ test("a question sends one notification, and only when you look elsewhere", asyn
   });
 });
 
+test("a receipt says that there was a private message, and the room does not see its text", async () => {
+  await office(async (page, url) => {
+    const draft = page.locator("#pane-0 textarea");
+    await page.locator("#people .person-row", { hasText: "Lead" }).locator(".add").click();
+    await page.getByPlaceholder("Message Lead").waitFor();
+    await draft.fill("Use red for the button");
+    await draft.press("Enter");
+    await page.locator("#pane-0 .receipt").waitFor();
+    await page.locator("#channel-list").getByText("Landing").click();
+    await page.getByText("Give #landing a job").waitFor();
+    await send(page);
+    const line = page.getByText("There was also a private message to Lead. This room cannot see it.");
+    await line.waitFor();
+    await page.getByText("will wait for your next message").waitFor();
+    await page.goto(url);
+    await line.waitFor();
+    expect(await line.count()).toBe(1);
+    expect(await page.locator("#pane-0 .log").textContent()).not.toContain("Use red");
+  });
+});
+
 test("a receipt shows the tokens and the cost", async () => {
   await office(async (page) => {
     await send(page);

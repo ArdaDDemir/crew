@@ -21,7 +21,7 @@ import type {
 } from "./provider";
 import { maybeCompact } from "./compact";
 import { buildHistory, buildSystemPrompt } from "./prompt";
-import { buildCrossThreadNote } from "./orders";
+import { buildCrossThreadNote, hasPrivateMessage } from "./orders";
 import type { Participant } from "./router";
 import { diskReceipt, type DiskVisit, type DiskWatch } from "./disk";
 import { buildTurnReceipt, sumUsage, type ToolRun, type TurnReceipt } from "./receipt";
@@ -217,6 +217,7 @@ async function playTurn(input: RunBotTurnInput, enter: () => DiskVisit | undefin
   let model = input.bindModel || bot.model || input.model;
   const fallback = bot.fallbackModel || input.fallbackModel;
 
+  const privateMessage = hasPrivateMessage(input.store, input.botId, input.thread, input.humanId);
   append(input, input.thread, "bot.turn.started", { botId: input.botId, model });
   input.onStatus?.(`${input.botId} → ${model}`);
 
@@ -518,7 +519,11 @@ async function playTurn(input: RunBotTurnInput, enter: () => DiskVisit | undefin
   for (const row of seen?.changed ?? []) append(input, input.thread, "file.changed", { botId: input.botId, ...row });
   if (seen || !input.provider.runsOwnTools) {
     const usage = sumUsage(usages);
-    const receipt: TurnReceipt = { ...(seen?.receipt ?? buildTurnReceipt(toolRuns)), ...(usage ? { usage } : {}) };
+    const receipt: TurnReceipt = {
+      ...(seen?.receipt ?? buildTurnReceipt(toolRuns)),
+      ...(usage ? { usage } : {}),
+      ...(privateMessage ? { privateMessage } : {}),
+    };
     const { id } = append(input, input.thread, "turn.receipt", { botId: input.botId, ...receipt });
     input.onReceipt?.({ id, ...receipt });
   }

@@ -630,6 +630,7 @@ button.receipt-file:hover, .receipt-run > summary:hover { border-color: var(--li
 .receipt-undo:hover { background: var(--lift); color: var(--text); }
 .receipt-cost { align-self: center; margin-left: auto; color: var(--faint); font-size: var(--t-xs); font-variant-numeric: tabular-nums; }
 .receipt-note { align-self: center; color: var(--muted); font-size: var(--t-xs); }
+.receipt-note.private { order: 1; flex-basis: 100%; }
 .receipt-note.failed { color: var(--stop); }
 .receipt.undone button.receipt-file { color: var(--faint); text-decoration: line-through; }
 .receipt-run > summary { list-style: none; cursor: pointer; }

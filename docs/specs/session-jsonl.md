@@ -82,6 +82,8 @@ For a harness turn the files come from comparing the disk, `failed` and `command
 
 `checked: false` means that the folder could not be compared. `alongside` names the bots that could write at the same time. `more` counts changed files that are not listed. A file that is gone has `deleted: true`. A file whose text was not read has `added` and `removed` 0.
 
+`privateMessage: true` means that the same human wrote to this bot in a DM since its last job in this room (`ADR-0075`). Nothing else about that message is logged here.
+
 ## `file.changed` payload
 
 ```json

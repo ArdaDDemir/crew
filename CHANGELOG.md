@@ -4,6 +4,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [`do
 
 ## [Unreleased]
 
+### Added
+
+- **A room learns that there was a private message.** If you wrote to someone in private before giving them a job in a room, their reply says so. The text stays private ([ADR-0075](docs/adr/0075-a-room-learns-of-a-private-message.md)).
+
 ## [0.17.0] - 2027-01-01
 
 ### Added

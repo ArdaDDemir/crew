@@ -14,6 +14,8 @@ export type TurnReceipt = {
   commands: ReceiptCommand[];
   /** Tokens and cost of the turn's model calls, as the provider reported them (ADR-0070). */
   usage?: Usage;
+  /** The human also wrote to this bot in private, and the room cannot see that (ADR-0075). */
+  privateMessage?: true;
   /** Set if the files come from comparing the disk, because a CLI ran its own tools (ADR-0074). */
   disk?: {
     /** False if the folder could not be compared. Then an empty list means nothing. */

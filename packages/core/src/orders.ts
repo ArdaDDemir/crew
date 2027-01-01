@@ -105,6 +105,20 @@ export function lastOwnChannelAccount(
   return best;
 }
 
+/**
+ * True if this human wrote to the bot in private since the bot last began a job in this room.
+ * The others in the room cannot know that. Ask before `bot.turn.started` is written.
+ */
+export function hasPrivateMessage(store: EventStore, botId: string, room: ThreadRef, humanId?: string): boolean {
+  if (room.kind !== "channel") return false;
+  const last = store.read(room).findLast((e) => e.type === "bot.turn.started" && e.payload.botId === botId);
+  return store.listThreads().some((thread) => {
+    if (dmHumanId(thread) !== wakingHumanId(humanId) || !dmInvolvesBot(store, thread, botId)) return false;
+    const post = lastHumanOn(store, thread);
+    return post !== undefined && (!last || post.ts > last.ts);
+  });
+}
+
 function gist(text: string, max = 180): string {
   const one = text.replace(/\s+/g, " ").trim();
   if (one.length <= max) return one;

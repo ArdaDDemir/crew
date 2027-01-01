@@ -194,6 +194,13 @@ export function buildHistory(
       });
       continue;
     }
+    if (event.type === "turn.receipt" && event.payload.privateMessage && event.payload.botId !== selfId) {
+      messages.push({
+        role: "user",
+        content: `[engine] @${event.payload.botId} also had a private message from the human before this reply. You cannot see it. If it matters for your work, ask.`,
+      });
+      continue;
+    }
     if (!shown.has(event)) continue;
     const text = String(event.payload.text ?? "");
     const author = event.payload.author as { kind?: string; botId?: string };

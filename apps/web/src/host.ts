@@ -503,7 +503,7 @@ export function readThread(
       }
       if (event.type === "turn.receipt") {
         const { botId, files, failed, commands } = event.payload as { botId: string } & TurnReceipt;
-        const { usage, disk } = event.payload as TurnReceipt;
+        const { usage, disk, privateMessage } = event.payload as TurnReceipt;
         return {
           type: "receipt" as const,
           id: event.id,
@@ -514,6 +514,7 @@ export function readThread(
           commands,
           ...(usage ? { usage } : {}),
           ...(disk ? { disk } : {}),
+          ...(privateMessage ? { privateMessage } : {}),
           undone: undone.has(event.id),
         };
       }

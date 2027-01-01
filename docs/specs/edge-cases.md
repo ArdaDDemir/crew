@@ -13,7 +13,7 @@ Not one giant session. Not two strangers.
 | Channel | Public standup. Other members see it |
 | Bot↔bot DM | Private note. Other bots do not see it in the channel |
 | Human↔bot DM | Private order to that one bot. Other bots do not see it |
-| Human authority | The latest **human** message to that bot wins if channel and DM conflict. Announce the conflict in the account |
+| Human authority | The latest **human** message to that bot wins if channel and DM conflict. Announce the conflict in the account. The receipt says that a private message exists (`ADR-0075`) |
 | Wake | A channel turn gets a **pointer** that unread DMs exist (not the full DM dump). A DM turn gets the bot’s last channel account line so they do not lie about files |
 | Stop | Need-human still stops the channel (`ADR-0014`). A DM is a separate thread, not a way to reopen the meeting |
 
