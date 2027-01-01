@@ -24,11 +24,12 @@ export function paintFace(el, id, glyph = faceFor(id).icon, look = lookFor(id)) 
 /** After someone changed their look. */
 export function repaintFaces() {
   for (const el of document.querySelectorAll(".avatar[data-face]")) paintFace(el, el.dataset.face);
+  for (const el of document.querySelectorAll("canvas[data-figure]")) paintFigure(el, lookFor(el.dataset.figure));
 }
 
 /** The whole character, standing. */
 export function paintFigure(canvas, look) {
-  const sprite = charSprite(look, "idle", "front", 0);
+  const sprite = charSprite(look, "idle", "face", 0);
   canvas.width = sprite.width;
   canvas.height = sprite.height;
   canvas.getContext("2d").drawImage(sprite, 0, 0);

@@ -1,476 +1,46 @@
-// Crew office floor: an isometric cutaway of one room, drawn on a canvas (ADR-0063).
-// Rendering and input only. Layout, pathing, and label placement live in floor-iso.js.
+// Crew office floor: an isometric cutaway of one room, drawn on a canvas (ADR-0063, ADR-0076).
+// The loop, the camera, labels, and input. The pictures come from floor-room.js,
+// floor-things.js and floor-people.js. Layout and pathing live in floor-iso.js.
 
 import {
   COLS,
   ROWS,
   TABLE,
-  TILE_W,
-  TILE_H,
   buildBlocked,
   clampZoom,
   doorSlots,
   findPath,
   inRoom,
   iso,
+  lightFor,
   placeLabels,
   screenToTile,
   seatSlot,
-  skyFor,
   walkDuration,
   youHome,
 } from "./floor-iso.js";
-import { SPRITE_H, SPRITE_W, charSprite } from "./floor-people.js";
+import { ROOM, SLAB, WALL_H, at3, disc, drawShadow, glow, poly, roundRect, spot } from "./floor-paint.js";
+import { SPRITE_FOOT, SPRITE_W, WALK_FRAMES, charSprite } from "./floor-people.js";
+import { DOOR, drawBeams, drawRoom, drawSmallRug, sconces, traceRoom } from "./floor-room.js";
+import { POSE_LIGHT, drawChair, drawFurniture, drawGlows, drawKneeLaptop, drawTable, lightsOf } from "./floor-things.js";
 
-// The room, lit by brass lamps. It shares its greens with the interface around it.
-const ROOM = {
-  planks: ["#c4915a", "#bb8750", "#cc9a63", "#b6824c"],
-  seam: "rgba(84,48,22,0.34)",
-  slabLeft: "#7a4f2c",
-  slabRight: "#5e3b20",
-  backWall: "#5b8a74",
-  sideWall: "#477262",
-  backWood: "#8d623b",
-  sideWood: "#744e2d",
-  cap: "#86ad98",
-  trim: "#e6d6ad",
-  brass: "#e6b656",
-  wood: { top: "#94643b", left: "#7a4f2c", right: "#5e3b20" },
-  darkWood: { top: "#6e4727", left: "#57371e", right: "#432915" },
-};
-
-const POSE_COLORS = { thinking: "#c3a3ef", working: "#7cc4f2", writing: "#f2c46b" };
-const WALL_H = 98;
-const SLAB = 12;
-const DOOR = { w: 36, h: 66 };
 /** The fixed bookshelf stands on these tiles. */
 const DECOR_TILES = [
   { x: 1, y: 0 },
   { x: 2, y: 0 },
 ];
 
-/** World size of one sprite cell. */
-const CELL = 2.7;
-const HEAD_TOP = SPRITE_H * CELL - 8;
+/** World size of one unit of a character. */
+const CELL = 0.72;
+const HEAD_TOP = (SPRITE_FOOT - 7) * CELL;
 
 const LABEL_FONT = '600 11px "IBM Plex Sans", system-ui, sans-serif';
 const BUBBLE_FONT = '500 12px "IBM Plex Sans", system-ui, sans-serif';
-
-function hash01(x, y) {
-  let h = (x * 374761393 + y * 668265263) >>> 0;
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
-}
 
 function hashFrame(id) {
   let h = 0;
   for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return h;
-}
-
-/** Grid position plus height, in world pixels. */
-function at3(x, y, z = 0) {
-  const p = iso(x, y);
-  return { x: p.x, y: p.y - z };
-}
-
-/** The middle of a tile: where things and people stand. */
-const spot = (tile) => iso(tile.x + 0.5, tile.y + 0.5);
-
-function poly(g, points, fill) {
-  g.beginPath();
-  points.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)));
-  g.closePath();
-  g.fillStyle = fill;
-  g.fill();
-}
-
-/** An isometric box. Only the three faces the camera sees. */
-function box(g, x0, y0, x1, y1, z0, z1, { top, left, right }) {
-  poly(g, [at3(x0, y1, z1), at3(x1, y1, z1), at3(x1, y1, z0), at3(x0, y1, z0)], left);
-  poly(g, [at3(x1, y1, z1), at3(x1, y0, z1), at3(x1, y0, z0), at3(x1, y1, z0)], right);
-  poly(g, [at3(x0, y0, z1), at3(x1, y0, z1), at3(x1, y1, z1), at3(x0, y1, z1)], top);
-}
-
-function roundRect(g, x, y, w, h, r) {
-  g.beginPath();
-  g.roundRect(x, y, w, h, r);
-}
-
-/** Draws in a wall's own plane. Local x runs along the wall, local y runs down. */
-function onWall(g, wall, tile, z, draw) {
-  const p = wall === "back" ? at3(tile, 0, z) : at3(0, tile, z);
-  g.save();
-  g.transform(1, wall === "back" ? 0.5 : -0.5, 0, 1, p.x, p.y);
-  draw(g);
-  g.restore();
-}
-
-function drawShadow(g, x, y, w) {
-  g.fillStyle = "rgba(40,20,8,0.30)";
-  g.beginPath();
-  g.ellipse(x, y, w, w * 0.5, 0, 0, Math.PI * 2);
-  g.fill();
-}
-
-function glow(g, x, y, r, rgb, alpha) {
-  const fill = g.createRadialGradient(x, y, 0, x, y, r);
-  fill.addColorStop(0, `rgba(${rgb},${alpha})`);
-  fill.addColorStop(1, `rgba(${rgb},0)`);
-  g.fillStyle = fill;
-  g.fillRect(x - r, y - r, r * 2, r * 2);
-}
-
-// ---------- the room ----------
-
-function drawFloorSlab(g) {
-  poly(g, [at3(0, ROWS), at3(COLS, ROWS), at3(COLS, ROWS, -SLAB), at3(0, ROWS, -SLAB)], ROOM.slabLeft);
-  poly(g, [at3(COLS, ROWS), at3(COLS, 0), at3(COLS, 0, -SLAB), at3(COLS, ROWS, -SLAB)], ROOM.slabRight);
-  // long boards, two to a tile, with staggered joints
-  for (let row = 0; row < ROWS * 2; row++) {
-    const y0 = row / 2;
-    let x = 0;
-    let n = 0;
-    while (x < COLS) {
-      const len = n === 0 ? 1 + Math.floor(hash01(row, 7) * 3) : 3 + Math.floor(hash01(row, n) * 3);
-      const end = Math.min(COLS, x + len);
-      const shade = ROOM.planks[Math.floor(hash01(row * 3 + 1, n * 5 + 2) * ROOM.planks.length)];
-      poly(g, [at3(x, y0), at3(end, y0), at3(end, y0 + 0.5), at3(x, y0 + 0.5)], shade);
-      g.strokeStyle = ROOM.seam;
-      g.lineWidth = 0.8;
-      g.beginPath();
-      const a = at3(x, y0 + 0.5);
-      const b = at3(end, y0 + 0.5);
-      const c = at3(end, y0);
-      g.moveTo(a.x, a.y);
-      g.lineTo(b.x, b.y);
-      g.lineTo(c.x, c.y);
-      g.stroke();
-      x = end;
-      n += 1;
-    }
-  }
-}
-
-function drawRug(g, x0, y0, x1, y1, main, border) {
-  const inset = (d) => [at3(x0 + d, y0 + d), at3(x1 - d, y0 + d), at3(x1 - d, y1 - d), at3(x0 + d, y1 - d)];
-  poly(g, inset(0), main);
-  poly(g, inset(0.14), border);
-  poly(g, inset(0.24), main);
-}
-
-function drawWalls(g) {
-  const T = 0.28; // thickness, in tiles
-  const faces = [
-    ["back", ROOM.backWall, ROOM.backWood, COLS],
-    ["side", ROOM.sideWall, ROOM.sideWood, ROWS],
-  ];
-  for (const [wall, paint, wood, len] of faces) {
-    const p = (t, z) => (wall === "back" ? at3(t, 0, z) : at3(0, t, z));
-    const band = (z0, z1, fill) => poly(g, [p(0, z1), p(len, z1), p(len, z0), p(0, z0)], fill);
-    band(0, WALL_H, paint);
-    band(0, 30, wood);
-    band(30, 33, ROOM.trim);
-    band(0, 5, ROOM.darkWood.right);
-    g.strokeStyle = "rgba(40,22,10,0.28)";
-    g.lineWidth = 1;
-    for (let t = 1; t < len; t++) {
-      g.beginPath();
-      g.moveTo(p(t, 29).x, p(t, 29).y);
-      g.lineTo(p(t, 5).x, p(t, 5).y);
-      g.stroke();
-    }
-  }
-  // the cut edge on top, and the two ends
-  poly(
-    g,
-    [at3(0, 0, WALL_H), at3(COLS, 0, WALL_H), at3(COLS, -T, WALL_H), at3(-T, -T, WALL_H), at3(-T, ROWS, WALL_H), at3(0, ROWS, WALL_H)],
-    ROOM.cap,
-  );
-  poly(g, [at3(COLS, 0, WALL_H), at3(COLS, -T, WALL_H), at3(COLS, -T, -SLAB), at3(COLS, 0, -SLAB)], "#3a5f51");
-  poly(g, [at3(0, ROWS, WALL_H), at3(-T, ROWS, WALL_H), at3(-T, ROWS, -SLAB), at3(0, ROWS, -SLAB)], "#4f7d69");
-  // shade where the walls meet the floor
-  poly(g, [at3(0, 0), at3(COLS, 0), at3(COLS, 0.35), at3(0.35, 0.35), at3(0.35, ROWS), at3(0, ROWS)], "rgba(50,26,10,0.22)");
-}
-
-function drawWindow(g, tile, sky) {
-  const w = 62;
-  const h = 46;
-  onWall(g, "side", tile, 88, () => {
-    g.fillStyle = ROOM.trim;
-    g.fillRect(-3, -3, w + 6, h + 6);
-    const fill = g.createLinearGradient(0, 0, 0, h);
-    fill.addColorStop(0, sky.top);
-    fill.addColorStop(1, sky.bottom);
-    g.fillStyle = fill;
-    g.fillRect(0, 0, w, h);
-    if (sky.name === "night") {
-      g.fillStyle = "#f5ecd0";
-      for (const [x, y] of [[9, 8], [22, 17], [41, 7], [52, 20], [30, 29]]) g.fillRect(x, y, 1.6, 1.6);
-    } else {
-      g.fillStyle = "rgba(255,255,255,0.75)";
-      for (const [x, y, len] of [[8, 13, 16], [12, 10, 9], [37, 24, 18], [42, 21, 9]]) g.fillRect(x, y, len, 3.5);
-    }
-    g.fillStyle = ROOM.trim;
-    g.fillRect(w / 2 - 1.5, 0, 3, h);
-    g.fillRect(0, h / 2 - 1.5, w, 3);
-  });
-}
-
-function drawSunlight(g, tile, sky) {
-  // the window's shape, thrown across the floor
-  poly(g, [at3(0.3, tile - 1.9), at3(0.3, tile - 0.1), at3(4.2, tile + 1.1), at3(4.2, tile - 0.7)], sky.light);
-}
-
-function drawBoard(g, label) {
-  onWall(g, "back", 3.6, 90, () => {
-    const w = 118;
-    const h = 48;
-    g.fillStyle = ROOM.wood.top;
-    g.fillRect(-3, -3, w + 6, h + 6);
-    g.fillStyle = "#f4f1e6";
-    g.fillRect(0, 0, w, h);
-    g.fillStyle = "#24463a";
-    g.textAlign = "left";
-    let size = 22;
-    do {
-      g.font = `700 ${size}px "Bricolage Grotesque", sans-serif`;
-      size -= 1;
-    } while (g.measureText(label).width > w - 16 && size > 7);
-    g.fillText(label, 8, 24);
-    for (const [color, y, len] of [["#c8574a", 31, 62], ["#4f7fb8", 38, 88]]) {
-      g.fillStyle = color;
-      g.fillRect(8, y, len, 2.4);
-    }
-    g.fillStyle = ROOM.darkWood.top;
-    g.fillRect(0, h + 3, w, 3);
-  });
-}
-
-function drawClock(g, hour) {
-  onWall(g, "back", 8.1, 80, () => {
-    g.fillStyle = ROOM.brass;
-    g.beginPath();
-    g.arc(0, 0, 12, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = "#f4f1e6";
-    g.beginPath();
-    g.arc(0, 0, 9.5, 0, Math.PI * 2);
-    g.fill();
-    g.strokeStyle = "#24332c";
-    g.lineWidth = 1.8;
-    const hand = (turn, len) => {
-      g.beginPath();
-      g.moveTo(0, 0);
-      g.lineTo(Math.sin(turn * Math.PI * 2) * len, -Math.cos(turn * Math.PI * 2) * len);
-      g.stroke();
-    };
-    hand(hour / 12, 5);
-    hand(hour % 1, 7.5);
-  });
-}
-
-function drawDoor(g, slot, hover) {
-  onWall(g, "back", slot.x + 0.5, DOOR.h, () => {
-    const { w, h } = DOOR;
-    g.translate(-w / 2, 0);
-    g.fillStyle = hover ? ROOM.brass : ROOM.trim;
-    g.fillRect(-3, -3, w + 6, h + 3);
-    g.fillStyle = hover ? "#8a5c35" : "#6f4828";
-    g.fillRect(0, 0, w, h);
-    g.fillStyle = "rgba(255,225,170,0.14)";
-    g.fillRect(5, 6, w - 10, 22);
-    g.fillRect(5, 34, w - 10, 24);
-    g.fillStyle = ROOM.brass;
-    g.beginPath();
-    g.arc(w - 5, 33, 2.2, 0, Math.PI * 2);
-    g.fill();
-  });
-}
-
-const BOOKS = ["#c8574a", "#4f7fb8", "#e6b656", "#7fb08a", "#b5737c", "#e9dfc4"];
-
-function drawShelf(g, x0, y0, x1, height) {
-  const y1 = y0 + 0.5;
-  drawShadow(g, at3((x0 + x1) / 2, y1).x, at3((x0 + x1) / 2, y1).y, 22);
-  box(g, x0, y0, x1, y1, 0, height, ROOM.darkWood);
-  const width = (x1 - x0) * (TILE_W / 2);
-  const rows = Math.floor((height - 4) / 17);
-  const p = at3(x0, y1, height);
-  g.save();
-  g.transform(1, 0.5, 0, 1, p.x, p.y);
-  for (let r = 0; r < rows; r++) {
-    const top = 4 + r * 17;
-    g.fillStyle = "#2c1a0c";
-    g.fillRect(3, top, width - 6, 14);
-    let x = 4;
-    let n = 0;
-    while (x < width - 8) {
-      const pick = hash01(r * 7 + 3, n * 11 + Math.round(x0 * 5));
-      const bw = 3 + Math.floor(pick * 3);
-      const bh = 9 + Math.floor(pick * 40) % 5;
-      if (pick > 0.12) {
-        g.fillStyle = BOOKS[Math.floor(pick * 97) % BOOKS.length];
-        g.fillRect(x, top + 14 - bh, bw, bh);
-      }
-      x += bw + 0.6;
-      n += 1;
-    }
-  }
-  g.restore();
-}
-
-function drawPlant(g, x, y, s = 1) {
-  drawShadow(g, x, y, 13 * s);
-  g.fillStyle = "#c98a5a";
-  g.beginPath();
-  g.moveTo(x - 9 * s, y - 15 * s);
-  g.lineTo(x + 9 * s, y - 15 * s);
-  g.lineTo(x + 6.5 * s, y + 2 * s);
-  g.lineTo(x - 6.5 * s, y + 2 * s);
-  g.closePath();
-  g.fill();
-  g.fillStyle = "#a86f43";
-  g.fillRect(x - 10 * s, y - 17 * s, 20 * s, 4 * s);
-  const leaf = (turn, len, color) => {
-    g.save();
-    g.translate(x, y - 17 * s);
-    g.rotate(turn);
-    g.fillStyle = color;
-    g.beginPath();
-    g.ellipse(0, (-len / 2) * s, 5 * s, (len / 2) * s, 0, 0, Math.PI * 2);
-    g.fill();
-    g.restore();
-  };
-  leaf(-1.0, 25, "#3b7a52");
-  leaf(1.0, 25, "#3b7a52");
-  leaf(-0.5, 32, "#4d9465");
-  leaf(0.55, 31, "#4d9465");
-  leaf(0.02, 37, "#63ad79");
-}
-
-function drawLamp(g, x, y) {
-  drawShadow(g, x, y, 11);
-  g.fillStyle = ROOM.brass;
-  g.fillRect(x - 1.5, y - 56, 3, 56);
-  g.beginPath();
-  g.ellipse(x, y, 8, 4, 0, 0, Math.PI * 2);
-  g.fill();
-  g.fillStyle = "#f7e5b4";
-  g.beginPath();
-  g.moveTo(x - 7, y - 72);
-  g.lineTo(x + 7, y - 72);
-  g.lineTo(x + 13, y - 54);
-  g.lineTo(x - 13, y - 54);
-  g.closePath();
-  g.fill();
-  glow(g, x, y - 58, 52, "255,221,150", 0.34);
-}
-
-function drawSofa(g, tile) {
-  const { x, y } = tile;
-  const cloth = { top: "#a4524a", left: "#8a4039", right: "#6f312b" };
-  const back = { top: "#b25c53", left: "#96473f", right: "#7a3730" };
-  drawShadow(g, spot(tile).x, spot(tile).y + 6, 30);
-  box(g, x + 0.05, y - 0.35, x + 0.35, y + 1.35, 0, 30, back);
-  box(g, x + 0.3, y - 0.35, x + 1, y - 0.1, 0, 21, back);
-  box(g, x + 0.3, y - 0.1, x + 1, y + 1.1, 0, 14, cloth);
-  box(g, x + 0.3, y + 1.1, x + 1, y + 1.35, 0, 21, back);
-}
-
-function drawFurniture(g, item) {
-  const p = spot(item);
-  if (item.kind === "rug") {
-    drawRug(g, item.x - 0.5, item.y - 0.4, item.x + 1.5, item.y + 1.4, "#3c6f8a", "#e9dfc4");
-  } else if (item.kind === "plant") {
-    drawPlant(g, p.x, p.y + 4);
-  } else if (item.kind === "lamp") {
-    drawLamp(g, p.x, p.y);
-  } else if (item.kind === "sofa") {
-    drawSofa(g, item);
-  } else if (item.kind === "shelf") {
-    drawShelf(g, item.x + 0.05, item.y + 0.1, item.x + 0.95, 56);
-  }
-}
-
-function drawDeskLamp(g, x, y) {
-  const p = at3(x, y, TABLE.height);
-  g.fillStyle = ROOM.brass;
-  g.beginPath();
-  g.ellipse(p.x, p.y, 6, 3, 0, 0, Math.PI * 2);
-  g.fill();
-  g.fillRect(p.x - 1, p.y - 17, 2, 17);
-  glow(g, p.x, p.y - 6, 34, "255,221,150", 0.42);
-  g.fillStyle = "#2f7a5a";
-  g.beginPath();
-  g.ellipse(p.x, p.y - 16, 12, 6.5, 0, Math.PI, 0);
-  g.fill();
-  g.fillStyle = "#ffe9ae";
-  g.fillRect(p.x - 12, p.y - 16, 24, 2);
-}
-
-function drawLaptop(g, seat, pose) {
-  const z = TABLE.height;
-  const lid = 15;
-  const lit = POSE_COLORS[pose] ?? "#5f7a80";
-  const { dir } = seat;
-  // along: the hinge runs on x. Otherwise it runs on y.
-  const along = dir === "front" || dir === "back";
-  const u = (along ? seat.x : seat.y) + 0.2;
-  const v = { front: TABLE.y0 + 0.62, back: TABLE.y1 - 0.62, "side-r": TABLE.x0 + 0.62, "side-l": TABLE.x1 - 0.62 }[dir];
-  const edge = { front: TABLE.y0 + 0.12, back: TABLE.y1 - 0.12, "side-r": TABLE.x0 + 0.12, "side-l": TABLE.x1 - 0.12 }[dir];
-  const p = (a, b, h) => (along ? at3(a, b, z + h) : at3(b, a, z + h));
-  poly(g, [p(u, edge, 1), p(u + 0.6, edge, 1), p(u + 0.6, v, 1), p(u, v, 1)], "#aeb9b4");
-  const faces = [p(u, v, lid), p(u + 0.6, v, lid), p(u + 0.6, v, 1), p(u, v, 1)];
-  const screenToCamera = dir === "back" || dir === "side-l";
-  poly(g, faces, screenToCamera ? "#22302b" : "#c9d3ce");
-  if (screenToCamera) {
-    poly(g, [p(u + 0.06, v, lid - 2), p(u + 0.54, v, lid - 2), p(u + 0.54, v, 3), p(u + 0.06, v, 3)], lit);
-  }
-  if (POSE_COLORS[pose]) {
-    const mid = p(u + 0.3, v, 8);
-    const rgb = { thinking: "195,163,239", working: "124,196,242", writing: "242,196,107" }[pose];
-    glow(g, mid.x, mid.y, 24, rgb, 0.45);
-  }
-}
-
-function drawTable(g, members) {
-  const { x0, y0, x1, y1, height } = TABLE;
-  const leg = (x, y) => box(g, x, y, x + 0.25, y + 0.25, 0, height - 4, ROOM.darkWood);
-  poly(g, [at3(x0 + 0.1, y0 + 0.2), at3(x1 + 0.1, y0 + 0.2), at3(x1 + 0.1, y1 + 0.2), at3(x0 + 0.1, y1 + 0.2)], "rgba(40,20,8,0.28)");
-  leg(x0 + 0.15, y1 - 0.4);
-  leg(x1 - 0.4, y0 + 0.15);
-  leg(x1 - 0.4, y1 - 0.4);
-  box(g, x0, y0, x1, y1, height - 5, height, ROOM.wood);
-  drawDeskLamp(g, x0 + 1.15, y0 + 0.95);
-  drawDeskLamp(g, x1 - 1.15, y0 + 1.05);
-  for (const m of members) if (m.atTable) drawLaptop(g, { ...m.at, dir: m.dir }, m.pose);
-}
-
-function drawChair(g, tile, dir) {
-  const { x, y } = tile;
-  const seat = { top: "#3f6f5c", left: "#325a4a", right: "#28493c" };
-  const s = 0.2;
-  const e = 0.8;
-  const backrest = {
-    front: [s, s, e, s + 0.12],
-    back: [s, e - 0.12, e, e],
-    "side-r": [s, s, s + 0.12, e],
-    "side-l": [e - 0.12, s, e, e],
-  }[dir];
-  const rest = () => box(g, x + backrest[0], y + backrest[1], x + backrest[2], y + backrest[3], 12, 33, seat);
-  return {
-    under() {
-      drawShadow(g, spot(tile).x, spot(tile).y + 2, 17);
-      box(g, x + 0.42, y + 0.42, x + 0.58, y + 0.58, 0, 9, ROOM.darkWood);
-      box(g, x + s, y + s, x + e, y + e, 9, 13, seat);
-      if (dir === "front" || dir === "side-r") rest();
-    },
-    // a back turned to the camera hides part of the person
-    over() {
-      if (dir === "back" || dir === "side-l") rest();
-    },
-  };
 }
 
 // ---------- people ----------
@@ -503,10 +73,13 @@ function drawNote(g, a, b, k) {
   g.restore();
 }
 
+/** One pixel of the sprite is one pixel of the screen, so faces stay sharp at every zoom. */
 function drawSprite(g, look, pose, dir, frame, p, sink = 0) {
-  const w = SPRITE_W * CELL;
-  const h = SPRITE_H * CELL;
-  g.drawImage(charSprite(look ?? {}, pose, dir, frame), p.x - w / 2, p.y - h + 5 + sink, w, h);
+  const { a: scale, e, f } = g.getTransform();
+  const sprite = charSprite(look ?? {}, pose, dir, frame, Math.round(CELL * scale * 100) / 100);
+  const x = Math.round((p.x - (SPRITE_W / 2) * CELL) * scale + e);
+  const y = Math.round((p.y - SPRITE_FOOT * CELL + 2 + sink) * scale + f);
+  g.drawImage(sprite, (x - e) / scale, (y - f) / scale, sprite.width / scale, sprite.height / scale);
 }
 
 function plain(text) {
@@ -514,7 +87,9 @@ function plain(text) {
 }
 
 export function createFloor(canvas, handlers = {}) {
-  const ctx = canvas.getContext("2d");
+  // An opaque canvas. The room is darkened with "multiply", which needs something under every pixel.
+  const ctx = canvas.getContext("2d", { alpha: false });
+  const paper = getComputedStyle(document.body).backgroundColor;
   const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
   const S = {
     members: [],
@@ -529,14 +104,21 @@ export function createFloor(canvas, handlers = {}) {
     notes: [],
     dragging: null,
   };
-  let lastW = -1;
-  let lastH = -1;
+  let sizedFor = "";
   let userMoved = false;
+  let dpr = 1;
+  /** How many pixels of the screen the canvas covers, as the browser says. */
+  let covers = null;
 
   function resize() {
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    canvas.width = Math.max(1, Math.round((canvas.clientWidth || 300) * dpr));
-    canvas.height = Math.max(1, Math.round((canvas.clientHeight || 240) * dpr));
+    dpr = Math.min(2, window.devicePixelRatio || 1);
+    // The CSS size gives a number that is often off by one, and then every pixel is a mix of two.
+    const pixels = (css, exact) => {
+      const guess = Math.max(1, Math.round(css * dpr));
+      return Math.abs(exact - guess) <= 2 ? exact : guess;
+    };
+    canvas.width = pixels(canvas.clientWidth || 300, covers?.inlineSize);
+    canvas.height = pixels(canvas.clientHeight || 240, covers?.blockSize);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
@@ -561,9 +143,9 @@ export function createFloor(canvas, handlers = {}) {
   }
 
   function resizeIfNeeded() {
-    if (canvas.clientWidth === lastW && canvas.clientHeight === lastH) return;
-    lastW = canvas.clientWidth;
-    lastH = canvas.clientHeight;
+    const measured = [canvas.clientWidth, canvas.clientHeight, window.devicePixelRatio, covers?.inlineSize, covers?.blockSize].join();
+    if (measured === sizedFor) return;
+    sizedFor = measured;
     resize();
     fitFloor(false);
   }
@@ -582,52 +164,80 @@ export function createFloor(canvas, handlers = {}) {
     };
   }
 
-  // The room itself only changes with the doors, the sign, and the hour, so it is
-  // painted once and reused every frame.
-  const shell = { key: "", image: document.createElement("canvas") };
-  const SHELL_SCALE = 2.5;
-  function roomShell() {
+  const size = { w: bounds.right - bounds.left, h: bounds.bottom - bounds.top };
+  /** A picture of the whole room, painted again only when `key` or the scale changes. */
+  function kept() {
+    const image = document.createElement("canvas");
+    let last = "";
+    return (g0, key, scale, paint) => {
+      const put = () => g0.drawImage(image, bounds.left, bounds.top, image.width / scale, image.height / scale);
+      if (`${scale}|${key}` === last) return put();
+      last = `${scale}|${key}`;
+      image.width = Math.ceil(size.w * scale);
+      image.height = Math.ceil(size.h * scale);
+      const g = image.getContext("2d");
+      g.scale(scale, scale);
+      g.translate(-bounds.left, -bounds.top);
+      paint(g);
+      put();
+    };
+  }
+  const shell = kept();
+  const darkness = kept();
+
+  /** The hour in steps of five minutes: the light moves, but not in every frame. */
+  function clockHour() {
     const now = new Date();
-    const hour = now.getHours();
-    const quarter = Math.floor(now.getMinutes() / 15);
+    return now.getHours() + Math.floor(now.getMinutes() / 5) / 12;
+  }
+
+  function drawShell(g0, hour, light) {
     const hoverDoor = S.hover?.kind === "door" ? S.hover.id : "";
     const fonts = document.fonts?.status ?? "";
-    const key = [S.doors.map((d) => d.id).join(), hoverDoor, S.roomLabel, hour, quarter, fonts].join("|");
-    if (shell.key === key) return shell.image;
-    shell.key = key;
-    const { image } = shell;
-    image.width = (bounds.right - bounds.left) * SHELL_SCALE;
-    image.height = (bounds.bottom - bounds.top) * SHELL_SCALE;
-    const g = image.getContext("2d");
-    g.scale(SHELL_SCALE, SHELL_SCALE);
-    g.translate(-bounds.left, -bounds.top);
-    const sky = skyFor(hour);
-    drawFloorSlab(g);
-    drawRug(g, TABLE.x0 - 1.5, TABLE.y0 - 1.3, TABLE.x1 + 1.5, TABLE.y1 + 1.3, "#8c4038", ROOM.brass);
-    drawWalls(g);
-    for (const tile of [3.4, 7.4]) {
-      drawWindow(g, tile, sky);
-      drawSunlight(g, tile, sky);
-    }
-    drawBoard(g, S.roomLabel || "Crew");
-    drawClock(g, hour + quarter / 4);
-    for (const d of S.doors) drawDoor(g, d.slot, hoverDoor === d.id);
-    drawShelf(g, 0.9, 0.05, 2.9, 73);
-    return image;
+    const rugs = S.furniture.filter((f) => f.kind === "rug");
+    const at = rugs.map((r) => `${r.x},${r.y}`);
+    const key = [S.doors.map((d) => d.id).join(), hoverDoor, S.roomLabel, hour, fonts, ...at].join("|");
+    shell(g0, key, g0.getTransform().a, (g) => drawRoom(g, { light, hour, doors: S.doors, hoverDoor, label: S.roomLabel || "Crew", rugs }));
+  }
+
+  /** What the light leaves of each colour. White changes nothing, so it is white outside the room. */
+  function drawShade(g0, hour, light, lights) {
+    const lit = lights.filter((l) => l.always || light.lamps > 0);
+    const key = [hour, ...lit.map((l) => `${l.x},${l.y},${l.rgb}`)].join("|");
+    darkness(g0, key, 1, (g) => {
+      g.fillStyle = "#fff";
+      g.fillRect(bounds.left, bounds.top, size.w, size.h);
+      traceRoom(g);
+      g.fillStyle = g.strokeStyle = `rgb(${light.ambient.join()})`;
+      // over the edge and fading out, or the walls get a pale outline at night
+      for (const [width, alpha] of [[14, 0.12], [10, 0.2], [6, 0.35], [3, 1]]) {
+        g.globalAlpha = alpha;
+        g.lineWidth = width;
+        g.stroke();
+      }
+      g.fill();
+      g.globalCompositeOperation = "lighter";
+      for (const l of lit) glow(g, l.x, l.y, l.r, l.rgb, l.power * (l.always ? 0.6 : light.lamps), l.flat ?? 1);
+    });
   }
 
   // ---------- people ----------
 
-  function memberFrame(m, now) {
+  function restFrame(id, now) {
     if (still) return 0;
-    return Math.floor(now / (m.pose === "idle" ? 900 : 220) + hashFrame(m.id)) % 2;
+    const t = now + (hashFrame(id) % 5000);
+    if (t % 4300 < 130) return 2; // a blink
+    return Math.floor(t / 900) % 2;
   }
 
-  function drawMember(g, m, now) {
+  function drawMember(g, m, now, beat) {
     const p = spot(m.at);
     const chair = drawChair(g, m.at, m.dir);
     chair.under();
-    drawSprite(g, m.look, m.pose === "idle" ? "sit" : "type", m.dir, memberFrame(m, now), p, 4);
+    const busy = m.pose !== "idle";
+    const frame = busy && !still ? Math.floor(now / 130 + hashFrame(m.id)) % 4 : busy ? 0 : restFrame(m.id, now);
+    drawSprite(g, m.look, busy ? "type" : "sit", m.dir, frame, p, 2);
+    if (busy && !m.atTable) drawKneeLaptop(g, m, beat);
     chair.over();
   }
 
@@ -653,13 +263,14 @@ export function createFloor(canvas, handlers = {}) {
   function drawYou(g, now) {
     const y = S.you;
     const p = spot(y.at);
-    g.strokeStyle = ROOM.brass;
-    g.lineWidth = 2;
+    disc(g, p.x, p.y + 1, 20, 10, "rgba(230,182,86,0.24)");
+    g.strokeStyle = "#f6cf7c";
+    g.lineWidth = 1.8;
     g.beginPath();
-    g.ellipse(p.x, p.y + 1, 19, 9.5, 0, 0, Math.PI * 2);
+    g.ellipse(p.x, p.y + 1, 20, 10, 0, 0, Math.PI * 2);
     g.stroke();
     drawShadow(g, p.x, p.y + 1, 13);
-    const frame = y.path ? Math.floor(now / 140) % 4 : still ? 0 : Math.floor(now / 900) % 2;
+    const frame = y.path ? Math.floor(now / 75) % WALK_FRAMES : restFrame("you", now);
     drawSprite(g, y.look, y.path ? "walk" : "idle", y.face, frame, p);
   }
 
@@ -712,29 +323,34 @@ export function createFloor(canvas, handlers = {}) {
 
   function drawTag(g, box, tag) {
     g.font = LABEL_FONT;
+    g.save();
+    g.shadowColor = "rgba(6,14,11,0.5)";
+    g.shadowBlur = 5;
+    g.shadowOffsetY = 1;
     g.fillStyle = tag.fill;
-    roundRect(g, box.x, box.y, box.w, box.h, 5);
+    roundRect(g, box.x, box.y, box.w, box.h, 6);
     g.fill();
+    g.restore();
+    if (tag.dot) disc(g, box.x + 9, box.y + box.h / 2, 3, 3, `rgb(${tag.dot})`);
     g.fillStyle = tag.color;
     g.textAlign = "center";
-    g.fillText(tag.text, box.x + box.w / 2, box.y + 12);
+    g.fillText(tag.text, box.x + (box.w + (tag.dot ? 9 : 0)) / 2, box.y + 12.5);
   }
 
   function drawBubble(g, box, bubble) {
     g.font = BUBBLE_FONT;
-    g.fillStyle = "#f4f1e6";
-    roundRect(g, box.x, box.y, box.w, box.h, 7);
+    const tipX = Math.max(box.x + 12, Math.min(box.x + box.w - 12, bubble.x));
+    g.save();
+    g.shadowColor = "rgba(6,14,11,0.45)";
+    g.shadowBlur = 10;
+    g.shadowOffsetY = 3;
+    g.fillStyle = "#fbf7ea";
+    roundRect(g, box.x, box.y, box.w, box.h, 9);
+    g.moveTo(tipX - 5, box.y + box.h - 0.5);
+    g.lineTo(tipX, box.y + box.h + 5.5);
+    g.lineTo(tipX + 5, box.y + box.h - 0.5);
     g.fill();
-    const tipX = Math.max(box.x + 10, Math.min(box.x + box.w - 10, bubble.x));
-    poly(
-      g,
-      [
-        { x: tipX - 5, y: box.y + box.h - 0.5 },
-        { x: tipX + 5, y: box.y + box.h - 0.5 },
-        { x: tipX, y: box.y + box.h + 5 },
-      ],
-      "#f4f1e6",
-    );
+    g.restore();
     g.fillStyle = "#1c2b24";
     g.textAlign = "left";
     bubble.lines.forEach((line, i) => g.fillText(line, box.x + 9, box.y + 17 + i * 15));
@@ -745,32 +361,36 @@ export function createFloor(canvas, handlers = {}) {
     const bubbles = [];
     const dark = "rgba(16,32,26,0.86)";
     g.font = LABEL_FONT;
-    const tag = (p, text, color, fill = dark) =>
-      tags.push({ x: p.x, y: p.y, w: g.measureText(text).width + 12, h: 17, text, color, fill });
+    const tag = (p, text, color, fill = dark, dot = "") =>
+      tags.push({ x: p.x, y: p.y, w: g.measureText(text).width + (dot ? 22 : 13), h: 18, text, color, fill, dot });
     for (const d of S.doors) tag(toScreen(at3(d.slot.x + 0.5, 0, DOOR.h + 4)), `#${d.label}`, "#f4f1e6");
     const people = S.members.map((m) => ({ m, p: spot(m.at) })).sort((a, b) => b.p.y - a.p.y);
     for (const { m, p } of people) {
-      tag(toScreen({ x: p.x, y: p.y - HEAD_TOP }), m.name, m.lead ? "#f1cf8b" : "#eef2ea");
+      const hovered = S.hover?.kind === "person" && S.hover.id === m.id;
+      const ink = hovered ? "#1c2b24" : m.lead ? "#f1cf8b" : "#eef2ea";
+      tag(toScreen({ x: p.x, y: p.y - HEAD_TOP }), m.name, ink, hovered ? "#fbf7ea" : dark, POSE_LIGHT[m.pose]);
     }
     const you = spot(S.you.at);
     tag(toScreen({ x: you.x, y: you.y - HEAD_TOP - 4 }), "You", "#241a05", ROOM.brass);
 
     g.font = BUBBLE_FONT;
     const small = canvas.clientWidth < 520;
+    // the more people talk, the less room there is for each
+    const most = small ? 1 : S.bubbles.size > 2 ? 2 : 3;
     for (const { m, p } of [...people, { m: { id: "you", activityShort: "" }, p: you }]) {
       const said = S.bubbles.get(m.id);
       const age = said ? now - said.t0 : Infinity;
       let text = m.activityShort;
       if (said && age < said.keepMs) text = still ? said.text : said.text.slice(0, Math.ceil((age / 1000) * 45));
       if (!text) continue;
-      const lines = wrap(g, text, small ? 124 : 190, small ? 1 : 3);
+      const lines = wrap(g, text, small ? 124 : 190, most);
       const w = Math.max(...lines.map((l) => g.measureText(l).width)) + 18;
       const top = toScreen({ x: p.x, y: p.y - HEAD_TOP });
       bubbles.push({ x: top.x, y: top.y - 23, w, h: lines.length * 15 + 9, lines });
     }
 
-    const size = { width: canvas.clientWidth, height: canvas.clientHeight };
-    const boxes = placeLabels([...tags, ...bubbles], size);
+    const room = { width: canvas.clientWidth, height: canvas.clientHeight };
+    const boxes = placeLabels([...tags, ...bubbles], room);
     tags.forEach((t, i) => drawTag(g, boxes[i], t));
     bubbles.forEach((b, i) => drawBubble(g, boxes[tags.length + i], b));
   }
@@ -780,14 +400,16 @@ export function createFloor(canvas, handlers = {}) {
   let lastFrameAt = 0;
   let lastPaintAt = 0;
   let inTick = false;
+  let nextFrame = 0;
   function tick(now) {
     if (inTick) return;
     inTick = true;
     lastFrameAt = now;
     try {
-      // People at rest move twice a second. Only walking and dragging need every frame.
-      const lively = S.you.path || S.dragging || S.dirty || S.bubbles.size || S.notes.length;
-      if (lively || now - lastPaintAt > 90) {
+      // People at rest move twice a second, and a bubble is typed at 45 letters a second.
+      // Only what crosses the floor needs every frame, and a screen may ask for 180 of them.
+      const moves = S.you.path || S.dragging || S.dirty || S.notes.length;
+      if (moves || now - lastPaintAt > (S.bubbles.size ? 30 : 90)) {
         lastPaintAt = now;
         S.dirty = false;
         tickInner(now);
@@ -796,7 +418,9 @@ export function createFloor(canvas, handlers = {}) {
       console.error("floor game error", err);
     }
     inTick = false;
-    requestAnimationFrame(tick);
+    // The watchdog ends up here too. Without this, a tab in the background gets one more loop every second.
+    cancelAnimationFrame(nextFrame);
+    nextFrame = requestAnimationFrame(tick);
   }
 
   // rAF is throttled or paused in some WebView2 states (occluded window, hidden
@@ -808,41 +432,60 @@ export function createFloor(canvas, handlers = {}) {
   function tickInner(now) {
     resizeIfNeeded();
     const g = ctx;
-    g.clearRect(0, 0, canvas.clientWidth, canvas.clientHeight);
+    g.fillStyle = paper;
+    g.fillRect(0, 0, canvas.clientWidth, canvas.clientHeight);
     for (const [id, b] of S.bubbles) if (now - b.t0 > b.keepMs) S.bubbles.delete(id);
     stepYou(now);
 
     g.save();
-    g.translate(canvas.clientWidth / 2, canvas.clientHeight / 2);
+    // the room starts on a whole pixel, so its picture is copied and not stretched
+    const corner = toScreen({ x: bounds.left, y: bounds.top });
+    g.translate(Math.round(corner.x * dpr) / dpr, Math.round(corner.y * dpr) / dpr);
     g.scale(S.cam.z, S.cam.z);
-    g.translate(-S.cam.x, -S.cam.y);
-    g.drawImage(roomShell(), bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top);
-
-    const rugs = S.furniture.filter((f) => f.kind === "rug");
-    for (const rug of rugs) drawFurniture(g, rug);
+    g.translate(-bounds.left, -bounds.top);
+    const hour = clockHour();
+    const light = lightFor(hour);
+    const scene = { lamps: light.lamps, sway: still ? 0 : Math.sin(now / 1400) * 0.025, beat: still ? 0 : Math.floor(now / 420) };
+    const lights = lightsOf({ members: S.members, you: S.you.at, furniture: S.furniture, sconces: sconces(S.doors.map((d) => d.slot)) });
+    g.imageSmoothingQuality = "high";
+    // the ground the room stands on
+    const foot = at3(COLS / 2, ROWS / 2, -SLAB);
+    glow(g, foot.x, foot.y + 22, 380, "3,9,7", 0.85, 0.5);
+    drawShell(g, hour, light);
 
     if (S.hover?.kind === "tile") {
       const { x, y } = S.hover;
+      g.globalAlpha = 0.65;
+      if (S.hold === "rug") drawSmallRug(g, S.hover);
+      g.globalAlpha = 1;
       poly(g, [at3(x, y), at3(x + 1, y), at3(x + 1, y + 1), at3(x, y + 1)], S.hold ? "rgba(230,182,86,0.45)" : "rgba(255,240,205,0.28)");
     }
 
     // Painter's order. The table is long, so it goes between what is behind it and what is in front.
     const things = [
-      ...S.furniture.filter((f) => f.kind !== "rug").map((f) => ({ at: f, draw: () => drawFurniture(g, f) })),
-      ...S.members.map((m) => ({ at: m.at, draw: () => drawMember(g, m, now) })),
+      ...S.furniture.filter((f) => f.kind !== "rug").map((f) => ({ at: f, draw: () => drawFurniture(g, f, scene) })),
+      ...S.members.map((m) => ({ at: m.at, draw: () => drawMember(g, m, now, scene.beat) })),
       { at: S.you.at, draw: () => drawYou(g, now) },
     ].sort((a, b) => a.at.x + a.at.y - (b.at.x + b.at.y));
     const behindTable = ({ at }) => at.x + 0.5 < TABLE.x0 || at.y + 0.5 < TABLE.y0;
     for (const t of things.filter(behindTable)) t.draw();
-    drawTable(g, S.members);
+    drawTable(g, S.members, scene);
     for (const t of things.filter((t) => !behindTable(t))) t.draw();
 
-    if (S.hold && S.hover?.kind === "tile") {
+    if (S.hold && S.hold !== "rug" && S.hover?.kind === "tile") {
       g.globalAlpha = 0.65;
-      drawFurniture(g, { kind: S.hold, x: S.hover.x, y: S.hover.y });
+      drawFurniture(g, { kind: S.hold, x: S.hover.x, y: S.hover.y }, scene);
       g.globalAlpha = 1;
     }
     drawNotes(g, now);
+    // light last: it falls on people and furniture alike
+    g.globalCompositeOperation = "multiply";
+    drawShade(g, hour, light, lights);
+    g.globalCompositeOperation = "source-over";
+    traceRoom(g);
+    g.clip();
+    drawBeams(g, light);
+    drawGlows(g, lights, light.lamps);
     g.restore();
     drawLabels(g, now);
   }
@@ -947,8 +590,14 @@ export function createFloor(canvas, handlers = {}) {
 
   resize();
   fitFloor(true);
-  requestAnimationFrame(tick);
-  window.addEventListener("resize", resizeIfNeeded);
+  nextFrame = requestAnimationFrame(tick);
+  if ("devicePixelContentBoxSize" in ResizeObserverEntry.prototype) {
+    new ResizeObserver(([entry]) => {
+      covers = entry.devicePixelContentBoxSize[0];
+      S.dirty = true;
+      tick(performance.now()); // now, because a new size empties the canvas
+    }).observe(canvas, { box: "device-pixel-content-box" });
+  }
 
   return {
     /** Only the keys present in `next` change. */
@@ -1021,6 +670,7 @@ export function createFloor(canvas, handlers = {}) {
         furniture: S.furniture,
         doors: S.doors,
         notes: S.notes.map(({ from, to }) => ({ from, to })),
+        bubbles: [...S.bubbles.keys()],
       };
     },
     /** The middle of a tile, in canvas pixels. */

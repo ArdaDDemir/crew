@@ -482,6 +482,138 @@ test("the floor reacts: walk, expand, and enter a room through its door", async 
   });
 });
 
+test("the floor is dark at night, except where a lamp is", async () => {
+  await office(async (page) => {
+    /** How bright a piece of floor is, from 0 to 255. */
+    const at = async (hour: number, x: number, y: number) => {
+      // not page.clock: it also replaces the timers that the floor paints with
+      await page.evaluate((h) => {
+        Date.prototype.getHours = () => h;
+        Date.prototype.getMinutes = () => 0;
+      }, hour);
+      await page.waitForTimeout(250); // a room at rest paints 11 times a second
+      return page.evaluate(
+        ([x, y]) => {
+          const canvas = document.querySelector<HTMLCanvasElement>(".floor-canvas")!;
+          const p = (window as unknown as FloorWindow).__floorGame.debugWorldToScreen(x!, y!);
+          const scale = canvas.width / canvas.clientWidth;
+          const { data } = canvas.getContext("2d")!.getImageData(p.x * scale - 4, p.y * scale - 4, 8, 8);
+          return data.reduce((sum, v, i) => (i % 4 === 3 ? sum : sum + v), 0) / (data.length * 0.75);
+        },
+        [x, y],
+      );
+    };
+    const [lamp, corner] = [[12, 4], [5, 8]] as const;
+    const left = async (spot: readonly [number, number]) => (await at(23, ...spot)) / (await at(12, ...spot));
+    const [nearLamp, inCorner] = [await left(lamp), await left(corner)];
+    expect(inCorner).toBeLessThan(0.75);
+    expect(nearLamp).toBeGreaterThan(inCorner + 0.15);
+  });
+});
+
+test("the floor has one pixel for each pixel of the screen", async () => {
+  await office(async (page, url) => {
+    // the window moves to a screen with another scale and keeps its size
+    const screen = await page.context().newCDPSession(page);
+    await screen.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 2, mobile: false });
+    await page.waitForFunction(() => {
+      const canvas = document.querySelector<HTMLCanvasElement>(".floor-canvas")!;
+      return Math.abs(canvas.width - canvas.clientWidth * 2) < 2;
+    });
+
+    // Windows at 125%. This needs its own browser: with an emulated scale the page is told a wrong number.
+    const scaled = await chromium.launch({ channel: "chrome", args: ["--force-device-scale-factor=1.25"] });
+    try {
+      const context = await scaled.newContext({ viewport: null });
+      const laptop = await context.newPage();
+      await laptop.goto(url);
+      await laptop.waitForFunction(() => "__floorGame" in window);
+      const cdp = await context.newCDPSession(laptop);
+      const { windowId } = await cdp.send("Browser.getWindowForTarget");
+      for (const width of [1366, 1440, 1536, 1707]) {
+        await cdp.send("Browser.setWindowBounds", { windowId, bounds: { width, height: 900 } });
+        await laptop.waitForTimeout(200);
+        const { drawn, shown } = await laptop.evaluate(
+          () =>
+            new Promise<{ drawn: number[]; shown: number[] }>((done) => {
+              const canvas = document.querySelector<HTMLCanvasElement>(".floor-canvas")!;
+              new ResizeObserver(([entry]) => {
+                const box = entry!.devicePixelContentBoxSize[0]!;
+                done({ drawn: [canvas.width, canvas.height], shown: [box.inlineSize, box.blockSize] });
+              }).observe(canvas, { box: "device-pixel-content-box" });
+            }),
+        );
+        expect({ width, drawn }).toEqual({ width, drawn: shown });
+      }
+    } finally {
+      await scaled.close();
+    }
+  });
+});
+
+test("the floor runs one loop, also after its tab was in the background", async () => {
+  await office(async (page) => {
+    const loops = await page.evaluate(async () => {
+      const ask = requestAnimationFrame.bind(window);
+      const drop = cancelAnimationFrame.bind(window);
+      // a tab in the background gets no frames
+      const waiting = new Map<number, FrameRequestCallback>();
+      window.requestAnimationFrame = (callback) => (waiting.set(-waiting.size - 1, callback), -waiting.size);
+      window.cancelAnimationFrame = (id) => void waiting.delete(id);
+      await new Promise((done) => setTimeout(done, 1500));
+
+      let asked = 0;
+      window.requestAnimationFrame = (callback) => (asked++, ask(callback));
+      window.cancelAnimationFrame = drop;
+      waiting.forEach((callback) => ask(callback));
+      const frames = (count: number) =>
+        new Promise<void>((done) => {
+          const next = () => (count-- > 0 ? ask(next) : done());
+          next();
+        });
+      await frames(3);
+      asked = 0;
+      await frames(20);
+      return asked / 20;
+    });
+    expect(loops).toBeGreaterThan(0.5);
+    expect(loops).toBeLessThan(1.5);
+  });
+});
+
+test("an empty room does not offer to jump to the latest message", async () => {
+  await office(async (page) => {
+    await page.setViewportSize({ width: 1440, height: 400 });
+    await send(page);
+    const jump = page.locator("#pane-0 .jump-latest");
+    const thread = page.locator("#pane-0 .thread");
+    await page.getByText("will wait for your next message").waitFor();
+    await thread.evaluate((el) => (el.scrollTop = 5));
+    await page.waitForTimeout(100);
+    await jump.evaluate((el: HTMLElement) => (el.hidden = false)); // as a new message does while you read older ones
+    await page.locator('.channel[data-id="ops"], [data-id="ops"]').first().click();
+    await page.getByText("Give #ops a job").waitFor();
+    await page.waitForTimeout(150);
+    expect(await jump.isVisible()).toBe(false);
+  });
+});
+
+test("someone in an empty room is mentioned with a click, and changes clothes at once", async () => {
+  await office(async (page) => {
+    const coder = page.locator("#pane-0 .thread-empty").getByRole("button", { name: "@coder" });
+    await coder.click();
+    expect(await page.locator("#pane-0 textarea").inputValue()).toBe("@coder ");
+
+    const picture = async () => Bun.hash(await coder.locator("canvas").evaluate((c) => (c as HTMLCanvasElement).toDataURL()));
+    const before = await picture();
+    await page.getByRole("button", { name: "Edit @coder" }).click();
+    await page.locator("#bot-modal").getByRole("button", { name: "hoodie" }).click();
+    await page.locator("#bot-modal").getByRole("button", { name: "Save" }).click();
+    await page.waitForFunction(() => !document.querySelector("dialog[open]"));
+    expect(await picture()).not.toBe(before);
+  });
+});
+
 /** The server answers at once, but the answer reaches the page late. By then it is out of date. */
 async function lateThread(page: Page, id: string, ms: number): Promise<void> {
   await page.route(

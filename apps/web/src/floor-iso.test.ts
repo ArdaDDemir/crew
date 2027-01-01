@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import {
+  boardSpan,
   assignDesks,
   buildBlocked,
   deskSlot,
@@ -13,11 +14,13 @@ import {
   COLS,
   screenToTile,
   seatSlot,
-  skyFor,
+  tableThings,
+  lightFor,
   TABLE,
   tableSlot,
   youHome,
 } from "../public/floor-iso.js";
+import { sconces } from "../public/floor-room.js";
 
 test("iso projection and inverse pick roundtrip on tile centers", () => {
   for (const [x, y] of [
@@ -148,10 +151,54 @@ test("labels never overlap and stay inside the canvas", () => {
   }
 });
 
-test("the window follows the clock", () => {
-  expect(skyFor(12).name).toBe("day");
-  expect(skyFor(19).name).toBe("dusk");
-  expect(skyFor(23).name).toBe("night");
-  expect(skyFor(3).name).toBe("night");
-  expect(skyFor(7).name).toBe("dusk");
+test("the room is bright by day and lit by its lamps at night", () => {
+  const sum = (rgb: number[]) => rgb.reduce((a, b) => a + b, 0);
+  const [noon, evening, night] = [lightFor(12), lightFor(19), lightFor(23)];
+  expect(sum(noon.ambient)).toBeGreaterThan(sum(evening.ambient));
+  expect(sum(evening.ambient)).toBeGreaterThan(sum(night.ambient));
+  expect(night.lamps).toBeGreaterThan(evening.lamps);
+  expect(evening.lamps).toBeGreaterThan(noon.lamps);
+  expect([noon.night, night.night, lightFor(3).night]).toEqual([false, true, true]);
+});
+
+test("the light changes without a jump, also at midnight", () => {
+  for (let m = 0; m < 24 * 60; m += 5) {
+    const [a, b] = [lightFor(m / 60), lightFor(((m + 5) % (24 * 60)) / 60)];
+    for (let i = 0; i < 3; i += 1) expect(Math.abs(a.ambient[i]! - b.ambient[i]!)).toBeLessThan(8);
+    expect(Math.abs(a.lamps - b.lamps)).toBeLessThan(0.05);
+  }
+});
+
+test("the sign never hangs behind a door", () => {
+  for (let count = 0; count <= 6; count += 1) {
+    const doors = doorSlots(count);
+    const sign = boardSpan(doors);
+    if (sign) for (const door of doors) expect(sign.to).toBeLessThan(door.x);
+  }
+  expect(boardSpan(doorSlots(0))).toEqual({ from: 3.5, to: 7.4 });
+  expect(boardSpan(doorSlots(5))).toBeNull();
+});
+
+test("what stands on the table stays on it, and nothing stands in anything else", () => {
+  const things = tableThings([0, 1, 2, 3, 4, 5].map(seatSlot));
+  expect(things.length).toBe(13); // a laptop and a mug each, and the lamp
+  for (const a of things) {
+    expect(a.x0 >= TABLE.x0 && a.x1 <= TABLE.x1 && a.y0 >= TABLE.y0 && a.y1 <= TABLE.y1).toBe(true);
+    for (const b of things) {
+      if (a !== b) expect({ a, b, overlap: a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1 }).toMatchObject({ overlap: false });
+    }
+  }
+});
+
+test("wall lamps hang clear of every door and of the sign", () => {
+  for (let n = 0; n <= 6; n++) {
+    const doors = doorSlots(n);
+    const sign = boardSpan(doors);
+    const onBackWall = sconces(doors).filter((s) => s.wall === "back");
+    expect(onBackWall.length).toBeGreaterThan(1);
+    for (const { t } of onBackWall) {
+      for (const door of doors) expect(Math.abs(door.x + 0.5 - t)).toBeGreaterThan(0.8);
+      if (sign) expect(t < sign.from || t > sign.to).toBe(true);
+    }
+  }
 });
