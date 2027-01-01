@@ -53,6 +53,13 @@ export {
   toolKind,
 } from "./permissions";
 export { runBotTurn, type AskFn, type ReviewFn, type Tool } from "./turn";
+export {
+  buildTurnReceipt,
+  type ReceiptCommand,
+  type ReceiptFile,
+  type ToolRun,
+  type TurnReceipt,
+} from "./receipt";
 export { runOrgTool, MAX_BOTS, MAX_CHANNELS } from "./org";
 export {
   fingerprint,

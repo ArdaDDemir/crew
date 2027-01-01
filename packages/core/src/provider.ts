@@ -33,6 +33,8 @@ export type ChatEvent =
   | { type: "done" };
 
 export interface Provider {
+  /** The provider edits files itself (a harness CLI), so the engine never sees its tool calls. */
+  readonly runsOwnTools?: boolean;
   complete(req: ChatRequest): AsyncIterable<ChatEvent>;
 }
 

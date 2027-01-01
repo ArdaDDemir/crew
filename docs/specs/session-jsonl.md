@@ -32,6 +32,7 @@ For `dm`, `thread.id` is `botA__botB` (sorted) or `human__bot`. Extra human chat
 | `permission.asked` | engine |
 | `permission.resolved` | human (via adapter) |
 | `tool.completed` | engine |
+| `turn.receipt` | engine (`ADR-0065`; what the turn's tools did) |
 | `bot.turn.completed` | engine |
 | `dm.opened` | engine |
 | `error` | engine |
@@ -56,6 +57,19 @@ Unknown `type` values: skip, do not crash. Additive types are a patch/minor; ren
 ```
 
 Author kind: `human` | `bot`. Bot authors include `botId`. Human authors may include `humanId` (slug). Missing `humanId` is the owner `"human"` (`ADR-0047`). Other humans’ DMs are `user__<humanId>__<bot>`.
+
+## `turn.receipt` payload
+
+```json
+{
+  "botId": "coder",
+  "files": [{ "path": "web/pricing.html", "created": true, "added": 4, "removed": 0 }],
+  "failed": ["web/old.html"],
+  "commands": [{ "command": "bun test", "ok": true, "tail": "12 pass" }]
+}
+```
+
+Derived from `tool.requested` and `tool.completed`, never from the account. Written just before `bot.turn.completed`. Harness turns have none, because their tools run outside the engine (`ADR-0065`).
 
 ## `thread.compacted` payload
 

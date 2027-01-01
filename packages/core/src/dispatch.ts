@@ -6,6 +6,7 @@ import { runBotTurn, type AskFn, type ReviewFn, type Tool } from "./turn";
 import type { ChatEvent } from "./provider";
 import type { Participant } from "./router";
 import type { PermissionMode } from "./workspace";
+import type { TurnReceipt } from "./receipt";
 import { parseMentions } from "./mentions";
 import { RESERVED_IDS } from "./slug";
 import { humanAuthor, humanIdOf } from "./events";
@@ -35,6 +36,7 @@ export type DispatchBase = Clock & {
   onWoken?: (woken: string[]) => void;
   onEvent?: (botId: string, event: ChatEvent) => void;
   onToolDone?: (row: { botId: string; name: string; output: string }) => void;
+  onReceipt?: (row: { botId: string } & TurnReceipt) => void;
   shouldStop?: () => boolean;
   permissionModeFor?: (thread: { kind: "channel" | "dm"; id: string }) => PermissionMode | undefined;
   humanId?: string;
@@ -150,6 +152,7 @@ export async function dispatchChannelPost(
           onToolDone: input.onToolDone
             ? (row) => input.onToolDone!({ botId, name: row.name, output: row.output })
             : undefined,
+          onReceipt: (receipt) => input.onReceipt?.({ botId, ...receipt }),
           sendDm: async (toId, text) => {
             if (!text.trim()) return "text is required";
             const toHuman = toId === "human" || toId === "you";
@@ -264,6 +267,7 @@ export async function dispatchChannelPost(
         ? (row) =>
             input.onToolDone!({ botId: item.botId, name: row.name, output: row.output })
         : undefined,
+      onReceipt: (receipt) => input.onReceipt?.({ botId: item.botId, ...receipt }),
     });
     dms.push({
       threadId: item.threadId,
@@ -331,6 +335,7 @@ export async function dispatchDm(
       onToolDone: input.onToolDone
         ? (row) => input.onToolDone!({ botId, name: row.name, output: row.output })
         : undefined,
+      onReceipt: (receipt) => input.onReceipt?.({ botId, ...receipt }),
     });
     replies.push({ botId, text: turn.text, error: turn.error });
     if (!turn.error && turn.text.trim()) {
