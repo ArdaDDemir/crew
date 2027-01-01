@@ -4,6 +4,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [`do
 
 ## [Unreleased]
 
+## [0.13.0] - 2027-01-01
+
 ### Security
 
 - **A web page could drive the office** (`ADR-0064`). Any site open in your browser could post to `127.0.0.1:7734`, and on `auto-accept` that reached the `shell` tool. The office now refuses foreign `Host`, `Origin`, and cross-site requests. Affects every release up to 0.12.9.
@@ -17,6 +19,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [`do
 - The floor can be expanded with one button. Its windows follow the time of day.
 - `bun run demo`: the real office and engine with a scripted model. No API key.
 - `bun run typecheck` (strict) and `bun run check`. CI runs both the typecheck and the tests.
+- `bun run desktop:smoke` runs a job in the built Crew.exe window.
 - `bun run test:browser` drives the demo in Chrome: a job, two permission cards, and the floor. CI runs it too.
 
 ### Changed
@@ -31,6 +34,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [`do
 
 ### Fixed
 
+- **The Windows installers did not contain the engine.** Crew installed from the setup.exe or MSI could not start. Only the portable zip worked. The installers now carry the engine and the office pages, and the build fails if they do not.
+- The engine ends with Crew.exe, however it is closed. One left behind would have locked its own file and blocked the next update.
 - A run hung forever when two people waited for permission at the same time.
 - `apply_patch` wrote `$$`, `$&`, and `$1` as replacement patterns, which corrupted code containing them.
 - A malformed JSON body is a 400 JSON error instead of an HTML stack page.

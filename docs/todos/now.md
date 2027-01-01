@@ -3,7 +3,7 @@
 Date: 2027-01-01  
 Law: `AGENTS.md` + `docs/adr/`. This file is a snapshot, not a second spec.
 
-Current release: **0.12.9** (tagged; see `CHANGELOG.md` `[0.12.0]` + `[0.12.9]`). In those: the canvas floor game (warm meeting room, walk / DM / doors / furniture), harness turn fixes, turn-stream heartbeat, reasoning effort, composer Stop/Queue, Welcome onboarding + tour, GitHub-native auto-update with a signed silent updater, and the occlusion/webview liveness fixes.
+Current release: **0.13.0** (tagged; see `CHANGELOG.md` `[0.13.0]`: turn receipts, permission ids, origin guard, new look). Before it, in 0.12: the canvas floor game (warm meeting room, walk / DM / doors / furniture), harness turn fixes, turn-stream heartbeat, reasoning effort, composer Stop/Queue, Welcome onboarding + tour, GitHub-native auto-update with a signed silent updater, and the occlusion/webview liveness fixes.
 
 ---
 
@@ -106,7 +106,7 @@ See `CHANGELOG.md` `[0.4.0]`.
 
 Channel-as-room is in. Floor polish is not the next lever. Person = specialist is next. Research notes for *how* go under each item after the research pass.
 
-### 1. Evidence in the account: shipped, unreleased
+### 1. Evidence in the account: shipped in 0.13.0
 
 Turn receipts (`ADR-0065`). Left open: harness turns have no receipt.
 
