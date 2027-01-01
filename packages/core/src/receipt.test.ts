@@ -153,3 +153,25 @@ test("a harness runs its own tools, so the engine gives no receipt", async () =>
   expect(logged).toEqual([]);
   expect(live).toEqual([]);
 });
+
+test("the receipt adds up the tokens and the cost of every model call in the turn", async () => {
+  const read: ChatEvent = { type: "tool-call", id: "r", name: "nope", arguments: "{}" };
+  const { logged } = await turn(
+    new ScriptedProvider([
+      [read, { type: "usage", input: 100, output: 10, cost: 0.002 }],
+      [CLAIM, { type: "usage", input: 120, output: 30, cost: 0.003 }],
+    ]),
+  );
+  expect(logged[0]?.payload.usage).toEqual({ input: 220, output: 40, cost: 0.005 });
+});
+
+test("a cost that is known for only some calls is not shown as the total", async () => {
+  const read: ChatEvent = { type: "tool-call", id: "r", name: "nope", arguments: "{}" };
+  const { logged } = await turn(
+    new ScriptedProvider([
+      [read, { type: "usage", input: 100, output: 10, cost: 0.002 }],
+      [CLAIM, { type: "usage", input: 120, output: 30 }],
+    ]),
+  );
+  expect(logged[0]?.payload.usage).toEqual({ input: 220, output: 40 });
+});

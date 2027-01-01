@@ -52,19 +52,18 @@ export function ndjsonStream(
   const encoder = new TextEncoder();
   const stream = new ReadableStream({
     async start(controller) {
-      const push = (row: unknown) => {
-        controller.enqueue(encoder.encode(`${JSON.stringify(row)}\n`));
-      };
       const pushIfOpen = (row: unknown) => {
+        const line = encoder.encode(`${JSON.stringify(row)}\n`);
         try {
-          push(row);
+          controller.enqueue(line);
         } catch {
           /* the reader is gone */
         }
       };
       const timer = pingMs > 0 ? setInterval(() => pushIfOpen({ type: "ping" }), pingMs) : undefined;
       try {
-        await write(push);
+        // the window may close during a turn; the turn still has to finish and reach the log
+        await write(pushIfOpen);
       } catch (err) {
         pushIfOpen({ type: "error", message: messageOf(err) });
       } finally {

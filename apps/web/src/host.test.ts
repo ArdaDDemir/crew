@@ -15,6 +15,7 @@ import {
   setMode,
   setUpdateUrl,
   snapshot,
+  watchPayload,
   threadDiff,
 } from "./host";
 import { fakeMcpRpc } from "./mcp-client";
@@ -27,25 +28,26 @@ test("resolveAsk always persists the fingerprint of the ask itself", async () =>
   const cwd = await mkdtemp(join(tmpdir(), "crew-host-"));
   const host = createHost({ cwd, provider: new ScriptedProvider([]) });
   let decided = "";
-  host.run = {
-    stopped: false,
-    asks: new Map([
-      [
-        "a1",
-        {
-          tool: "apply_patch",
-          args: { path: "src/a.ts" },
-          resolve: (d) => {
-            decided = d;
-          },
-        },
-      ],
-    ]),
-  };
+  host.asks.set("a1", {
+    botId: "coder",
+    thread: { kind: "channel", id: "landing" },
+    run: { stopped: false },
+    tool: "apply_patch",
+    args: { path: "src/a.ts", old_text: "", new_text: "a long file" },
+    resolve: (d) => {
+      decided = d;
+    },
+  });
+  // every window can draw the question from this
+  expect(snapshot(host).asks).toEqual([
+    { id: "a1", kind: "channel", threadId: "landing", botId: "coder", tool: "apply_patch", args: { path: "src/a.ts" } },
+  ]);
+  expect(watchPayload(host).asks).toEqual(["a1"]);
   expect(() => resolveAsk(host, "allow", "other")).toThrow("no longer waiting");
   expect(decided).toBe("");
   resolveAsk(host, "always", "a1");
   expect(decided).toBe("always");
+  expect(snapshot(host).asks).toEqual([]);
   expect(matchesAlways(loadAlways(join(cwd, ".crew")), "apply_patch", { path: "src/a.ts" })).toBe(
     true,
   );

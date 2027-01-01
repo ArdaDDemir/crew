@@ -57,6 +57,17 @@ export class DemoProvider implements Provider {
   constructor(private readonly delayMs: number) {}
 
   async *complete(req: ChatRequest): AsyncIterable<ChatEvent> {
+    let output = "";
+    for await (const event of this.play(req)) {
+      output += JSON.stringify(event);
+      yield event;
+    }
+    // about four characters to a token; a script costs nothing
+    const tokens = (text: string) => Math.ceil(text.length / 4);
+    yield { type: "usage", input: tokens(JSON.stringify(req.messages)), output: tokens(output), cost: 0 };
+  }
+
+  private async *play(req: ChatRequest): AsyncIterable<ChatEvent> {
     await Bun.sleep(this.delayMs);
     const system = req.messages.find((m) => m.role === "system")?.content ?? "";
     const botId = /^You are .* \(@([\w-]+)\)\.$/m.exec(system)?.[1] ?? "";

@@ -41,7 +41,22 @@ export type OpenAICompatOptions = {
   retries?: number;
   sleep?: (ms: number) => Promise<void>;
   timeoutMs?: number;
+  /** How long to wait for the usage that some servers send after the answer. */
+  usageWaitMs?: number;
 };
+
+/** The next chunk, or nothing if it takes longer than `ms`. */
+async function readWithin(reader: ReadableStreamDefaultReader<Uint8Array>, ms: number) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), ms);
+  });
+  try {
+    return await Promise.race([reader.read(), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export class OpenAICompatProvider implements Provider {
   private readonly apiKey: string;
@@ -50,6 +65,7 @@ export class OpenAICompatProvider implements Provider {
   private readonly retries: number;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly timeoutMs: number;
+  private readonly usageWaitMs: number;
 
   constructor(opts: OpenAICompatOptions) {
     this.apiKey = opts.apiKey;
@@ -58,6 +74,7 @@ export class OpenAICompatProvider implements Provider {
     this.retries = opts.retries ?? 2;
     this.sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
     this.timeoutMs = opts.timeoutMs ?? 45_000;
+    this.usageWaitMs = opts.usageWaitMs ?? 2000;
   }
 
   async *complete(req: ChatRequest): AsyncIterable<ChatEvent> {
@@ -80,6 +97,8 @@ export class OpenAICompatProvider implements Provider {
       messages: toOpenAiMessages(req.messages),
       tools: tools?.length ? tools : undefined,
       stream: true,
+      // OpenRouter always reports usage and ignores this; other servers need it
+      stream_options: { include_usage: true },
       reasoning: { enabled: true },
       reasoning_effort: req.effort || undefined,
     });
@@ -146,20 +165,27 @@ export class OpenAICompatProvider implements Provider {
     const decoder = new TextDecoder();
     let buffer = "";
     const toolAcc = new Map<number, { id: string; name: string; arguments: string }>();
-    let done = false;
-    while (!done) {
-      const next = await reader.read();
-      if (next.done) break;
+    let usage: ChatEvent | undefined;
+    let answered = false;
+    let ended = false;
+    while (!ended) {
+      const next = answered ? await readWithin(reader, this.usageWaitMs) : await reader.read();
+      if (!next || next.done) break;
       buffer += decoder.decode(next.value, { stream: true });
       const split = splitSse(buffer);
       buffer = split.rest;
       for (const frame of split.frames) {
+        if (frame === "[DONE]") ended = true;
         for (const event of parseSseChunk(frame, toolAcc)) {
-          yield event;
-          if (event.type === "done") done = true;
+          // some servers repeat a running total, so only the last one counts
+          if (event.type === "usage") usage = event;
+          else if (event.type === "done") answered = true;
+          else yield event;
         }
       }
     }
-    if (!done) yield { type: "done" };
+    void reader.cancel().catch(() => {});
+    if (usage) yield usage;
+    yield { type: "done" };
   }
 }

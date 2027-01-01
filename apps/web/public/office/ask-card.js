@@ -1,12 +1,18 @@
-// The card that asks for permission.
+// The cards that ask for permission. The office keeps the list, so a card comes
+// back after a reload or a visit to another room.
 
 import { api } from "./api.js";
 import { ico } from "./dom.js";
+import { tellWaiting } from "./notify.js";
 import { displayName } from "./people.js";
+import { renderRail } from "./rail.js";
 import { setActivity, toolLabel } from "./run.js";
 import { pinBottom } from "./scroll.js";
-import { els } from "./state.js";
+import { paneRoot, state } from "./state.js";
 import { addMessage } from "./turns.js";
+
+/** Answered here. The office may still list them for a moment. */
+const answered = new Set();
 
 function askLabel(tool, args) {
   if (tool === "apply_patch") return `edit ${args?.path ?? "a file"}`;
@@ -14,42 +20,83 @@ function askLabel(tool, args) {
   return `use ${toolLabel(tool, args)}`;
 }
 
-export function showAsk(row) {
+function askCard(ask) {
   const li = document.createElement("li");
   li.className = "ask-card";
+  li.dataset.ask = ask.id;
   const label = document.createElement("span");
-  label.textContent = `${displayName(row.botId)} wants to ${askLabel(row.tool, row.args)}`;
-  setActivity(row.botId, "Waiting for you");
-  const allow = document.createElement("button");
-  allow.type = "button";
-  allow.className = "primary";
-  allow.append(ico("check"), document.createTextNode("Allow"));
-  const always = document.createElement("button");
-  always.type = "button";
-  always.className = "ghost";
-  always.textContent = "Always";
-  const deny = document.createElement("button");
-  deny.type = "button";
-  deny.className = "danger";
-  deny.append(ico("x"), document.createTextNode("Deny"));
-  const send = (decision) => {
-    allow.disabled = true;
-    always.disabled = true;
-    deny.disabled = true;
-    // before the request: the stream may settle this person before the reply lands
-    setActivity(row.botId, "Working");
-    api("/api/permission", {
+  label.textContent = `${displayName(ask.botId)} wants to ${askLabel(ask.tool, ask.args)}`;
+  const button = (decision, cls, ...content) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = cls;
+    btn.append(...content);
+    btn.onclick = () => answer(ask, decision, li);
+    return btn;
+  };
+  li.append(
+    label,
+    button("allow", "primary", ico("check"), "Allow"),
+    button("always", "ghost", "Always"),
+    button("deny", "danger", ico("x"), "Deny"),
+  );
+  return li;
+}
+
+async function answer(ask, decision, card) {
+  for (const btn of card.querySelectorAll("button")) btn.disabled = true;
+  // before the request: the stream may settle this person before the reply lands
+  setActivity(ask.botId, "Working");
+  try {
+    await api("/api/permission", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ decision, id: row.id }),
-    }).then(() => li.remove()).catch((err) => {
-      addMessage({ who: "error", text: String(err), kind: "error" });
+      body: JSON.stringify({ decision, id: ask.id }),
     });
-  };
-  allow.onclick = () => send("allow");
-  always.onclick = () => send("always");
-  deny.onclick = () => send("deny");
-  li.append(label, allow, always, deny);
-  els.log.append(li);
-  pinBottom();
+    answered.add(ask.id);
+    syncAsks();
+  } catch (err) {
+    addMessage({ who: "error", text: String(err), kind: "error" });
+    for (const btn of card.querySelectorAll("button")) btn.disabled = false;
+  }
+}
+
+/** Makes the cards on the page match the questions that are open. */
+export function syncAsks() {
+  const asks = (state.bootstrap?.asks ?? []).filter((ask) => !answered.has(ask.id));
+  for (const card of document.querySelectorAll(".ask-card")) {
+    if (!asks.some((ask) => ask.id === card.dataset.ask)) card.remove();
+  }
+  state.panes.forEach((pane, i) => {
+    const log = paneRoot(i)?.querySelector(".log");
+    for (const ask of asks) {
+      if (pane?.kind !== ask.kind || pane.id !== ask.threadId) continue;
+      if (log.querySelector(`[data-ask="${ask.id}"]`)) continue;
+      log.append(askCard(ask));
+      setActivity(ask.botId, "Waiting for you");
+      pinBottom();
+    }
+  });
+  tellWaiting(
+    asks.map(({ id, botId, tool, args }) => ({
+      id,
+      title: `${displayName(botId)} is waiting for you`,
+      body: `Wants to ${askLabel(tool, args)}`,
+    })),
+  );
+}
+
+/** A question that just came in on the stream of a run in this room. */
+export function showAsk(row, kind, threadId) {
+  const asks = (state.bootstrap.asks ?? []).filter((ask) => ask.id !== row.id);
+  state.bootstrap.asks = [...asks, { ...row, kind, threadId }];
+  syncAsks();
+  renderRail();
+}
+
+/** A run that ended has nobody left to answer. */
+export function dropAsks(kind, threadId) {
+  const left = (ask) => ask.kind !== kind || ask.threadId !== threadId;
+  if (state.bootstrap) state.bootstrap.asks = (state.bootstrap.asks ?? []).filter(left);
+  syncAsks();
 }

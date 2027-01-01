@@ -43,6 +43,7 @@ export {
   type Provider,
   type ToolCall,
   type ToolSpec,
+  type Usage,
 } from "./provider";
 export {
   decidePermission,

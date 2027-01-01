@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { OpenAICompatProvider } from "./openai-provider";
+import { OpenAICompatProvider, type FetchFn } from "./openai-provider";
 
 test("streams OpenAI-compatible SSE through the provider port", async () => {
   const sse =
@@ -156,4 +156,53 @@ test("reasoning_effort rides in the body only when set", async () => {
   const without = JSON.parse(bodies[1]!) as { reasoning_effort?: string };
   expect(withEffort.reasoning_effort).toBe("high");
   expect("reasoning_effort" in without).toBe(false);
+});
+
+/** Streams each frame as its own network chunk. `open` leaves the connection hanging after the last one. */
+function streamed(frames: unknown[], open = false): FetchFn {
+  return async () =>
+    new Response(
+      new ReadableStream({
+        start(controller) {
+          for (const frame of frames) {
+            const data = typeof frame === "string" ? frame : JSON.stringify(frame);
+            controller.enqueue(new TextEncoder().encode(`data: ${data}\n\n`));
+          }
+          if (!open) controller.close();
+        },
+      }),
+    );
+}
+
+async function eventsOf(fetch: FetchFn) {
+  const provider = new OpenAICompatProvider({ apiKey: "k", fetch, usageWaitMs: 20 });
+  const events = [];
+  for await (const event of provider.complete({ model: "m", messages: [] })) events.push(event);
+  return events;
+}
+
+const ANSWER = { choices: [{ delta: { content: "hi" }, finish_reason: "stop" }], usage: null };
+
+test("token usage that comes after the answer is reported once, before done", async () => {
+  const frames = [
+    { choices: [{ delta: {} }], usage: { prompt_tokens: 1, completion_tokens: 1, cost: 0.1 } },
+    ANSWER,
+    { choices: [], usage: { prompt_tokens: 194, completion_tokens: 2, cost: 0.95 } },
+    "[DONE]",
+  ];
+  expect(await eventsOf(streamed(frames))).toEqual([
+    { type: "text-delta", text: "hi" },
+    { type: "usage", input: 194, output: 2, cost: 0.95 },
+    { type: "done" },
+  ]);
+});
+
+test("a server that reports no cost gives tokens only, and one that reports nothing gives no usage", async () => {
+  const noCost = { choices: [], usage: { prompt_tokens: 5, completion_tokens: 3 } };
+  expect(await eventsOf(streamed([ANSWER, noCost, "[DONE]"]))).toContainEqual({ type: "usage", input: 5, output: 3 });
+  expect(await eventsOf(streamed([ANSWER, "[DONE]"]))).toEqual([{ type: "text-delta", text: "hi" }, { type: "done" }]);
+});
+
+test("a server that never closes after the answer does not hang the turn", async () => {
+  expect((await eventsOf(streamed([ANSWER], true))).at(-1)).toEqual({ type: "done" });
 });

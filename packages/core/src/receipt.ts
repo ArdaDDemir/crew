@@ -1,3 +1,5 @@
+import type { Usage } from "./provider";
+
 /** What a turn did, from the tool calls the engine ran. Never from the bot's text (ADR-0065). */
 
 export type ToolRun = { name: string; args: Record<string, unknown>; output: string };
@@ -10,7 +12,20 @@ export type TurnReceipt = {
   /** Paths whose patch was refused or did not apply. */
   failed: string[];
   commands: ReceiptCommand[];
+  /** Tokens and cost of the turn's model calls, as the provider reported them (ADR-0070). */
+  usage?: Usage;
 };
+
+/** A cost that is known for only some calls would read as the total, so then there is none. */
+export function sumUsage(calls: Usage[]): Usage | undefined {
+  if (!calls.length) return undefined;
+  const total = (pick: (call: Usage) => number) => calls.reduce((sum, call) => sum + pick(call), 0);
+  return {
+    input: total((c) => c.input),
+    output: total((c) => c.output),
+    ...(calls.every((c) => c.cost !== undefined) ? { cost: total((c) => c.cost!) } : {}),
+  };
+}
 
 const TAIL_LINES = 4;
 const TAIL_CHARS = 600;

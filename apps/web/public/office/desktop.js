@@ -2,11 +2,11 @@
 
 import { state } from "./state.js";
 
-function isDesktopShell() {
+export function isDesktopShell() {
   return Boolean(window.__CREW_DESKTOP__ || window.__TAURI_INTERNALS__ || window.__TAURI__);
 }
 
-function deskInvoke(cmd, payload) {
+export function deskInvoke(cmd, payload) {
   const fn = window.__TAURI_INTERNALS__?.invoke;
   if (!fn) return Promise.reject(new Error("no tauri"));
   return fn(cmd, payload || {});

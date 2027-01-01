@@ -1,6 +1,6 @@
 # Versioning (0.x)
 
-Current release: **0.14.0** (`package.json`, tag `v0.14.0`). Newer work after that lives in `CHANGELOG.md` `[Unreleased]`. The app reads its version from the root `package.json`. The desktop files repeat it for the installer. No `VERSION` file. Started at 0.1.0.
+Current release: **0.15.0** (`package.json`, tag `v0.15.0`). Newer work after that lives in `CHANGELOG.md` `[Unreleased]`. The app reads its version from the root `package.json`. The desktop files repeat it for the installer. No `VERSION` file. Started at 0.1.0.
 
 Until 1.0, the public surface may change. We still announce breaks.
 

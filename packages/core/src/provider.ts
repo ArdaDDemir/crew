@@ -25,10 +25,14 @@ export type ChatRequest = {
   effort?: string;
 };
 
+export type Usage = { input: number; output: number; cost?: number };
+
 export type ChatEvent =
   | { type: "text-delta"; text: string }
   | { type: "reasoning-delta"; text: string }
   | { type: "tool-call"; id: string; name: string; arguments: string }
+  /** What one call used. At most once per call. `cost` is in US dollars, and only what the provider charged. */
+  | ({ type: "usage" } & Usage)
   | { type: "error"; message: string }
   | { type: "done" };
 

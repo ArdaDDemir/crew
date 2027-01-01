@@ -26,6 +26,7 @@ import {
   type PermissionMode,
   type Provider,
   type ReviewFn,
+  type ThreadRef,
   type Tool,
   type TurnReceipt,
 } from "@crew/core";
@@ -101,9 +102,9 @@ export type Host = {
   run?: {
     stopped: boolean;
     abort?: AbortController;
-    /** Asks waiting for a person, by id. People work in parallel, so there can be several. */
-    asks?: Map<string, PendingAsk>;
   };
+  /** Asks waiting for a person, by id. People work in parallel, so there can be several. */
+  asks: Map<string, PendingAsk>;
 };
 
 export type CatalogModel = {
@@ -126,6 +127,10 @@ export type OnAsk = (
 ) => void;
 
 type PendingAsk = {
+  botId: string;
+  thread: ThreadRef;
+  /** Stop denies only the questions of the run it stops. */
+  run: NonNullable<Host["run"]>;
   tool: string;
   args: Record<string, unknown>;
   resolve: (decision: AskDecision) => void;
@@ -172,6 +177,7 @@ export function createHost(input: {
     provider,
     live: !input.provider,
     asksHuman: input.asksHuman ?? !input.provider,
+    asks: new Map(),
     grokRun: input.grokRun,
     harnessRun: input.harnessRun ?? input.grokRun,
     mcpConnect: input.mcpConnect,
@@ -262,10 +268,23 @@ function postedCounts(host: Host): Record<string, number> {
   return out;
 }
 
+/** The questions nobody has answered yet, so any window can show them, also after a reload. */
+function pendingAsks(host: Host) {
+  return [...host.asks].map(([id, { botId, tool, args, thread }]) => ({
+    id,
+    kind: thread.kind,
+    threadId: thread.id,
+    botId,
+    tool,
+    args: tool === "apply_patch" ? { path: args.path } : args,
+  }));
+}
+
 export function watchPayload(host: Host) {
   const snap = snapshot(host);
   return {
     posted: snap.posted,
+    asks: snap.asks.map((ask) => ask.id),
     dms: snap.dms.map((d) => ({ id: d.id, posted: d.posted, lastTs: d.lastTs })),
     botIds: snap.bots.map((b) => b.id),
     channelIds: snap.channels.map((c) => c.id),
@@ -332,6 +351,7 @@ export function snapshot(host: Host) {
     providerCards: listProviderCards(host.cwd),
     mcp: loadMcp(host.cwd),
     posted: postedCounts(host),
+    asks: pendingAsks(host),
     channels: host.workspace.listChannels().map((ch) => ({
       id: ch.id,
       title: ch.title ?? ch.id,
@@ -457,6 +477,7 @@ export function readThread(
       }
       if (event.type === "turn.receipt") {
         const { botId, files, failed, commands } = event.payload as { botId: string } & TurnReceipt;
+        const { usage } = event.payload as TurnReceipt;
         return {
           type: "receipt" as const,
           id: event.id,
@@ -465,6 +486,7 @@ export function readThread(
           files,
           failed,
           commands,
+          ...(usage ? { usage } : {}),
           undone: undone.has(event.id),
         };
       }
@@ -532,6 +554,7 @@ function harnessBind(host: Host, botId: string, mode: CrewPermissionMode) {
 
 function waitForHuman(
   host: Host,
+  thread: ThreadRef,
   botId: string,
   tool: string,
   args: Record<string, unknown>,
@@ -541,8 +564,7 @@ function waitForHuman(
   if (!run) return Promise.resolve("deny");
   const askId = crypto.randomUUID();
   return new Promise((resolve) => {
-    run.asks ??= new Map();
-    run.asks.set(askId, { tool, args, resolve });
+    host.asks.set(askId, { botId, tool, args, thread, run, resolve });
     onAsk?.(botId, tool, args, askId);
   });
 }
@@ -566,7 +588,7 @@ export async function sayChannel(
     if (host.run?.stopped) return "deny";
     if (!host.asksHuman) return "allow";
     if (matchesAlways(loadAlways(crewDir), tool, args)) return "allow";
-    return await waitForHuman(host, botId ?? "", tool, args, onAsk);
+    return await waitForHuman(host, { kind: "channel", id: channelId }, botId ?? "", tool, args, onAsk);
   };
   try {
     return await withMcpTools(host, (tools) =>
@@ -613,8 +635,11 @@ export function stopRun(host: Host) {
   if (!host.run) return { stopped: false };
   host.run.stopped = true;
   host.run.abort?.abort();
-  for (const ask of host.run.asks?.values() ?? []) ask.resolve("deny");
-  host.run.asks?.clear();
+  for (const [id, ask] of host.asks) {
+    if (ask.run !== host.run) continue;
+    host.asks.delete(id);
+    ask.resolve("deny");
+  }
   return { stopped: true };
 }
 
@@ -622,11 +647,11 @@ export function resolveAsk(host: Host, decision: string, askId: string) {
   if (decision !== "allow" && decision !== "deny" && decision !== "always") {
     throw new Error("decision must be allow, deny, or always");
   }
-  const ask = host.run?.asks?.get(askId);
+  const ask = host.asks.get(askId);
   if (!ask) throw new Error("that request is no longer waiting");
   // What gets remembered is what was asked, not what the client sends back.
   if (decision === "always") rememberAlways(join(host.cwd, ".crew"), ask.tool, ask.args);
-  host.run?.asks?.delete(askId);
+  host.asks.delete(askId);
   ask.resolve(decision);
   return { decision };
 }
@@ -858,7 +883,7 @@ export async function sendDm(
     if (host.run?.stopped) return "deny";
     if (!host.asksHuman) return "allow";
     if (matchesAlways(loadAlways(crewDir), tool, args)) return "allow";
-    return await waitForHuman(host, botId ?? "", tool, args, onAsk);
+    return await waitForHuman(host, { kind: "dm", id: tid }, botId ?? "", tool, args, onAsk);
   };
   let result: Awaited<ReturnType<typeof dispatchDm>>;
   try {

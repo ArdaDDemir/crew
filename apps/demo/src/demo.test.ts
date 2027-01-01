@@ -91,6 +91,26 @@ test("two people can wait for permission at once, and each answer reaches its ow
   }
 });
 
+test("a run goes on when its window goes away", async () => {
+  const { server, url, cwd } = startDemo({ port: 0, delayMs: 30 });
+  try {
+    const gone = new AbortController();
+    const body = JSON.stringify({ channelId: "landing", text: DEMO_PROMPT });
+    const res = await fetch(`${url}/api/say`, { method: "POST", body, signal: gone.signal });
+    await res.body!.getReader().read();
+    gone.abort();
+    const receipts = async () => {
+      const thread = await fetch(`${url}/api/thread?kind=channel&id=landing`);
+      return ((await thread.json()) as Row[]).filter((r) => r.type === "receipt").length;
+    };
+    for (let i = 0; i < 100 && (await receipts()) < 3; i += 1) await Bun.sleep(30);
+    expect(await receipts()).toBe(3);
+    expect(existsSync(join(cwd, "web/pricing.html"))).toBe(true);
+  } finally {
+    server.stop(true);
+  }
+});
+
 test("demo answers anything off script honestly", async () => {
   const { server, url } = startDemo({ port: 0, delayMs: 0 });
   try {

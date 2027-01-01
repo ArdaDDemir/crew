@@ -92,3 +92,5 @@ Format: MADR-lite in `docs/adr/`. Numbers are monotonic. Never reuse a number. A
 | 0067 | The browser office installs signed updates only | accepted; amends 0062 |
 | 0068 | Always covers one exact call | accepted; amends 0018 |
 | 0069 | A turn can be undone from its receipt | accepted |
+| 0070 | The receipt shows tokens and cost | accepted; amends 0065 |
+| 0071 | The office keeps waiting questions, and can notify you | accepted; amends 0066 |

@@ -4,6 +4,8 @@
 mod child_job;
 mod last_project;
 mod listen_url;
+#[cfg(windows)]
+mod notify;
 
 use last_project::{last_project_file, load_last_project, save_last_project};
 use listen_url::parse_listen_url;
@@ -247,6 +249,29 @@ fn show_main(app: &AppHandle) {
     }
 }
 
+/// Someone in the office waits for an answer and the window is not in front.
+#[cfg(windows)]
+fn needs_you(app: &AppHandle, payload: &str) {
+    let Some(notice) = notify::parse_notice(payload) else {
+        return;
+    };
+    if let Some(win) = app.get_webview_window("main") {
+        // flashes the taskbar button, which also works while Windows mutes notifications
+        let _ = win.request_user_attention(Some(tauri::UserAttentionType::Informational));
+    }
+    let file = last_project_file();
+    let dir = file.parent().unwrap_or(Path::new("."));
+    let clicked = app.clone();
+    let shown = notify::show(&notice, dir, move || {
+        let app = clicked.clone();
+        let _ = clicked.run_on_main_thread(move || show_main(&app));
+    });
+    match shown {
+        Ok(()) => log_line("notified"),
+        Err(err) => log_line(&format!("notification failed: {err}")),
+    }
+}
+
 fn install_tray(app: &AppHandle) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, "show", "Show Crew", true, None::<&str>)?;
     let open = MenuItem::with_id(app, "open", "Open project…", true, None::<&str>)?;
@@ -346,6 +371,11 @@ fn main() {
             let _ = app.listen("crew-open-project", move |_| {
                 open_or_switch(&handle, false);
             });
+            #[cfg(windows)]
+            {
+                let handle = app.handle().clone();
+                let _ = app.listen("crew-needs-you", move |event| needs_you(&handle, event.payload()));
+            }
             if let Err(err) = install_tray(app.handle()) {
                 log_line(&format!("tray failed: {err}"));
             }
