@@ -35,6 +35,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [`do
 ### Fixed
 
 - **The Windows installers did not contain the engine.** Crew installed from the setup.exe or MSI could not start. Only the portable zip worked. The installers now carry the engine and the office pages, and the build fails if they do not.
+- A message sent while a room was still loading could vanish from the screen, along with its permission card. Opening two rooms quickly could show one room's messages in the other.
 - The engine ends with Crew.exe, however it is closed. One left behind would have locked its own file and blocked the next update.
 - A run hung forever when two people waited for permission at the same time.
 - `apply_patch` wrote `$$`, `$&`, and `$1` as replacement patterns, which corrupted code containing them.

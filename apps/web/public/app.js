@@ -2487,7 +2487,17 @@ function paintRoomBrief(ch) {
   }
 }
 
-async function openThread(kind, id) {
+/** Per pane: the room being loaded. A later open replaces it, and a send waits for it. */
+const paneLoads = [null, null];
+
+function openThread(kind, id) {
+  const pane = state.activePane;
+  const load = loadThread(pane, kind, id, () => paneLoads[pane] === load);
+  paneLoads[pane] = load;
+  return load;
+}
+
+async function loadThread(pane, kind, id, isLatest) {
   setRailOpen(false);
   state.kind = kind;
   state.id = id;
@@ -2522,8 +2532,10 @@ async function openThread(kind, id) {
     verbose: "1",
   });
   const rows = await (await api(`/api/thread?${q}`)).json();
+  if (!isLatest()) return; // another room was opened in this pane meanwhile
+  bindPane(pane); // the other pane may have been activated meanwhile
   // Loading the other pane must not abort the in-flight NDJSON turn.
-  const keepRun = Boolean(state.running && state.activePane !== state.runPane);
+  const keepRun = Boolean(state.running && pane !== state.runPane);
   const savedTurns = keepRun ? openTurns : null;
   const savedBusy = keepRun ? new Set(state.busy) : null;
   const savedActivity = keepRun ? { ...state.activity } : null;
@@ -2568,6 +2580,7 @@ async function openThread(kind, id) {
   applySearch();
   pinBottom();
   setTimeout(pinBottom, 50);
+  if (pane !== state.activePane) bindPane(state.activePane);
 }
 
 function paintFace(el, glyph, id) {
@@ -4333,6 +4346,8 @@ async function onComposerSubmit(ev) {
   ev.preventDefault();
   const pane = ev.currentTarget.closest(".pane");
   const idx = Number(pane?.dataset.pane) === 1 ? 1 : 0;
+  // The room's history replaces the log when it arrives, so a message sent now would be wiped.
+  await paneLoads[idx]?.catch(() => {});
   if (state.running && idx !== state.runPane) {
     toast("Wait for the current run to finish.");
     return;

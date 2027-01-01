@@ -107,3 +107,43 @@ test("the floor reacts: walk, expand, and enter a room through its door", async 
     await page.getByText("Give #ops a job").waitFor();
   });
 });
+
+/** The server answers at once, but the answer reaches the page late. By then it is out of date. */
+async function lateThread(page: Page, id: string, ms: number): Promise<void> {
+  await page.route(
+    (url) => url.pathname === "/api/thread" && url.searchParams.get("id") === id,
+    async (route) => {
+      const response = await route.fetch();
+      await Bun.sleep(ms);
+      await route.fulfill({ response });
+    },
+  );
+}
+
+test("a message sent while the room is still loading is not wiped", async () => {
+  await office(async (page) => {
+    await lateThread(page, "landing", 1000);
+    await page.reload();
+    await page.waitForFunction(() => document.querySelector("#pane-0 .room-title")?.textContent === "# Landing");
+    await send(page);
+    await page.getByText("will wait for your next message").waitFor();
+    await page.waitForTimeout(1200); // past the late answer
+    expect(await page.getByText("will wait for your next message").count()).toBe(1);
+    expect(await page.locator("#pane-0 .msg.you").count()).toBe(1);
+  });
+});
+
+test("a slow room does not paint over the one opened after it", async () => {
+  await office(async (page) => {
+    await send(page);
+    await page.getByText("will wait for your next message").waitFor();
+    await page.locator("#channel-list").getByText("Ops").click();
+    await page.getByText("Give #ops a job").waitFor();
+    await lateThread(page, "landing", 700);
+    await page.locator("#channel-list").getByText("Landing").click();
+    await page.locator("#channel-list").getByText("Ops").click();
+    await page.waitForTimeout(1000);
+    expect(await page.locator("#pane-0 .room-title").textContent()).toBe("# Ops");
+    expect(await page.locator("#pane-0 .msg").count()).toBe(0);
+  });
+});
