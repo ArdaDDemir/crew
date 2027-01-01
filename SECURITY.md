@@ -13,7 +13,7 @@ Say which version you have, what someone can do with the problem, and how to see
 | From | How |
 |---|---|
 | A web page, or a program that only sends requests | Every request needs [a key made at each start](docs/adr/0077-the-office-needs-a-key.md), and [other origins are refused](docs/adr/0064-loopback-rejects-foreign-origins.md). |
-| A project folder from someone else | [Nothing in it runs before you agree](docs/adr/0078-a-project-waits-for-its-owner.md) to the list. [A program comes from your PATH](docs/adr/0083-a-program-comes-from-your-path.md), not from the project. |
+| A project folder from someone else | [Nothing in it runs before you agree](docs/adr/0078-a-project-waits-for-its-owner.md) to the list. It also has what [Git would start by itself](docs/adr/0085-what-git-starts-waits-too.md). [A program comes from your PATH](docs/adr/0083-a-program-comes-from-your-path.md), not from the project. |
 | An agent that follows orders from a text it read | [Four modes](docs/wiki/Permissions.md) decide what it may do without you. They look at [the real file](docs/adr/0079-a-permission-is-for-the-real-file.md), and the question shows all of a command. |
 | Keys in the wrong place | The programs that Crew starts [do not get its keys](docs/adr/0080-keys-stay-with-crew.md). Secrets that Crew knows are hidden from the model and the log. |
 | People whom you invite, also on Discord | [Only you say yes](docs/adr/0082-only-you-say-yes.md). Their jobs ask you in every mode. |

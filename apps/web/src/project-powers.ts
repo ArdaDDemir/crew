@@ -10,6 +10,7 @@ import { FsWorkspace } from "@crew/workspace-fs";
 import { loadDiscordConfig } from "../../discord/src/config";
 import { maskKey, projectConfigPath, readConfigFile } from "./config";
 import { loadDmPrefs } from "./dm-prefs";
+import { gitPrograms } from "./git-programs";
 import { loadHumans } from "./humans";
 import { loadMcp } from "./mcp";
 import { HARNESS_IDS, LABELS, loadProviders, type HarnessId } from "./providers";
@@ -115,6 +116,14 @@ function startersOf(cwd: string, id: HarnessId): { file: string; text: string }[
   return CLI_FILES[id]
     .map((file) => ({ file, text: withoutAnswers(textAt(join(cwd, file))) }))
     .filter(({ text }) => text);
+}
+
+/** One line for all that Git starts by itself. It has the same id whatever is in it, see `waiting`. */
+export const GIT = sha("git");
+export function gitPower(cwd: string): Power[] {
+  const programs = gitPrograms(cwd).join(", ");
+  const text = plain(`Git, and what it starts by itself in this folder: ${programs}`);
+  return programs ? [{ id: GIT, heading: HEADINGS.programs, text }] : [];
 }
 
 /** Read by the same code that uses these settings, so the list cannot differ from what happens. */

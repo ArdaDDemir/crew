@@ -4,6 +4,8 @@
 
 A project folder can come from someone else, and its files can start programs, send your messages somewhere, or let people in. When you open one, Crew lists all of that in plain words. Until you agree, nobody works and none of it starts. If a later `git pull` adds something, Crew asks for that line. What you change in Crew yourself needs no OK.
 
+The list can have a line about Git. Git starts programs that the folder `.git` names, some at a plain `git status`. A clone never brings them. If you did not set them up, do not agree: clone the project again, or delete `.git`.
+
 In a terminal: `crew trust`.
 
 ## Modes

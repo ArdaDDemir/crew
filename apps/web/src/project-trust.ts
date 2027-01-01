@@ -8,7 +8,7 @@ import { join, resolve } from "node:path";
 import { loadAlways, type AlwaysRule, type BotRecord, type ChannelPatch, type ChannelRecord } from "@crew/core";
 import { FsWorkspace } from "@crew/workspace-fs";
 import { writeJson } from "./json-file";
-import { projectPowers, type Power } from "./project-powers";
+import { GIT, gitPower, projectPowers, type Power } from "./project-powers";
 
 /** A project on this computer, and the home folder of the person who opened it. */
 export type Project = { cwd: string; home: string };
@@ -43,8 +43,11 @@ function agreedIds(at: Project): string[] {
   }
 }
 
+/** Crew knows this folder from now on. If Git started nothing in it so far, what comes later needs no OK. */
 function saveAgreed(at: Project, ids: Iterable<string>): void {
-  writeJson(agreedPath(at), { project: at.cwd, agreed: [...ids] });
+  const agreed = new Set(ids);
+  if (!agreed.has(GIT) && !gitPower(at.cwd).length) agreed.add(GIT);
+  writeJson(agreedPath(at), { project: at.cwd, agreed: [...agreed] });
 }
 
 /** True once the owner has agreed to something here. What waits after that is new. */
@@ -52,23 +55,26 @@ export function agreedBefore(at: Project): boolean {
   return agreedIds(at).length > 0;
 }
 
-/** The settings that the owner has not agreed to. While there are any, nobody works. */
+/**
+ * The settings that the owner has not agreed to. While there are any, nobody works. What Git starts counts
+ * only in a folder that is new to Crew: later it comes from a command that was allowed, such as the hooks
+ * that `npm install` sets up (ADR-0085).
+ */
 export function waiting(at: Project): Power[] {
-  const powers = projectPowers(at.cwd);
-  if (!powers.length) return powers;
   const agreed = new Set(agreedIds(at));
-  return powers.filter((power) => !agreed.has(power.id));
+  const powers = projectPowers(at.cwd).filter((power) => !agreed.has(power.id));
+  return agreed.has(GIT) ? powers : [...gitPower(at.cwd), ...powers];
 }
 
 /** The owner agrees to these. By id, because something may have been added since they read the list. */
 export function agree(at: Project, ids: string[]): void {
-  const here = new Set(projectPowers(at.cwd).map((power) => power.id));
-  saveAgreed(at, new Set([...agreedIds(at), ...ids].filter((id) => here.has(id))));
+  const here = new Set([GIT, ...projectPowers(at.cwd).map((power) => power.id)]);
+  saveAgreed(at, [...agreedIds(at), ...ids].filter((id) => here.has(id)));
 }
 
 /** For an office that a script has just made: there is nobody else's setting in it. */
 export function agreeToAll(at: Project): void {
-  agree(at, projectPowers(at.cwd).map((power) => power.id));
+  agree(at, waiting(at).map((power) => power.id));
 }
 
 /** The rules that answer for the owner. None while something waits: a person can have written one a moment ago. */
