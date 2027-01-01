@@ -18,6 +18,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [`do
 - A permission card came back neither after a visit to another room nor after a reload, so the person waited until you pressed Stop. Now it does, and the room is marked in the list.
 - A reload or a closed window ended the run. Now the run goes on.
 - Replies to one room showed up in the room you had opened meanwhile.
+- On Linux, rooms and people were listed in a random order.
 
 ## [0.14.0] - 2027-01-01
 
