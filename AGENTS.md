@@ -36,7 +36,7 @@ Do **not** start building any of these unless the human asked in this session:
 2. `docs/superpowers/specs/2026-08-27-crew-runtime-design.md`
 3. `docs/specs/mentions-and-routing.md` (scheduler)
 4. `docs/adr/README.md` then any ADR you are about to violate
-5. `docs/versioning.md` + `CHANGELOG.md` `[Unreleased]` for user-visible work. Snapshot: `docs/todos/now.md`.
+5. `docs/versioning.md` + `CHANGELOG.md` `[Unreleased]` for user-visible work. Next work: `docs/roadmap.md`. Snapshot: `docs/todos/now.md`.
 6. Specs you touch: `docs/specs/cli.md`, `skills.md`, `web-ui.md`, `permissions.md`, `session-jsonl.md`, `bots-and-channels.md`, `provider.md`
 
 Contracts: `docs/specs/`. Do not invent a parallel spec in a README.

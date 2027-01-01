@@ -97,4 +97,4 @@ bun run desktop       # the Windows app from source, needs Rust
 
 The office idea comes from [Grok Bot](https://x.ai/bot), and the permission modes and provider settings from [T3 Code](https://github.com/pingdotgg/t3code). Crew is not a fork of either.
 
-[Docs](docs/README.md) · [Wiki](docs/wiki/Home.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · MIT
+[Docs](docs/README.md) · [Roadmap](docs/roadmap.md) · [Wiki](docs/wiki/Home.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · MIT

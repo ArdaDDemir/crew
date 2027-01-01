@@ -1,7 +1,7 @@
-# Now — what is in, what is missing
+# What is in, by release
 
 Date: 2027-01-01  
-Law: `AGENTS.md` + `docs/adr/`. This file is a snapshot, not a second spec.
+What comes next is in [`docs/roadmap.md`](../roadmap.md). Law: `AGENTS.md` + `docs/adr/`. This file is a snapshot, not a second spec.
 
 Current release: **0.13.0** (tagged; see `CHANGELOG.md` `[0.13.0]`: turn receipts, permission ids, origin guard, new look). Before it, in 0.12: the canvas floor game (warm meeting room, walk / DM / doors / furniture), harness turn fixes, turn-stream heartbeat, reasoning effort, composer Stop/Queue, Welcome onboarding + tour, GitHub-native auto-update with a signed silent updater, and the occlusion/webview liveness fixes.
 
@@ -99,62 +99,3 @@ See `CHANGELOG.md` `[0.5.0]`.
 Office UI + Crew.exe, People accordion, drag-split, Providers picker, Jobs, harness spawn (Grok/Claude/Codex/OpenCode), MCP stdio **and HTTP**, `crew say`/`crew dm` same bind, T3-shaped harness permission map (`ADR-0037`), Windows NSIS attempt on `desktop:build`.
 
 See `CHANGELOG.md` `[0.4.0]`.
-
----
-
-## Next (do these; ranked)
-
-Channel-as-room is in. Floor polish is not the next lever. Person = specialist is next. Research notes for *how* go under each item after the research pass.
-
-### 1. Evidence in the account: shipped in 0.13.0
-
-Turn receipts (`ADR-0065`). Left open: harness turns have no receipt.
-
-### 2. Person = specialist
-
-**Hole.** Soul / standing orders / skills exist on disk and on the Person sheet. Member list already shows the first `SOUL.md` line. Empty soul/skills are **omitted** from the prompt — same class of bug empty CONTEXT used to have (bot invents a job). Lead `@coder` is already the assign step.
-
-**Wanted.**
-
-- Empty SOUL / AGENTS / skills inject `(not set)` + “you have no specialty written; do not invent one; ask or stay a generalist.”
-- Person rail / sheet shows that line the way `.room-brief` shows About.
-- Do **not** change skills to catalog-only (`ADR-0021`).
-
-**Not.** Auto-generated personas. Not a clothing/job marketplace. Not Grok Bot’s “one primary job” cloud form.
-
-**How (research, 2026-08-30).** Copy the empty-CONTEXT pattern already shipped. Do not copy T3 `$` skill picker or Grok Bot plugin marketplace.
-
-| Source | What they do | Steal? |
-|---|---|---|
-| Crew CONTEXT (unreleased) | Empty still emits `## Channel context` + `(not set)` + “do not invent.” | **Yes — same inject for Soul / Standing orders / Skills.** |
-| Agent Skills spec | Body is the procedure. Catalog-only caused Crew to invent steps (`ADR-0021`). | Keep full body. Empty list = no skills section with `(not set)`, not a fake catalog. |
-| Grok Bot create form | Name + one primary job + description. Cloud teammate. | Steal the **one-line job** as the first `SOUL.md` line (already in `botLine`). Leave their marketplace and “routines.” |
-| T3 `$` skills | Discovers System/Personal/Project/App skills for the **wrapped** CLI. | Out. Crew skills are per-person files, not a global picker. |
-
-**Ship as:**
-
-1. RED test in `packages/core/src/prompt.test.ts`: empty soul/orders/skills still contain `## Soul`, `## Standing orders`, `## Skills` and “do not invent a specialty.”
-2. `prompt.ts` else-branches next to the CONTEXT ones. Copy: “(not set). No SOUL.md. Do not invent a personality or a job title. Stay a generalist or ask the human.” Skills: “(not set). No SKILL.md. Do not invent a procedure. Ask, or use tools without a recipe.”
-3. Bootstrap already maps bots; add `specialty` = first non-empty soul line ≤80 (same helper shape as `channelBrief`). Rail person title / Person sheet line. Empty: **No Soul — generalist until you write one.**
-4. No ADR if it is the same inject as CONTEXT. User-visible: CHANGELOG. Spec: `docs/specs/bots-and-channels.md`.
-
-This is smaller than evidence. Do evidence first if only one slice lands.
-
-### 3. Split-brain DM vs channel (later than 1–2)
-
-Edge catalog case 3: human DMs coder “use red”, channel tells designer “use blue”. Designer never hears the DM. Disk is still truth. Pointers exist (`ADR-0016`). A louder conflict line in the account is enough; do not dump private DMs into the room.
-
----
-
-## Still later (parked — do not start unless asked)
-
-| Item | Why |
-|---|---|
-| Signed auto-install | Needs a public CDN + signing private key. Host `dist/latest.json` and paste its URL in About |
-| macOS / Linux bundles | We only build on this Windows machine |
-| T3 plugin marketplace | Out. MCP is the integration |
-| Public bind / live desktop mouse | Research: `docs/todos/discord-serve-computer-use-research.md`. Browser tools are in (`ADR-0050`). `0.0.0.0` and interactive-desktop mouse still parked |
-| Extra harnesses (Cursor, Amp) | Out |
-| Skill on-demand / catalog-only | Out. Full body stays in the prompt (`ADR-0021`) |
-
-NSIS/MSI/portable under `dist/` are rebuilt by `bun run desktop:build`. This machine has `Crew_0.11.0_x64-setup.exe`, `Crew_0.11.0_x64_en-US.msi`, and `dist/crew-windows/`.
