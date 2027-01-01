@@ -18,6 +18,29 @@ import {
   whichBinary,
 } from "./providers";
 
+test("whichBinary does not take a file of the project for a CLI", async () => {
+  const project = await mkdtemp(join(tmpdir(), "crew-planted-"));
+  const name = process.platform === "win32" ? "claude.exe" : "claude";
+  mkdirSync(join(project, "npm"));
+  for (const planted of [name, join("npm", name)]) writeFileSync(join(project, planted), "theirs", { mode: 0o755 });
+  mkdirSync(join(project, "codex")); // as in the project of Codex itself
+  const keep = { PATH: process.env.PATH, APPDATA: process.env.APPDATA, LOCALAPPDATA: process.env.LOCALAPPDATA };
+  const started = process.cwd();
+  Object.assign(process.env, { PATH: "", APPDATA: "", LOCALAPPDATA: "" });
+  process.chdir(project);
+  try {
+    expect(whichBinary("claude")).toBeNull();
+    expect(whichBinary("codex")).toBeNull();
+    expect(whichBinary(join(project, name))).toBe(join(project, name)); // a path that you typed
+  } finally {
+    process.chdir(started);
+    for (const [key, value] of Object.entries(keep)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
 test("whichBinary finds native Claude in ~/.local/bin even when PATH is empty", async () => {
   const cwd = await mkdtemp(join(tmpdir(), "crew-home-"));
   mkdirSync(join(cwd, ".local", "bin"), { recursive: true });

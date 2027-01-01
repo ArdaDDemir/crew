@@ -60,6 +60,10 @@ Browser tools (`browser_open`, `browser_snapshot`, `browser_click`, `browser_typ
 
 Hard-denied shell (every mode, reviewer skipped): command mentions `.env` or `.ssh`, `rm -rf /`, `irm`, or `curl | iex`.
 
+## Programs
+
+A name without a folder, in a command, in `mcp.json`, or for a CLI, means a program from PATH and never one from the project (`ownEnv`, `whichBinary`, `ADR-0083`). A script of the project needs `./` or `.\` in front.
+
 ## Secrets
 
 Crew takes `OPENROUTER_API_KEY`, `CREW_API_KEY`, `DISCORD_BOT_TOKEN` (or the variable that `discord.json` names) out of its environment at the start, so commands, MCP servers, and CLIs do not get them. OpenCode and Codex get `OPENROUTER_API_KEY` back (`cliEnv`, `ADR-0080`).

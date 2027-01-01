@@ -43,7 +43,7 @@ import {
   writeConfigFile,
 } from "../../web/src/config";
 import { parseServerArgv } from "../../web/src/argv";
-import { browserProfile, hidingTools, secretsAt, takeKeys } from "../../web/src/secrets";
+import { browserProfile, hidingTools, secretsAt, ownEnv } from "../../web/src/secrets";
 import type { Power } from "../../web/src/project-powers";
 import {
   agree,
@@ -330,7 +330,7 @@ export async function runCli(
   const tools =
     deps.tools ??
     nativeTools({ browser: lazyPlaywrightBrowser(browserProfile(at)) });
-  const env = takeKeys(io.cwd, io.env);
+  const env = ownEnv(io.cwd, io.env);
   const withMcp = (more: Tool[]) => hidingTools([...tools, ...more], secretsAt({ ...at, env }));
   const bindCli = (botId: string, mode: CrewPermissionMode) => {
     const bot = workspace.getBot(botId);

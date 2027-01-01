@@ -18,12 +18,17 @@ const WITH_PASSWORD = /:\/\/[^/\s@:]*:([^/\s@]+)@/;
 
 const isSecret = (name: string, value: string) => SECRET_NAME.test(name) || WITH_PASSWORD.test(value);
 
-/** What Crew works with. Its keys leave the environment of this process, and that is what every program gets. */
-export function takeKeys(cwd: string, from: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+/**
+ * What Crew works with. The environment of this process is for the programs that it starts, so Crew's keys
+ * leave it. Windows would look for a program in the project before it looks in your PATH: with the last line,
+ * `git` is never a `git.exe` that came with the project (ADR-0083).
+ */
+export function ownEnv(cwd: string, from: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const env = { ...from };
   const discord = loadDiscordConfig(cwd)?.tokenEnv ?? "";
   const names = ["OPENROUTER_API_KEY", "CREW_API_KEY", "DISCORD_BOT_TOKEN", ...(SECRET_NAME.test(discord) ? [discord] : [])];
   for (const name of names) delete process.env[name];
+  process.env.NoDefaultCurrentDirectoryInExePath = "1";
   return env;
 }
 

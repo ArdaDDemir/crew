@@ -80,7 +80,7 @@ import {
   parseProvidersBody,
   saveProviders,
 } from "./providers";
-import { browserProfile, hidingTools, maskMcp, secretsAt, takeKeys, unmaskMcp } from "./secrets";
+import { browserProfile, hidingTools, maskMcp, secretsAt, ownEnv, unmaskMcp } from "./secrets";
 import { asUpdateUrl, checkCrewUpdate, effectiveUpdateFeed, type FetchFn } from "./update";
 import { installUpdate } from "./update-install";
 import { CREW_VERSION } from "./version";
@@ -169,7 +169,7 @@ export function createHost(input: {
 }): Host {
   const cwd = input.cwd;
   const home = input.home ?? defaultHome();
-  const env = takeKeys(cwd, input.env);
+  const env = ownEnv(cwd, input.env);
   const cfg = mergeConfig({ cwd, home, env, agreed: !waiting({ cwd, home }).length });
   const workspace = new OwnWorkspace({ cwd, home });
   const store = new JsonlEventStore(join(cwd, ".crew", "logs"));

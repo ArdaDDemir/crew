@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { defaultHome } from "./config";
 import { writeJson } from "./json-file";
 
@@ -147,7 +147,7 @@ function extraBinDirs(): string[] {
     join(local, "npm"),
     join(local, "Microsoft", "WinGet", "Links"),
     join(home, "scoop", "shims"),
-  ];
+  ].filter(isAbsolute); // without APPDATA, `npm` would be a folder of the project
 }
 
 function extraNames(id: string): string[] {
@@ -158,7 +158,7 @@ function extraNames(id: string): string[] {
 export function whichBinary(name: string): string | null {
   const id = name.trim();
   if (!id) return null;
-  if (existsSync(id)) return id;
+  if (/[\\/]/.test(id)) return existsSync(id) ? id : null; // a path that you typed
   try {
     // explicit PATH: Bun.which otherwise uses the one from process start
     const found = Bun.which(id, { PATH: process.env.PATH ?? "" });

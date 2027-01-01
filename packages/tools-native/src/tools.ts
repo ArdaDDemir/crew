@@ -136,7 +136,7 @@ export function nativeTools(opts?: { shellTimeoutMs?: number; browser?: BrowserD
     {
       name: "shell",
       description:
-        "Run a program (tests, npm, build). Do NOT use for writing files or listing — use apply_patch and list_dir.",
+        "Run a program (tests, npm, build). Do NOT use for writing files or listing — use apply_patch and list_dir. A script of this folder needs ./ in front of its name, on Windows .\\",
       parameters: {
         type: "object",
         properties: { command: { type: "string" } },

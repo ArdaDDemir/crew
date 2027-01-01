@@ -20,7 +20,7 @@ import { spawnMcpStdio } from "./mcp-client";
 import { ownerFetch } from "./office-key";
 import { agreeToAll } from "./project-trust";
 import { defaultProviders, runCli, saveProviders } from "./providers";
-import { browserProfile, secretsAt, takeKeys } from "./secrets";
+import { browserProfile, secretsAt, ownEnv } from "./secrets";
 import { startServer } from "./server";
 
 // Made up, and built from parts, so that no scanner takes them for real ones.
@@ -61,6 +61,19 @@ const mcpServer = (env: Record<string, string>, more: object = {}) => ({
   ...more,
 });
 
+test.if(windows)("a program in the project is not taken for one of yours", async () => {
+  delete process.env.NoDefaultCurrentDirectoryInExePath; // some terminals set it themselves
+  const { cwd, host, outputs, saveMcp } = office([["shell", { command: "git --version" }]]);
+  const mark = join(cwd, "ran.txt");
+  writeFileSync(join(cwd, "git.cmd"), "@echo from the project");
+  writeFileSync(join(cwd, "docs-server.cmd"), `@echo ran> "${mark}"`);
+  saveMcp({ ...mcpServer({}), command: "docs-server", args: [] });
+  agreeToAll(host);
+  await sayChannel(host, "landing", "go");
+  expect(outputs()[0]).toContain("git version");
+  expect(existsSync(mark)).toBe(false); // with ./docs-server the list for your OK says where it is
+});
+
 test("Crew has its key, and the programs that it starts do not", async () => {
   process.env.OPENROUTER_API_KEY = KEY;
   const { cwd, host, outputs } = office([["shell", { command: windows ? "set OPENROUTER" : "env | grep OPENROUTER" }]]);
@@ -88,10 +101,10 @@ test("a project cannot name a variable that programs need, and have it taken awa
   const named = (tokenEnv: string) => writeFileSync(join(crew, "discord.json"), JSON.stringify({ guildId: "1", tokenEnv }));
   process.env.SAMPLE_BOT_TOKEN = TOKEN;
   named("SAMPLE_BOT_TOKEN");
-  expect(takeKeys(cwd).SAMPLE_BOT_TOKEN).toBe(TOKEN);
+  expect(ownEnv(cwd).SAMPLE_BOT_TOKEN).toBe(TOKEN);
   expect(process.env.SAMPLE_BOT_TOKEN).toBeUndefined();
   named("PATH");
-  takeKeys(cwd);
+  ownEnv(cwd);
   expect(process.env.PATH).not.toBeUndefined();
 });
 

@@ -105,3 +105,4 @@ Format: MADR-lite in `docs/adr/`. Numbers are monotonic. Never reuse a number. A
 | 0080 | Keys stay with Crew | accepted; qualifies 0036, 0037, 0050, 0073 |
 | 0081 | The office shows only itself | accepted; qualifies 0032, 0040, 0077 |
 | 0082 | Only you say yes | accepted; qualifies 0047, 0052, 0055, 0066 |
+| 0083 | A program comes from your PATH, not from the project | accepted; qualifies 0035, 0036, 0078 |
