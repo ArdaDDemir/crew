@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { assertSlug, OWNER_HUMAN_ID, RESERVED_IDS } from "@crew/core";
+import { assertSlug, isDmOf, OWNER_HUMAN_ID, RESERVED_IDS, type ThreadRef } from "@crew/core";
 
 export const MAX_HUMANS = 16;
 
@@ -21,6 +21,16 @@ export type PublicHuman = {
   handle: string;
   invited: boolean;
 };
+
+/** Who asks over HTTP. */
+export type Viewer = { id: string; handle: string; owner: boolean };
+
+export const OWNER: Viewer = { id: OWNER_HUMAN_ID, handle: "owner", owner: true };
+
+/** Rooms are for everybody in the office. A private thread is for the person in it, and for the owner. */
+export function maySee(me: Viewer, thread: ThreadRef): boolean {
+  return me.owner || thread.kind === "channel" || isDmOf(me.id, thread.id);
+}
 
 export function defaultHumans(): HumansFile {
   return { ownerId: OWNER_HUMAN_ID, humans: [] };
@@ -104,25 +114,6 @@ export function revokeInvite(file: HumansFile, id: string): HumansFile {
     ownerId: file.ownerId || OWNER_HUMAN_ID,
     humans: file.humans.map((h) => (h.id === tid ? { ...h, inviteHash: "" } : h)),
   };
-}
-
-export function inviteTokenFrom(req: Request, body?: Record<string, unknown>): string {
-  const header = String(req.headers.get("authorization") ?? "");
-  const bearer = /^Bearer\s+(\S+)/i.exec(header);
-  if (bearer?.[1]) return bearer[1];
-  return String(body?.token ?? "").trim();
-}
-
-export type InviteActor = "owner" | "guest" | "invalid";
-
-export function inviteActor(
-  req: Request,
-  body: Record<string, unknown> | undefined,
-  file: HumansFile,
-): InviteActor {
-  const token = inviteTokenFrom(req, body);
-  if (!token) return "owner";
-  return humanForToken(file, token) ? "guest" : "invalid";
 }
 
 export function humanForToken(file: HumansFile, token: string): HumanRow | undefined {

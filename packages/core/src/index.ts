@@ -14,6 +14,7 @@ export {
   humanAuthor,
   humanIdOf,
   OWNER_HUMAN_ID,
+  isDmOf,
   parseDmThreadId,
   threadKey,
   type BotRef,

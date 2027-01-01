@@ -2,10 +2,10 @@
 
 import { createFloor } from "../floor-game.js";
 import { clampToRoom, youHome as isoYouHome } from "../floor-iso.js";
-import { api, inviteToken } from "./api.js";
+import { api } from "./api.js";
 import { lookFor } from "./faces.js";
 import { paneOpen } from "./panes.js";
-import { displayName } from "./people.js";
+import { displayName, dmWith, isGuest } from "./people.js";
 import { els, state } from "./state.js";
 import { addMessage } from "./turns.js";
 
@@ -25,7 +25,7 @@ function ensureFloorGame() {
   if (!canvas) return null;
   try {
   floorGame = createFloor(canvas, {
-    onPersonClick: (id) => paneOpen(state.activePane, "dm", "human__" + id),
+    onPersonClick: (id) => paneOpen(state.activePane, "dm", dmWith(id)),
     onDoorClick: (id) => paneOpen(state.activePane, "channel", id),
     onTileClick: (tile) => floorGame.walkTo(tile),
     onFurnitureClick: (id) => removeFurniture(id),
@@ -105,7 +105,7 @@ export function clearFloorHold() {
 
 async function placeFurnitureAt(tile) {
   const kind = state.floorHold;
-  if (!kind || inviteToken() || state.kind !== "channel" || !state.id) return;
+  if (!kind || isGuest() || state.kind !== "channel" || !state.id) return;
   const furniture = [
     ...(state.floorItems ?? []),
     { id: "f" + Date.now().toString(36), kind, x: tile.x * 8, y: tile.y * 8 },
@@ -127,7 +127,7 @@ async function placeFurnitureAt(tile) {
 }
 
 async function removeFurniture(id) {
-  if (inviteToken() || state.kind !== "channel" || !state.id) return;
+  if (isGuest() || state.kind !== "channel" || !state.id) return;
   const furniture = (state.floorItems ?? []).filter((f) => f.id !== id);
   try {
     const saved = await (
@@ -188,7 +188,7 @@ export function renderFloor(hereIds, leadId) {
   const game = ensureFloorGame();
   bindFloorKit();
   renderFloorDoors();
-  if (els.floorKit) els.floorKit.hidden = Boolean(inviteToken()) || state.kind !== "channel";
+  if (els.floorKit) els.floorKit.hidden = isGuest() || state.kind !== "channel";
   paintFloorHint();
   refreshFloorFurniture();
   const plaque = els.floorPlaque;

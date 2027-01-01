@@ -8,7 +8,7 @@ mod listen_url;
 mod notify;
 
 use last_project::{last_project_file, load_last_project, save_last_project};
-use listen_url::parse_listen_url;
+use listen_url::{parse_office_link, without_key};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -147,11 +147,11 @@ fn spawn_office(cwd: &Path) -> Result<(Child, String), String> {
     if let Err(err) = child_job::end_with_us(&child) {
         log_line(&format!("engine is not tied to the window: {err}"));
     }
-    let url = wait_for_url(&mut child)?;
-    Ok((child, url))
+    let link = wait_for_link(&mut child)?;
+    Ok((child, link))
 }
 
-fn wait_for_url(child: &mut Child) -> Result<String, String> {
+fn wait_for_link(child: &mut Child) -> Result<String, String> {
     let stdout = child.stdout.take().ok_or_else(|| "no stdout".to_string())?;
     let err_buf = Arc::new(Mutex::new(String::new()));
     if let Some(stderr) = child.stderr.take() {
@@ -168,15 +168,15 @@ fn wait_for_url(child: &mut Child) -> Result<String, String> {
     std::thread::spawn(move || {
         for line in BufReader::new(stdout).lines() {
             let Ok(line) = line else { break };
-            if let Some(url) = parse_listen_url(&line) {
-                let _ = tx.send(Ok(url));
+            if let Some(link) = parse_office_link(&line) {
+                let _ = tx.send(Ok(link));
                 return;
             }
         }
-        let _ = tx.send(Err("no listen url".to_string()));
+        let _ = tx.send(Err("the engine printed no link".to_string()));
     });
     match rx.recv_timeout(Duration::from_secs(20)) {
-        Ok(Ok(url)) => Ok(url),
+        Ok(Ok(link)) => Ok(link),
         Ok(Err(why)) => Err(finish_err(why, &err_buf, child)),
         Err(_) => {
             let _ = child.kill();
@@ -207,8 +207,9 @@ fn kill_office(office: &Office) {
     }
 }
 
-fn load_window(app: &AppHandle, url: &str) -> Result<(), String> {
-    let parsed: url::Url = url.parse().map_err(|e: url::ParseError| e.to_string())?;
+/// The page takes the key out of the link and keeps it (office/key.js).
+fn load_window(app: &AppHandle, link: &str) -> Result<(), String> {
+    let parsed: url::Url = link.parse().map_err(|e: url::ParseError| e.to_string())?;
     if let Some(win) = app.get_webview_window("main") {
         let _ = win.set_decorations(false);
         win.navigate(parsed).map_err(|e| e.to_string())?;
@@ -231,11 +232,11 @@ fn load_window(app: &AppHandle, url: &str) -> Result<(), String> {
 fn start_into(app: &AppHandle, cwd: &Path) -> Result<(), String> {
     let office = app.state::<Office>();
     kill_office(&office);
-    let (child, url) = spawn_office(cwd)?;
+    let (child, link) = spawn_office(cwd)?;
     *office.child.lock().map_err(|e| e.to_string())? = Some(child);
     *office.cwd.lock().map_err(|e| e.to_string())? = Some(cwd.to_path_buf());
-    log_line(&format!("listening {url}"));
-    load_window(app, &url)?;
+    log_line(&format!("listening {}", without_key(&link)));
+    load_window(app, &link)?;
     save_last_project(cwd).map_err(|e| e.to_string())?;
     log_line("window up");
     Ok(())

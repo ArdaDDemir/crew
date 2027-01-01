@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ScriptedProvider } from "@crew/core";
 import { createChannel, sayChannel } from "./host";
+import { ownerFetch } from "./office-key";
 import { defaultProviders, saveProviders } from "./providers";
 import { startServer } from "./server";
 
@@ -31,7 +32,7 @@ async function office() {
   createChannel(host, { id: "landing", memberBotIds: ["coder"], leadBotId: "coder" });
   const send = async (method: string, path: string, body?: unknown) => {
     const headers = { "Content-Type": "application/json" };
-    const res = await fetch(`${url}${path}`, { method, headers, body: body ? JSON.stringify(body) : undefined });
+    const res = await ownerFetch(host.key)(`${url}${path}`, { method, headers, body: body ? JSON.stringify(body) : undefined });
     return { status: res.status, text: await res.text() };
   };
   return { envs, host, send };

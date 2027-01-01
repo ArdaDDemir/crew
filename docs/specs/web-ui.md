@@ -4,37 +4,39 @@ Adapter: `apps/web`. Bun.serve on `127.0.0.1:7734` (`bun run ui`). Same `.crew` 
 
 The browser never calls OpenRouter.
 
-Sidecar / CLI flags (also `crew-server.exe` / `crew serve`): `--cwd <dir>` `--port <n>` `--public <dir>` `--hostname 127.0.0.1` `--cors <origin>`. Unknown dash flags throw. Hostname must be loopback (`ADR-0048`). Compiled public dir is next to the exe, not `import.meta.dir`. Stdout: `crew ui  http://127.0.0.1:<port>`. If `.crew/discord.json` and the bot token exist, also `crew discord  attached` (`ADR-0049`). Desktop window: `apps/desktop` (`bun run desktop`).
+Sidecar / CLI flags (also `crew-server.exe` / `crew serve`): `--cwd <dir>` `--port <n>` `--public <dir>` `--hostname 127.0.0.1` `--cors <origin>`. Unknown dash flags throw. Hostname must be loopback (`ADR-0048`). Compiled public dir is next to the exe, not `import.meta.dir`. Stdout: `crew ui  http://127.0.0.1:<port>/#key=<key>` (`ADR-0077`). If `.crew/discord.json` and the bot token exist, also `crew discord  attached` (`ADR-0049`). Desktop window: `apps/desktop` (`bun run desktop`).
 
 ## HTTP
 
 Routes live in `apps/web/src/routes/*`; `http.ts` handles auth, JSON, and errors once. A foreign `Host`, `Origin`, or cross-site request is 403 before routing (`ADR-0064`). A body that is not a JSON object is 400.
 
+Every `/api` request needs `Authorization: Bearer` with the key of this start (the owner) or an invite (that person). Without one it is 401, and only `GET /api/health` is open (`ADR-0077`). A route is for the owner only, and 403 for invited people, unless it has `access: "guest"`: GET `bootstrap`, `compact-status`, `diff`, `floor`, `looks`, `paths`, `thread`, `watch`, `who`; POST `dm`, `dm/new`, `permission`, `say`, `stop`; PUT `looks`. Someone else's private chat is 403 for them too.
+
 | Method | Path | What |
 |---|---|---|
 | GET | `/api/health` | `{ ok: true, version }` |
-| GET | `/api/who` | `{ id, handle, owner }`. Missing token is the owner `{ id: "human", handle: "owner", owner: true }`. Valid invite is that person. Invalid is 401 (`ADR-0055`) |
-| GET | `/api/bootstrap` | `version`, `updateUrl`, channels (`brief` = first CONTEXT.md line, ≤80 chars), bots (`harness` / `harnessModel` / `effort`), DMs, posted counts, `asks` (open permission questions `{ id, kind, threadId, botId, tool, args }`, `ADR-0071`), allowed models, `providers`, `providerCards`, `defaultPermissionMode`, `autoCompact`, `reviewerModel`, `cwd` |
+| GET | `/api/who` | `{ id, handle, owner }`. The key gives `{ id: "human", handle: "owner", owner: true }`, an invite that person |
+| GET | `/api/bootstrap` | `me` (as in `/api/who`), `version`, `updateUrl`, channels (`brief` = first CONTEXT.md line, ≤80 chars), bots (`harness` / `harnessModel` / `effort`), DMs, posted counts, `asks` (open permission questions `{ id, kind, threadId, botId, tool, args }`, `ADR-0071`), allowed models, `providers`, `providerCards`, `defaultPermissionMode`, `autoCompact`, `reviewerModel`, `cwd`. Invited people get `me`, `version`, `keep`, `posted`, `asks`, channels, bots, and their own DMs |
 | GET | `/api/thread?kind&id` | messages / thinking / tools / receipts / shortened errors. `replay=1` adds `start`, `end`, and `ask` `{ botId, tool, args, allowed, reviewer }` rows (`ADR-0072`). Verbose tools may include `shot` (`.crew/browser/shots/*.png`) |
 | GET | `/api/shot` | `?path=.crew/browser/shots/<file>.png` only. PNG. `..` and other paths 403 |
-| POST | `/api/say` | NDJSON stream (`text`, `thinking`, `tool`, `ask`, `receipt`, `settled`, `done`). `receipt` is the `turn.receipt` payload (`ADR-0065`). The run goes on if the reader leaves (`ADR-0071`). `settled` `{ botId }` means that bot's turn is over. Channel: `{ channelId, text }`. DM: `{ kind: "dm", id, text }` (`ADR-0041`). Invite: `Authorization: Bearer` or JSON `token` (`ADR-0048`). Missing token posts as owner. Invalid token is HTTP 401. Verbose `tool` after execute may include `output` and `shot` (`ADR-0054`) |
+| POST | `/api/say` | NDJSON stream (`text`, `thinking`, `tool`, `ask`, `receipt`, `settled`, `done`). `receipt` is the `turn.receipt` payload (`ADR-0065`). The run goes on if the reader leaves (`ADR-0071`). `settled` `{ botId }` means that bot's turn is over. Channel: `{ channelId, text }`. DM: `{ kind: "dm", id, text }` (`ADR-0041`). Verbose `tool` after execute may include `output` and `shot` (`ADR-0054`) |
 | GET | `/api/humans` | `.crew/humans.json` public view `{ ownerId, humans: [{ id, handle, invited }] }`. Never returns the raw token or hash |
-| POST | `/api/humans` | `{ id, handle }` creates/reinvites. Response includes `token` once. SHA-256 hex stored. Reserved ids rejected. Max 16. Tokensuz owner only (`ADR-0054`, `ADR-0055`); guest Bearer is 403 `owner only`. Guest Bearer also cannot create bots/channels, attach, compact, or change Settings |
-| POST | `/api/humans/revoke` | `{ id }` clears `inviteHash`. Person row stays. Tokensuz owner only |
+| POST | `/api/humans` | `{ id, handle }` creates/reinvites. Response includes `token` once. SHA-256 hex stored. Reserved ids rejected. Max 16 |
+| POST | `/api/humans/revoke` | `{ id }` clears `inviteHash`. Person row stays |
 | POST | `/api/dm` | human or watch replay (`threadId` optional) |
-| POST | `/api/dm/new` | extra chat with a person (`human__<bot>__t…`) |
-| POST | `/api/stop` | halt in-flight dispatch |
-| GET | `/api/watch` | SSE `{ posted, asks, dms, botIds, channelIds }`. `asks` are the ids of open questions |
+| POST | `/api/dm/new` | extra chat with a person (`human__<bot>__t…`; `user__<guest>__<bot>__t…` for an invited person) |
+| POST | `/api/stop` | halt in-flight dispatch. An invited person halts only what they started |
+| GET | `/api/watch` | SSE, read with `fetch` because `EventSource` cannot send the key. `{ posted, asks, dms, botIds, channelIds }`. `asks` are the ids of open questions |
 | GET/PATCH/DELETE | `/api/channel/:id` | detail, update (incl. folders, mode), delete (JSONL stays) |
 | GET/PATCH/DELETE | `/api/bot/:id` | detail, update, delete |
 | POST | `/api/bots` `/api/channels` | create (reserved ids rejected) |
 | GET/POST/DELETE | `/api/bot/:id/skills` `/…/:name` | SKILL.md body, upsert, rm |
 | GET | `/api/diff?kind&id` | file-touch list; rows may include `snippet` (unified hunk from last `apply_patch` args on the JSONL event). `undone: true` after an undo. `tool: "disk"` is a change found by comparing the folder (`ADR-0074`) |
-| POST | `/api/undo` | `{ kind, id, receiptId }` → `{ files }`. Owner only. An error, and no file touched, if one of the files changed since (`ADR-0069`), or if the receipt has `disk.undo: false` (`ADR-0074`) |
+| POST | `/api/undo` | `{ kind, id, receiptId }` → `{ files }`. An error, and no file touched, if one of the files changed since (`ADR-0069`), or if the receipt has `disk.undo: false` (`ADR-0074`) |
 | GET | `/api/paths?q=` | workspace-relative files `{ paths: string[] }` (depth ≤ 4, cap 50; never `.env` / `.ssh`) |
 | GET/POST | `/api/permissions` | Always rules; POST `{ tool: apply_patch\|shell, path?\|command? }` adds a fingerprint |
 | DELETE | `/api/permissions` | no query = clear all; `?tool=&key=` deletes one row |
-| POST | `/api/permission` | `{ id, decision }`. `id` is from the `ask` row, `decision` is `allow` \| `deny` \| `always`. An id that is not waiting is an error (`ADR-0066`). Invalid invite Bearer is 401, not owner |
+| POST | `/api/permission` | `{ id, decision }`. `id` is from the `ask` row, `decision` is `allow` \| `deny` \| `always`. An id that is not waiting is an error (`ADR-0066`). Invited people may send `deny` only |
 | GET | `/api/models?q=` | OpenRouter catalog search |
 | POST | `/api/key` `/api/model` `/api/fallback` `/api/allowed-models` `/api/mode` `/api/base-url` `/api/default-mode` `/api/auto-compact` `/api/reviewer` `/api/update-url` `/api/update-check` | config. `update-url` writes `~/.crew/config.json` `updateUrl` (https; http on localhost). `update-check` `{ status: disabled\|current\|available\|error }` — no self-install. Relative download URLs resolve against the `latest.json` URL (`ADR-0039`, `ADR-0040`) |
 | GET/PUT | `/api/providers` | `.crew/providers.json` `{ openrouter, claude, codex, grok, opencode }` each harness `{ enabled, binary, customModels: string[] }` |
@@ -53,8 +55,8 @@ Routes live in `apps/web/src/routes/*`; `http.ts` handles auth, JSON, and errors
 | POST | `/api/accounts/:cli/:id/sign-in` | opens the CLI's own sign-in in a terminal (Windows) → `{ opened, command }` |
 | GET/PUT | `/api/dm-prefs` | `.crew/dm-prefs.json` `{ archived, deleted, modes }`. Deleted omitted from bootstrap `dms`; archived flagged. `modes[threadId]` is that DM's permission mode (`ADR-0041`). JSONL stays |
 | POST | `/api/thread-title` | `{ kind, id }` appends `thread.titled` (last wins). Title job is not a channel wake |
-| GET/PUT | `/api/floor` | channel furniture `{ channelId, furniture: [{ id, kind, x, y }] }`. Kinds `plant\|lamp\|sofa\|shelf\|rug`. Max 24. GET `?id=`. PUT `{ id, furniture }`. Unknown channel 400. Guest PUT 403 (`ADR-0059`) |
-| GET/PUT | `/api/looks` | `{ bots, humans }` each `{ [id]: { skin, hair, top } }`. Owner may set a bot or human. Guest Bearer only self. Guest `botId` is 403 (`ADR-0060`) |
+| GET/PUT | `/api/floor` | channel furniture `{ channelId, furniture: [{ id, kind, x, y }] }`. Kinds `plant\|lamp\|sofa\|shelf\|rug`. Max 24. GET `?id=`. PUT `{ id, furniture }`. Unknown channel 400 (`ADR-0059`) |
+| GET/PUT | `/api/looks` | `{ bots, humans }` each `{ [id]: { skin, hair, top } }`. Owner may set a bot or human. Invited people only themselves (`ADR-0060`) |
 
 `/clear` in the composer is a sessionStorage bookmark, not a JSONL truncate. Export downloads the current thread JSON.
 
@@ -62,7 +64,8 @@ Routes live in `apps/web/src/routes/*`; `http.ts` handles auth, JSON, and errors
 
 - Code: plain ES modules, no bundler. `public/app.js` starts the page. Each file in `public/office` is one part of it (`rail.js`, `composer.js`, `ask-card.js`, and so on). `state.js` holds what they share. `page-scripts.test.ts` fails on an unused file, a broken import, or a file over 600 lines.
 - Look: deep green surfaces, one brass accent for the primary action and the current room. Bricolage Grotesque for names and headings, IBM Plex Sans for reading, Plex Mono for paths and code. Fonts are served from `public/fonts`; the page makes no external request.
-- App **top bar**: Crew brand, workspace path, identity chip, Floor toggle. Empty chip is the owner; paste an invite token to post as that person (`localStorage crew.inviteToken` as Bearer). Chip label is `GET /api/who` handle (`owner` or `Arda`). Crew.exe also shows Open project and window min/max/close (frameless). Split: drag a chat from People onto **Drop beside**, or drag the grip on the right edge of the left chat. Ctrl+\\ splits, Ctrl+Shift+W closes. Double-click the top bar maximizes Crew.exe. The rail does not repeat the Crew wordmark.
+- App **top bar**: Crew brand, workspace path, identity chip, Floor toggle. The chip has the handle of who you are. Paste an invite there and the page loads again as that person (`localStorage crew.inviteToken`, sent instead of `crew.key`); empty it to be the owner. For invited people `<html class="guest">` hides what only the owner can do. Crew.exe also shows Open project and window min/max/close (frameless). Split: drag a chat from People onto **Drop beside**, or drag the grip on the right edge of the left chat. Ctrl+\\ splits, Ctrl+Shift+W closes. Double-click the top bar maximizes Crew.exe. The rail does not repeat the Crew wordmark.
+- **Lock screen** (`#lock`, `office/key.js`): opens on any 401. It takes the link, the key, or an invite. `api.js` and `key.js` are the only files that call `fetch`. The key from `#key=` goes to `localStorage crew.key` and out of the address bar; a new link in an open tab loads the page again.
 - Rail: channels, people. Click a person to expand their human DMs (`ADR-0033`, qualifies `0025`): ~3 rows then scroll, newest first. `+` new chat. Pencil / trash on hover (always on touch). Archive / Delete via context menu (`.crew/dm-prefs.json`; JSONL stays). Direct is bot↔bot only. Drag a chat to the right half of the stage to open a second pane. Empty second pane: **Drop a chat here**.
 - Thread: each bot has one open block at a time, so two bots working together do not interleave. A block has name, time, folds for thinking and tools, the account (`markdown.js`, escaped before formatting), then the receipt. A file in the receipt opens the files modal at that path. **No files changed** when the receipt is empty. A receipt from the disk has no **Undo** if someone else was at work or a text is missing, and says why (`ADR-0074`). **Undo** asks, then puts the files of that turn back; the receipt then reads **Undone** (`ADR-0069`). An empty thread says what to do and shows the members standing (`.team-line`, `canvas[data-figure]`). A click on one mentions them.
 - Chat: folds for thinking/tools, search, files chip, export, Stop, @ / palettes, composer + File / + Folder (saved under `inbox/`). Files modal: each path is a `<details>` row; `apply_patch` rows show the unified hunk in `<pre class="diff">` (no Accept/Reject). Browser screenshots from `browser_screenshot` appear in the tools fold (`GET /api/shot`, `.crew/browser/shots/*.png` only) — not in the channel account (`ADR-0050`). While a turn runs, each working bot's block shows a live activity line until its account arrives. Live `say` folds the PNG onto the same tool row after `onToolDone` (`ADR-0054`).

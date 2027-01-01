@@ -20,7 +20,7 @@ const browser = await chromium.launch({ channel: "chrome" });
 
 /** Gives the demo team its job at that hour. `delayMs` is how long the scripted model thinks. */
 async function office(opts: { hour: number; height: number; delayMs: number }, shoot: (page: Page) => Promise<unknown>) {
-  const { server, url, cwd } = startDemo({ port: 0, delayMs: opts.delayMs });
+  const { server, link, cwd } = startDemo({ port: 0, delayMs: opts.delayMs });
   const page = await browser.newPage({
     viewport: { width: 1440, height: opts.height },
     deviceScaleFactor: 2,
@@ -32,7 +32,7 @@ async function office(opts: { hour: number; height: number; delayMs: number }, s
     if (res.status() >= 400) problems.push(`${res.status()} ${res.url()}`);
   });
   try {
-    await page.goto(url, { waitUntil: "domcontentloaded" });
+    await page.goto(link, { waitUntil: "domcontentloaded" });
     // a temp path says nothing to a reader
     await page.locator("#app-cwd").evaluate((el) => (el.textContent = "~/projects/landing"));
     const composer = page.locator("#pane-0 textarea");

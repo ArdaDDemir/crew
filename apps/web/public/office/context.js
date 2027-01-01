@@ -1,6 +1,8 @@
 // How full the context is, and compacting it.
 
+import { call } from "./api.js";
 import { toast } from "./dom.js";
+import { isGuest } from "./people.js";
 import { paneRoot, state } from "./state.js";
 import { postedOf } from "./unread.js";
 
@@ -20,7 +22,7 @@ export async function renderContextChip() {
     }
     try {
       const q = new URLSearchParams({ kind: pane.kind, id: pane.id });
-      const meta = await (await fetch(`/api/compact-status?${q}`)).json();
+      const meta = await (await call(`/api/compact-status?${q}`)).json();
       const posted = Number(meta.posted) || postedOf(pane.kind, pane.id);
       const k = Number(meta.keep) || keep;
       el.textContent = meta.hasSummary ? `${posted}/${k} · compacted` : `${posted}/${k}`;
@@ -33,7 +35,7 @@ export async function renderContextChip() {
 }
 
 export async function maybeAutoCompact(kind, id) {
-  if (!kind || !id) return;
+  if (!kind || !id || isGuest()) return;
   if (state.bootstrap?.autoCompact === false) return;
   const keep = Number(state.bootstrap?.keep) || 80;
   const posted = postedOf(kind, id);
@@ -45,7 +47,7 @@ export async function maybeAutoCompact(kind, id) {
     return;
   }
   try {
-    const res = await fetch("/api/compact", {
+    const res = await call("/api/compact", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ kind, id }),
@@ -71,7 +73,7 @@ export async function runCompact() {
     return;
   }
   try {
-    const res = await fetch("/api/compact", {
+    const res = await call("/api/compact", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ kind: state.kind, id: state.id }),

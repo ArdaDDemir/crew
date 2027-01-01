@@ -1,7 +1,7 @@
 // One or two rooms side by side, and the desk next to them.
 
 import { renderContextChip } from "./context.js";
-import { latestHumanDm } from "./people.js";
+import { dmWith, latestHumanDm, parseDm } from "./people.js";
 import { renderPresence } from "./presence.js";
 import { renderWorkChip } from "./run.js";
 import { bindPane, state } from "./state.js";
@@ -34,7 +34,7 @@ function threadStillExists(kind, id) {
   }
   if (kind === "dm") {
     if (state.bootstrap?.dms?.some((d) => d.id === id)) return true;
-    return String(id).startsWith("human__");
+    return parseDm(id).withHuman;
   }
   return false;
 }
@@ -126,7 +126,7 @@ export function closeSplit() {
 
 export function resolvePaneTarget(kind, id) {
   if (kind === "person") {
-    return { kind: "dm", id: latestHumanDm(id)?.id || `human__${id}` };
+    return { kind: "dm", id: latestHumanDm(id)?.id || dmWith(id) };
   }
   return { kind, id };
 }

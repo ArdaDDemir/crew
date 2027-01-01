@@ -51,7 +51,7 @@ Bun is required. On this Windows machine the npm shim may live at `%APPDATA%\npm
 | `bun test` | All tests |
 | `bun test packages/core` | Domain tests |
 | `bun run crew -- …` | CLI (cwd gets `.crew/`) |
-| `bun run ui` | Local office `http://127.0.0.1:7734` |
+| `bun run ui` | Local office. Prints its link, with the key of this start (`ADR-0077`) |
 | `bun run demo` | The office with a scripted model. No API key |
 | `bun run desktop` | Crew.exe window (Tauri dev; same office) |
 | `bun run desktop:build` | Compile sidecar + Tauri `Crew.exe`; try NSIS + MSI |
@@ -74,7 +74,7 @@ apps/web               local UI adapter (Bun.serve); providers, jobs, mcp json
 apps/demo              scripted office, no key; also takes the README screenshot
 apps/discord           Discord Gateway in / webhook out (`ADR-0049`)
 apps/desktop           Crew.exe (Tauri + WebView2); sidecar is compiled `apps/web`
-docs/adr               decisions (immutable once accepted; next is 0077)
+docs/adr               decisions (immutable once accepted; next is 0078)
 docs/specs             wire contracts
 ```
 

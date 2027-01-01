@@ -1,6 +1,7 @@
 // Permission modes: the chip and its sheet.
 
 import { api } from "./api.js";
+import { isGuest } from "./people.js";
 import { currentChannel, currentDm, currentPermissionMode, els, state } from "./state.js";
 import { addMessage } from "./turns.js";
 
@@ -8,7 +9,7 @@ export function syncModeChip() {
   if (!els.modeBtn) return;
   const on = state.kind === "channel" || state.kind === "dm";
   els.modeBtn.textContent = currentPermissionMode();
-  els.modeBtn.disabled = !on || !state.id;
+  els.modeBtn.disabled = !on || !state.id || isGuest();
 }
 
 document.getElementById("mode-close").onclick = () => els.modeModal.close();

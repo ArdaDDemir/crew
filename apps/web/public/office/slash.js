@@ -1,6 +1,6 @@
 // Slash commands.
 
-import { api } from "./api.js";
+import { api, call } from "./api.js";
 import { openCreate } from "./channel-sheet.js";
 import { runCompact } from "./context.js";
 import { toast } from "./dom.js";
@@ -57,7 +57,7 @@ async function showStatus() {
   if (state.id) {
     try {
       const q = new URLSearchParams({ kind: state.kind, id: state.id });
-      const meta = await (await fetch(`/api/compact-status?${q}`)).json();
+      const meta = await (await call(`/api/compact-status?${q}`)).json();
       if (meta.lastCompactAt) compacted = meta.lastCompactAt;
     } catch {
       /* compact-status is optional for older engines */

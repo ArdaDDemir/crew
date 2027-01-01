@@ -16,7 +16,7 @@ Breaking: `feat!:` or a `BREAKING CHANGE:` footer. In 0.x that is a **minor** bu
 
 ## Architecture decisions
 
-Irreversible choices go in `docs/adr/` as the next `NNNN-kebab.md` (index: `docs/adr/README.md`, next is **0065**). Accepted ADRs are not rewritten; supersede or qualify them.
+Irreversible choices go in `docs/adr/` as the next `NNNN-kebab.md` (index: `docs/adr/README.md`; the next number is in `AGENTS.md`). Accepted ADRs are not rewritten; supersede or qualify them.
 
 User-visible change: a bullet under `CHANGELOG.md` `[Unreleased]`. The current version is in the root `package.json`. Release ritual: `docs/versioning.md`.
 
@@ -30,12 +30,12 @@ bun run demo    # the office without an API key
 bun run ui
 ```
 
-Local UI: `http://127.0.0.1:7734`. Core tests never call OpenRouter.
+`bun run ui` prints a link with the key of this start. Without it the page is locked ([ADR-0077](docs/adr/0077-the-office-needs-a-key.md)). Core tests never call OpenRouter.
 
 With `bun run ui` already up:
 
 ```
-bun run tour/visual.ts
+bun run tour/visual.ts <the link it printed>
 ```
 
 Chrome headless checks jump, context menu, Settings (Providers / Jobs / MCP), and slash palette.

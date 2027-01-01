@@ -12,6 +12,8 @@ import {
   lastSummary,
   parseDmThreadId,
   humanAuthor,
+  humanIdOf,
+  isDmOf,
   loadAlways,
   matchesAlways,
   rememberAlways,
@@ -59,8 +61,10 @@ import {
 import { dmModeOf, ensureDmMode, loadDmPrefs, saveDmPrefs, setDmMode } from "./dm-prefs";
 import { listAccounts, opencodeEnvs } from "./accounts";
 import { bindHarness } from "./harness";
+import { maySee, OWNER, type Viewer } from "./humans";
 import { loadMcp, parseMcpBody, saveMcp, type McpFile, type McpServer } from "./mcp";
 import { collectMcpSessions, type McpRpc } from "./mcp-client";
+import { newOfficeKey } from "./office-key";
 import {
   healthProviders,
   listAllProviderModels,
@@ -84,6 +88,8 @@ const MODES = new Set<PermissionMode>([
 export type Host = {
   cwd: string;
   home: string;
+  /** Opens this office over HTTP. New at each start (ADR-0077). */
+  key: string;
   workspace: FsWorkspace;
   store: JsonlEventStore;
   /** One for the office, so that turns in different threads know of each other. */
@@ -103,6 +109,8 @@ export type Host = {
   run?: {
     stopped: boolean;
     abort?: AbortController;
+    /** The invited person who started it. Undefined is the owner. */
+    humanId?: string;
   };
   /** Asks waiting for a person, by id. People work in parallel, so there can be several. */
   asks: Map<string, PendingAsk>;
@@ -169,6 +177,7 @@ export function createHost(input: {
   return {
     cwd,
     home,
+    key: newOfficeKey(),
     workspace,
     store,
     disk: new FolderWatch(cwd),
@@ -260,9 +269,15 @@ function allowedList(host: Host): string[] {
   return [...new Set([host.model, ...MODEL_PRESETS])];
 }
 
-function postedCounts(host: Host): Record<string, number> {
+/** "you", or the id of the other person. */
+function humanName(author: { kind?: string; humanId?: string }, me: Viewer): string {
+  const id = humanIdOf(author);
+  return id === me.id ? "you" : id;
+}
+
+function postedCounts(host: Host, sees: (thread: ThreadRef) => boolean): Record<string, number> {
   const out: Record<string, number> = {};
-  for (const thread of host.store.listThreads()) {
+  for (const thread of host.store.listThreads().filter(sees)) {
     out[`${thread.kind}:${thread.id}`] = host.store
       .read(thread)
       .filter((e) => e.type === "message.posted").length;
@@ -271,8 +286,9 @@ function postedCounts(host: Host): Record<string, number> {
 }
 
 /** The questions nobody has answered yet, so any window can show them, also after a reload. */
-function pendingAsks(host: Host) {
-  return [...host.asks].map(([id, { botId, tool, args, thread }]) => ({
+function pendingAsks(host: Host, sees: (thread: ThreadRef) => boolean) {
+  const open = [...host.asks].filter(([, ask]) => sees(ask.thread));
+  return open.map(([id, { botId, tool, args, thread }]) => ({
     id,
     kind: thread.kind,
     threadId: thread.id,
@@ -282,8 +298,8 @@ function pendingAsks(host: Host) {
   }));
 }
 
-export function watchPayload(host: Host) {
-  const snap = snapshot(host);
+export function watchPayload(host: Host, me: Viewer = OWNER) {
+  const snap = roomView(host, me);
   return {
     posted: snap.posted,
     asks: snap.asks.map((ask) => ask.id),
@@ -331,13 +347,13 @@ export function compactStatus(host: Host, kind: "channel" | "dm", id: string) {
   };
 }
 
+/** What the owner's page starts from: the office, and its settings. */
 export function snapshot(host: Host) {
   return {
-    version: CREW_VERSION,
+    ...roomView(host, OWNER),
     updateUrl: host.cfg.updateUrl ?? "",
     autoUpdate: host.cfg.autoUpdate !== false,
     model: host.model,
-    keep: HISTORY_KEEP,
     fallbackModel: host.fallbackModel ?? "",
     models: allowedList(host),
     key: host.cfg.apiKey ? maskKey(host.cfg.apiKey) : "",
@@ -353,8 +369,18 @@ export function snapshot(host: Host) {
     providerCards: listProviderCards(host.cwd),
     accounts: listAccounts(host.home),
     mcp: loadMcp(host.cwd),
-    posted: postedCounts(host),
-    asks: pendingAsks(host),
+  };
+}
+
+/** The rooms, the people, and the threads that this person may see. All that a guest gets. */
+export function roomView(host: Host, me: Viewer) {
+  const sees = (thread: ThreadRef) => maySee(me, thread);
+  return {
+    version: CREW_VERSION,
+    me,
+    keep: HISTORY_KEEP,
+    posted: postedCounts(host, sees),
+    asks: pendingAsks(host, sees),
     channels: host.workspace.listChannels().map((ch) => ({
       id: ch.id,
       title: ch.title ?? ch.id,
@@ -381,29 +407,30 @@ export function snapshot(host: Host) {
       const archived = new Set(prefs.archived);
       return host.store
         .listThreads()
-        .filter((t) => t.kind === "dm" && !gone.has(t.id))
+        .filter((t) => t.kind === "dm" && !gone.has(t.id) && sees(t))
         .map((t) => {
           const events = host.store.read(t);
           const last = [...events].reverse().find((e) => e.type === "message.posted");
           const first = events.find((e) => e.type === "message.posted");
           const titled = lastTitled(events);
-          const author = last?.payload.author as { kind?: string; botId?: string } | undefined;
+          const author = last?.payload.author as { kind?: string; botId?: string; humanId?: string } | undefined;
           const parsed = parseDmThreadId(t.id);
+          const mine = isDmOf(me.id, t.id);
           const raw = String(first?.payload.text ?? "").replace(/\s+/g, " ").trim();
           const gist = raw ? (raw.length > 42 ? `${raw.slice(0, 40)}…` : raw) : "New chat";
           const titledName = String(titled?.payload.title ?? "").trim();
           const title = titledName || gist;
           return {
             id: t.id,
-            withHuman: parsed.withHuman,
-            a: parsed.withHuman ? "you" : parsed.left,
+            withHuman: mine,
+            a: mine ? "you" : parsed.left,
             b: parsed.right,
-            peerId: parsed.withHuman ? parsed.right : parsed.pair,
+            peerId: mine ? parsed.right : parsed.pair,
             conv: parsed.conv,
             title,
             description: String(titled?.payload.description ?? ""),
             lastText: String(last?.payload.text ?? ""),
-            lastWho: author?.kind === "human" ? "you" : author?.botId ?? null,
+            lastWho: author?.kind === "human" ? humanName(author, me) : author?.botId ?? null,
             lastTs: last?.ts ?? events[events.length - 1]?.ts ?? "",
             posted: events.filter((e) => e.type === "message.posted").length,
             archived: archived.has(t.id),
@@ -450,6 +477,7 @@ export function readThread(
   kind: "channel" | "dm",
   id: string,
   flags: { thinking: boolean; verbose: boolean; replay?: boolean },
+  me: Viewer = OWNER,
 ) {
   const events = host.store.read({ kind, id });
   const undone = new Set(events.filter((e) => e.type === "turn.undone").map((e) => e.payload.receiptId));
@@ -460,11 +488,12 @@ export function readThread(
         if (row) return row;
       }
       if (event.type === "message.posted") {
-        const author = event.payload.author as { kind?: string; botId?: string };
+        const author = event.payload.author as { kind?: string; botId?: string; humanId?: string };
+        const human = author?.kind === "human" ? humanName(author, me) : undefined;
         return {
           type: "message" as const,
           ts: event.ts,
-          who: author?.kind === "human" ? "you" : `@${author?.botId ?? "bot"}`,
+          who: human === "you" ? human : `@${human ?? author?.botId ?? "bot"}`,
           botId: author?.botId ?? null,
           text: String(event.payload.text ?? ""),
         };
@@ -596,7 +625,7 @@ export async function sayChannel(
 ) {
   const channel = host.workspace.getChannel(channelId);
   if (!channel) throw new Error(`unknown channel: ${channelId}`);
-  host.run = { stopped: false, abort: new AbortController() };
+  host.run = { stopped: false, abort: new AbortController(), humanId };
   const crewDir = join(host.cwd, ".crew");
   const ask: AskFn = async ({ tool, args, botId }) => {
     if (host.run?.stopped) return "deny";
@@ -646,8 +675,9 @@ export async function sayChannel(
   }
 }
 
-export function stopRun(host: Host) {
-  if (!host.run) return { stopped: false };
+/** A guest stops only what they started. Without `guestId` it is the owner who asks. */
+export function stopRun(host: Host, guestId?: string) {
+  if (!host.run || (guestId && host.run.humanId !== guestId)) return { stopped: false };
   host.run.stopped = true;
   host.run.abort?.abort();
   for (const [id, ask] of host.asks) {
@@ -896,7 +926,7 @@ export async function sendDm(
   onReceipt?: (row: { id: string; botId: string } & TurnReceipt) => void,
 ) {
   const previous = host.run;
-  host.run = { stopped: false, abort: new AbortController() };
+  host.run = { stopped: false, abort: new AbortController(), humanId };
   const fromParty = party(from, from === "human" || from === "you" ? humanId : undefined);
   const toParty = party(to, to === "human" || to === "you" ? humanId : undefined);
   const tid = threadId?.trim() || dmThreadId(fromParty, toParty);
@@ -975,12 +1005,13 @@ export async function regenerateTitle(host: Host, kind: "channel" | "dm", id: st
   };
 }
 
-export function openDmChat(host: Host, to: string) {
+export function openDmChat(host: Host, to: string, humanId?: string) {
   assertBotId(to);
   if (!host.workspace.getBot(to)) throw new Error(`unknown bot: ${to}`);
+  const human = humanAuthor(humanId);
   const conv = `t${crypto.randomUUID().replace(/-/g, "").slice(0, 8)}`;
   assertSlug(conv);
-  const id = `${dmThreadId({ kind: "human" }, { kind: "bot", botId: to })}__${conv}`;
+  const id = `${dmThreadId(human, { kind: "bot", botId: to })}__${conv}`;
   rememberDmMode(host, id, true);
   const { nextId, now } = clock();
   host.store.append({
@@ -991,7 +1022,7 @@ export function openDmChat(host: Host, to: string) {
     type: "dm.opened",
     parent: null,
     payload: {
-      participants: [{ kind: "human" }, { kind: "bot", botId: to }],
+      participants: [human, { kind: "bot", botId: to }],
     },
   });
   return { id };

@@ -31,7 +31,7 @@ crew config show
 crew serve [--port N] [--cwd DIR] [--hostname 127.0.0.1] [--cors ORIGIN]
 ```
 
-`crew serve` starts the same loopback office as `bun run ui` (`ADR-0048`). Hostname must be loopback. `--cors` is opt-in. Invite: `Authorization: Bearer` or JSON `token`. Not a TUI.
+`crew serve` starts the same loopback office as `bun run ui` (`ADR-0048`). Hostname must be loopback. `--cors` is opt-in. Prints the link with the key of this start (`ADR-0077`). Not a TUI.
 
 `--bots` is the membership list. The human is always included. `--soul FILE` writes `SOUL.md`. Human `crew skill add` may write onto any bot; agents still use `skill_acquire` (copy or self-write only).
 

@@ -4,6 +4,7 @@ import { attachDiscordHost } from "./discord-attach";
 import { foreignRequest } from "./guard";
 import { createHost, type Host } from "./host";
 import { dispatch, json, messageOf, type Route } from "./http";
+import { officeLink } from "./office-key";
 import { accountRoutes } from "./routes/accounts";
 import { chatRoutes } from "./routes/chat";
 import { officeRoutes } from "./routes/office";
@@ -100,7 +101,8 @@ export function startServer(opts: ServerOpts = {}) {
     if (!isPortBusy(err) || preferred === 0) throw err;
     server = listen(0);
   }
-  return { server, host, url: `http://${hostname}:${server.port}` };
+  const url = `http://${hostname}:${server.port}`;
+  return { server, host, url, link: officeLink(url, host.key) };
 }
 
 if (import.meta.main) {
@@ -108,10 +110,10 @@ if (import.meta.main) {
   const publicDir =
     flags.publicDir ??
     resolvePublicDir({ execPath: process.execPath, importMetaDir: import.meta.dir });
-  const { url, host } = startServer({ ...flags, publicDir });
-  // Crew.exe reads this line from stdout to find the port.
+  const { link, host } = startServer({ ...flags, publicDir });
+  // Crew.exe reads this line from stdout to find the office and its key.
   const writer = Bun.stdout.writer();
-  writer.write(`crew ui  ${url}\n`);
+  writer.write(`crew ui  ${link}\n`);
   writer.flush();
   void attachDiscordHost(host).then((got) => {
     if (!got.started) return;

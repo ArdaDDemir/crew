@@ -1,6 +1,6 @@
 // Writing and sending a message, and reading the run back.
 
-import { api, connectionLostMessage, inviteHeaders } from "./api.js";
+import { api, call, connectionLostMessage } from "./api.js";
 import { dropAsks, showAsk } from "./ask-card.js";
 import { maybeAutoCompact, renderContextChip } from "./context.js";
 import { ico, toast } from "./dom.js";
@@ -244,9 +244,9 @@ export async function onComposerSubmit(ev) {
   try {
       setRunning(true);
       workingEl = addWorkingChip("Working…");
-      const res = await fetch("/api/say", {
+      const res = await call("/api/say", {
         method: "POST",
-        headers: inviteHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(
           runKind === "dm"
             ? { kind: "dm", id: runId, text, thinking: true, verbose: true }
@@ -268,11 +268,11 @@ export async function onComposerSubmit(ev) {
           bindPane(state.runPane);
           if (!inView() && row.type !== "ask" && row.type !== "done") continue;
           if (row.type === "status") {
-            const call = /^([a-z0-9-]+) → (fallback )?(.+)$/.exec(String(row.message));
-            if (call) {
+            const start = /^([a-z0-9-]+) → (fallback )?(.+)$/.exec(String(row.message));
+            if (start) {
               workingEl?.remove();
               workingEl = null;
-              const [, who, fallback, model] = call;
+              const [, who, fallback, model] = start;
               ensureTurn(who).li.querySelector(".who").title = model;
               setActivity(who, fallback ? `Switching to ${model}` : "Starting");
             } else {

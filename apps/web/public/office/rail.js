@@ -9,6 +9,7 @@ import {
   displayName,
   dmHeadline,
   dmWhen,
+  dmWith,
   humanChatsFor,
   latestHumanDm,
   parseDm,
@@ -49,7 +50,7 @@ export function renderRail() {
 
 export async function openPersonDm(botId) {
   const latest = latestHumanDm(botId);
-  await paneOpen(state.activePane, "dm", latest?.id || `human__${botId}`);
+  await paneOpen(state.activePane, "dm", latest?.id || dmWith(botId));
 }
 
 export async function newPersonChat(botId) {

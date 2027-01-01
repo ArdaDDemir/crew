@@ -12,8 +12,10 @@ type Row = {
   held?: { waiting: string[] } | null;
 };
 
-async function say(url: string, text: string, onRow?: (row: Row) => void): Promise<Row[]> {
-  const res = await fetch(`${url}/api/say`, {
+type Call = ReturnType<typeof startDemo>["call"];
+
+async function say(call: Call, text: string, onRow?: (row: Row) => void): Promise<Row[]> {
+  const res = await call("/api/say", {
     method: "POST",
     body: JSON.stringify({ channelId: "landing", text, verbose: true }),
   });
@@ -34,9 +36,9 @@ async function say(url: string, text: string, onRow?: (row: Row) => void): Promi
 }
 
 test("demo runs the real engine without a key: lead hands off, files land on disk", async () => {
-  const { server, url, cwd } = startDemo({ port: 0, delayMs: 0 });
+  const { server, call, cwd } = startDemo({ port: 0, delayMs: 0 });
   try {
-    const rows = await say(url, DEMO_PROMPT);
+    const rows = await say(call, DEMO_PROMPT);
     expect(rows.filter((r) => r.type === "error")).toEqual([]);
     const speakers = rows.filter((r) => r.type === "text").map((r) => r.botId);
     expect(speakers[0]).toBe("lead");
@@ -51,7 +53,7 @@ test("demo runs the real engine without a key: lead hands off, files land on dis
       ["lead", []],
     ]);
     const replay = (await (
-      await fetch(`${url}/api/thread?kind=channel&id=landing`)
+      await call("/api/thread?kind=channel&id=landing")
     ).json()) as Row[];
     expect(replay.filter((r) => r.type === "receipt").length).toBe(3);
     // one turn per bot per say: the tester is mentioned in round two, so it waits
@@ -62,14 +64,14 @@ test("demo runs the real engine without a key: lead hands off, files land on dis
 });
 
 test("two people can wait for permission at once, and each answer reaches its own ask", async () => {
-  const { server, url, cwd } = startDemo({ port: 0, delayMs: 0 });
+  const { server, call, cwd } = startDemo({ port: 0, delayMs: 0 });
   const post = (path: string, body: unknown, method = "POST") =>
-    fetch(`${url}${path}`, { method, body: JSON.stringify(body) });
+    call(path, { method, body: JSON.stringify(body) });
   try {
     await post("/api/channel/landing", { permissionMode: "supervised" }, "PATCH");
     const asks = new Map<string, string>();
     const bothWaiting = Promise.withResolvers<void>();
-    const turn = say(url, DEMO_PROMPT, (row) => {
+    const turn = say(call, DEMO_PROMPT, (row) => {
       if (row.type === "ask") asks.set(row.botId!, row.id!);
       if (asks.size === 2) bothWaiting.resolve();
     });
@@ -92,15 +94,15 @@ test("two people can wait for permission at once, and each answer reaches its ow
 });
 
 test("a run goes on when its window goes away", async () => {
-  const { server, url, cwd } = startDemo({ port: 0, delayMs: 30 });
+  const { server, call, cwd } = startDemo({ port: 0, delayMs: 30 });
   try {
     const gone = new AbortController();
     const body = JSON.stringify({ channelId: "landing", text: DEMO_PROMPT });
-    const res = await fetch(`${url}/api/say`, { method: "POST", body, signal: gone.signal });
+    const res = await call("/api/say", { method: "POST", body, signal: gone.signal });
     await res.body!.getReader().read();
     gone.abort();
     const receipts = async () => {
-      const thread = await fetch(`${url}/api/thread?kind=channel&id=landing`);
+      const thread = await call("/api/thread?kind=channel&id=landing");
       return ((await thread.json()) as Row[]).filter((r) => r.type === "receipt").length;
     };
     for (let i = 0; i < 100 && (await receipts()) < 3; i += 1) await Bun.sleep(30);
@@ -112,9 +114,9 @@ test("a run goes on when its window goes away", async () => {
 });
 
 test("demo answers anything off script honestly", async () => {
-  const { server, url } = startDemo({ port: 0, delayMs: 0 });
+  const { server, call } = startDemo({ port: 0, delayMs: 0 });
   try {
-    const rows = await say(url, "@coder what is the weather?");
+    const rows = await say(call, "@coder what is the weather?");
     expect(rows.find((r) => r.type === "text")?.text).toContain("scripted demo");
   } finally {
     server.stop(true);

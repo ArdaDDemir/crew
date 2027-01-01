@@ -26,7 +26,7 @@ bun run crew -- config set key $env:OPENROUTER_API_KEY
 bun run ui
 ```
 
-Office: http://127.0.0.1:7734  
+Office: open the link that `bun run ui` prints. It has the key of this start, so the address alone shows a locked page.  
 Window: `bun run desktop`  
 Installers: `bun run desktop:build`
 
@@ -34,4 +34,4 @@ CLI `crew` is tests and scripts, not a TUI.
 
 ## Loopback daemon
 
-`bun run serve` / `crew serve` is the same office on `127.0.0.1`. `--hostname` must be loopback. Guest invites: `Authorization: Bearer` or JSON `token`. Invalid token is HTTP 401. Still not `0.0.0.0`.
+`bun run serve` / `crew serve` is the same office on `127.0.0.1`. `--hostname` must be loopback. It prints a link with a new key at each start; every request needs that key or an invite (`Authorization: Bearer`). Still not `0.0.0.0`.

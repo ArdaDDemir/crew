@@ -4,6 +4,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [`do
 
 ## [Unreleased]
 
+### Security
+
+- **The office needs a key.** Crew makes one at each start and puts it in the link it prints; Crew.exe does this for you. The address alone shows a locked page. Before, any program on the computer could give jobs, and a person with `shell` could set their own room to `full-access` ([ADR-0077](docs/adr/0077-the-office-needs-a-key.md)).
+- **Invited people are only themselves.** Without their invite they were the owner. With it they could read your private messages, write as someone else, and allow commands on your computer.
+
 ## [0.18.0] - 2027-01-01
 
 ### Added

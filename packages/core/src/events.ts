@@ -48,6 +48,11 @@ export function dmThreadId(a: HumanRef | BotRef, b: HumanRef | BotRef): string {
   throw new Error("DM requires at least one bot");
 }
 
+/** Is that person one of the two in this DM? The owner's id is `human`. */
+export function isDmOf(humanId: string, threadId: string): boolean {
+  return threadId.startsWith(dmHumanBot(humanAuthor(humanId), ""));
+}
+
 export type ParsedDmThread = {
   pair: string;
   conv: string;

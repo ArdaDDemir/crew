@@ -718,6 +718,17 @@
       <button type="button" class="primary" id="tour-next">Next</button>
     </div>
   </dialog>
+  <dialog id="lock" class="modal" aria-labelledby="lock-title" closedby="none">
+    <form id="lock-form">
+      <svg class="lock-mark" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="23"/><path d="M24 13a6.5 6.5 0 0 0-3.4 12L19 35h10l-1.6-10A6.5 6.5 0 0 0 24 13z"/></svg>
+      <h1 class="modal-title" id="lock-title">This office is locked</h1>
+      <p>Crew makes a new key each time it starts. Open the link it printed in the terminal, or paste that link here. If someone invited you, paste your invite.</p>
+      <label class="field-label" for="lock-key">Link or invite</label>
+      <input id="lock-key" type="password" autocomplete="off" spellcheck="false" required />
+      <p class="lock-problem" id="lock-problem" role="alert" hidden></p>
+      <button type="submit" class="primary">Open the office</button>
+    </form>
+  </dialog>
   <script src="/app.js" type="module"></script>
 </body>
 </html>

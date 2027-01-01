@@ -817,8 +817,8 @@ export async function runCli(
       }
       const { startServer } = await import("../../web/src/server.ts");
       const { attachDiscordHost } = await import("../../web/src/discord-attach.ts");
-      const { url, server, host } = startServer(opts);
-      io.writeOut(`crew ui  ${url}\n`);
+      const { link, server, host } = startServer(opts);
+      io.writeOut(`crew ui  ${link}\n`);
       const discord = await attachDiscordHost(host);
       if (discord.started) io.writeOut("crew discord  attached\n");
       await new Promise<void>((resolve) => {

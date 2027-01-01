@@ -15,15 +15,42 @@ import {
   threadDiff,
   type OnAsk,
 } from "../host";
-import { requiredId, threadKind, type Route, type RouteContext } from "../http";
-import { humanForToken, inviteTokenFrom, loadHumans } from "../humans";
+import { HttpError, requiredId, threadKind, type Route, type RouteContext } from "../http";
+import { maySee } from "../humans";
 import { ndjsonStream, watchStream } from "../streams";
 import { undoTurn } from "../undo";
 
-/** The invited guest who is speaking, or undefined for the owner. */
-function speakerId({ host, req, body, actor }: RouteContext): string | undefined {
-  if (actor !== "guest") return undefined;
-  return humanForToken(loadHumans(host.cwd), inviteTokenFrom(req, body))?.id;
+/** The thread a request names, if this person may see it. */
+function threadOf({ me }: RouteContext, kindOf: unknown, idOf: unknown) {
+  const thread = { kind: threadKind(kindOf), id: requiredId(idOf) };
+  if (!maySee(me, thread)) throw new HttpError(403, "that conversation is not yours");
+  return thread;
+}
+
+/** Undefined is the owner: their posts carry no id. */
+const speakerId = ({ me }: RouteContext) => (me.owner ? undefined : me.id);
+
+/** What runs on this computer is the owner's decision. A guest can only refuse, and only in what they see. */
+function answerAsk(ctx: RouteContext) {
+  const { host, body, me } = ctx;
+  const id = requiredId(body.id);
+  const decision = String(body.decision ?? "");
+  if (!me.owner) {
+    if (decision !== "deny") throw new HttpError(403, "only the owner can allow this");
+    const ask = host.asks.get(id);
+    if (ask) threadOf(ctx, ask.thread.kind, ask.thread.id);
+  }
+  return resolveAsk(host, decision, id);
+}
+
+function directMessage(ctx: RouteContext) {
+  const { host, body, me } = ctx;
+  const from = String(body.from ?? "human");
+  const threadId = typeof body.threadId === "string" ? body.threadId : undefined;
+  if (!me.owner && from !== "human") throw new HttpError(403, "you can only write as yourself");
+  if (threadId) threadOf(ctx, "dm", threadId);
+  const { to, text } = body;
+  return sendDm(host, from, String(to ?? ""), String(text ?? ""), threadId, undefined, undefined, undefined, speakerId(ctx));
 }
 
 function parseToolArgs(raw: string): Record<string, unknown> {
@@ -38,9 +65,10 @@ function parseToolArgs(raw: string): Record<string, unknown> {
 function say(ctx: RouteContext): Response {
   const { host, body } = ctx;
   const humanId = speakerId(ctx);
+  const text = String(body.text ?? "").trim();
+  const threadId = String(body.channelId ?? body.id ?? "");
+  if (threadId) threadOf(ctx, body.kind, threadId);
   return ndjsonStream(async (push) => {
-    const text = String(body.text ?? "").trim();
-    const threadId = String(body.channelId ?? body.id ?? "");
     if (!threadId || !text) {
       push({ type: "error", message: "channelId and text required" });
       return;
@@ -116,32 +144,30 @@ function say(ctx: RouteContext): Response {
 
 /** Threads and turns: say, stop, permission asks, compaction, DMs. */
 export const chatRoutes: Route[] = [
-  { method: "POST", path: "/api/say", guest: true, handler: say },
-  { method: "POST", path: "/api/stop", guest: true, handler: ({ host }) => stopRun(host) },
-  {
-    method: "POST",
-    path: "/api/permission",
-    guest: true,
-    handler: ({ host, body }) =>
-      resolveAsk(host, String(body.decision ?? ""), requiredId(body.id)),
-  },
-  { method: "GET", path: "/api/watch", handler: ({ host, req }) => watchStream(host, req) },
+  { method: "POST", path: "/api/say", access: "guest", handler: say },
+  { method: "POST", path: "/api/stop", access: "guest", handler: (ctx) => stopRun(ctx.host, speakerId(ctx)) },
+  { method: "POST", path: "/api/permission", access: "guest", handler: answerAsk },
+  { method: "GET", path: "/api/watch", access: "guest", handler: ({ host, req, me }) => watchStream(host, req, me) },
 
   {
     method: "GET",
     path: "/api/thread",
-    handler: ({ host, query }) =>
-      readThread(host, threadKind(query.get("kind")), requiredId(query.get("id")), {
-        thinking: query.get("thinking") === "1",
-        verbose: query.get("verbose") === "1",
-        replay: query.get("replay") === "1",
-      }),
+    access: "guest",
+    handler: (ctx) => {
+      const { kind, id } = threadOf(ctx, ctx.query.get("kind"), ctx.query.get("id"));
+      const on = (flag: string) => ctx.query.get(flag) === "1";
+      const flags = { thinking: on("thinking"), verbose: on("verbose"), replay: on("replay") };
+      return readThread(ctx.host, kind, id, flags, ctx.me);
+    },
   },
   {
     method: "GET",
     path: "/api/diff",
-    handler: ({ host, query }) =>
-      threadDiff(host, threadKind(query.get("kind")), requiredId(query.get("id"))),
+    access: "guest",
+    handler: (ctx) => {
+      const { kind, id } = threadOf(ctx, ctx.query.get("kind"), ctx.query.get("id"));
+      return threadDiff(ctx.host, kind, id);
+    },
   },
   {
     method: "POST",
@@ -152,8 +178,11 @@ export const chatRoutes: Route[] = [
   {
     method: "GET",
     path: "/api/compact-status",
-    handler: ({ host, query }) =>
-      compactStatus(host, threadKind(query.get("kind")), requiredId(query.get("id"))),
+    access: "guest",
+    handler: (ctx) => {
+      const { kind, id } = threadOf(ctx, ctx.query.get("kind"), ctx.query.get("id"));
+      return compactStatus(ctx.host, kind, id);
+    },
   },
   {
     method: "POST",
@@ -175,29 +204,12 @@ export const chatRoutes: Route[] = [
       ),
   },
 
-  {
-    method: "POST",
-    path: "/api/dm",
-    guest: true,
-    handler: (ctx) => {
-      const { host, body } = ctx;
-      return sendDm(
-        host,
-        String(body.from ?? "human"),
-        String(body.to ?? ""),
-        String(body.text ?? ""),
-        typeof body.threadId === "string" ? body.threadId : undefined,
-        undefined,
-        undefined,
-        undefined,
-        speakerId(ctx),
-      );
-    },
-  },
+  { method: "POST", path: "/api/dm", access: "guest", handler: directMessage },
   {
     method: "POST",
     path: "/api/dm/new",
-    handler: ({ host, body }) => openDmChat(host, String(body.to ?? "")),
+    access: "guest",
+    handler: (ctx) => openDmChat(ctx.host, String(ctx.body.to ?? ""), speakerId(ctx)),
   },
   { method: "GET", path: "/api/dm-prefs", handler: ({ host }) => loadDmPrefs(host.cwd) },
   {

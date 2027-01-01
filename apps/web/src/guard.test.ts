@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { ScriptedProvider } from "@crew/core";
 import { FsWorkspace } from "@crew/workspace-fs";
 import { foreignRequest } from "./guard";
+import { ownerFetch } from "./office-key";
 import { startServer } from "./server";
 
 function req(path: string, headers: Record<string, string>, method = "POST") {
@@ -82,7 +83,8 @@ test("a hostile page cannot drive a bot's shell through the office", async () =>
     ],
     [{ type: "text-delta", text: "ok" }, { type: "done" }],
   ]);
-  const { server, url } = startServer({ cwd, provider, port: 0 });
+  const { server, url, host } = startServer({ cwd, provider, port: 0 });
+  const fetch = ownerFetch(host.key); // even with the key
   try {
     const say = (headers: Record<string, string>) =>
       fetch(`${url}/api/say`, {
@@ -109,7 +111,8 @@ test("a hostile page cannot drive a bot's shell through the office", async () =>
 
 test("malformed JSON is a 400 json error, not an HTML stack page", async () => {
   const cwd = await mkdtemp(join(tmpdir(), "crew-guard-"));
-  const { server, url } = startServer({ cwd, provider: new ScriptedProvider([]), port: 0 });
+  const { server, url, host } = startServer({ cwd, provider: new ScriptedProvider([]), port: 0 });
+  const fetch = ownerFetch(host.key);
   try {
     const res = await fetch(`${url}/api/say`, { method: "POST", body: "{nope" });
     expect(res.status).toBe(400);

@@ -1,8 +1,6 @@
 /**
- * The office listens on loopback and trusts whoever reaches it: no token means
- * owner, and the owner's bots can run shell. Loopback stops other machines. It
- * does not stop a web page open in the owner's own browser, so that is checked
- * here (ADR-0064).
+ * Loopback stops other machines. It does not stop a web page open in the
+ * owner's own browser, so that is checked here, before the key (ADR-0064).
  */
 
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);

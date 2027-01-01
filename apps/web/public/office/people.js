@@ -3,24 +3,23 @@
 import { escapeHtml } from "./dom.js";
 import { state } from "./state.js";
 
+/** Someone who was invited, not the owner of this office. */
+export function isGuest() {
+  return state.bootstrap?.me?.owner === false;
+}
+
+/** Your own private chat with a person. */
+export function dmWith(botId) {
+  return isGuest() ? `user__${state.bootstrap.me.id}__${botId}` : `human__${botId}`;
+}
+
+/** `withHuman` is a chat of your own. The others you can only read. */
 export function parseDm(id) {
   const parts = String(id).split("__");
-  if (parts[0] === "human") {
-    return {
-      withHuman: true,
-      other: parts[1],
-      a: "you",
-      b: parts[1],
-      conv: parts.slice(2).join("__"),
-    };
-  }
-  return {
-    withHuman: false,
-    other: null,
-    a: parts[0],
-    b: parts[1],
-    conv: parts.slice(2).join("__"),
-  };
+  if (parts[0] === "user") parts.shift(); // user__<guest>__<bot>
+  const [a, b, ...conv] = parts;
+  const mine = `${id}__`.startsWith(`${dmWith(b)}__`);
+  return { withHuman: mine, a: mine ? "you" : a, b, conv: conv.join("__") };
 }
 
 export function dmHeadline(id) {

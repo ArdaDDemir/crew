@@ -4,7 +4,7 @@
 import { api } from "./api.js";
 import { ico } from "./dom.js";
 import { tellWaiting } from "./notify.js";
-import { displayName } from "./people.js";
+import { displayName, isGuest } from "./people.js";
 import { renderRail } from "./rail.js";
 import { setActivity, toolLabel } from "./run.js";
 import { pinBottom } from "./scroll.js";
@@ -34,12 +34,11 @@ function askCard(ask) {
     btn.onclick = () => answer(ask, decision, li);
     return btn;
   };
-  li.append(
-    label,
-    button("allow", "primary", ico("check"), "Allow"),
-    button("always", "ghost", "Always"),
-    button("deny", "danger", ico("x"), "Deny"),
-  );
+  li.append(label);
+  // what runs on this computer is the owner's decision
+  if (isGuest()) label.textContent += ". The owner has to allow it.";
+  else li.append(button("allow", "primary", ico("check"), "Allow"), button("always", "ghost", "Always"));
+  li.append(button("deny", "danger", ico("x"), "Deny"));
   return li;
 }
 

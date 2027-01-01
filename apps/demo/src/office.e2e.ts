@@ -36,10 +36,10 @@ type FloorWindow = {
  * `refusal` is the console line of a request that the check expects the office to turn down.
  */
 async function office(
-  run: (page: Page, url: string, cwd: string, host: ReturnType<typeof startDemo>["host"]) => Promise<void>,
+  run: (page: Page, demo: ReturnType<typeof startDemo>) => Promise<void>,
   refusal?: RegExp,
 ): Promise<void> {
-  const { server, url, cwd, host } = startDemo({ port: 0, delayMs: 20 });
+  const demo = startDemo({ port: 0, delayMs: 20 });
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   page.setDefaultTimeout(8000);
   const problems: string[] = [];
@@ -49,19 +49,19 @@ async function office(
     if (new URL(req.url()).hostname !== "127.0.0.1") problems.push(`external request: ${req.url()}`);
   });
   try {
-    await page.goto(url);
+    await page.goto(demo.link);
     await page.waitForFunction(() => "__floorGame" in window);
-    await run(page, url, cwd, host);
+    await run(page, demo);
     if (refusal) expect(problems.splice(problems.findIndex((p) => refusal.test(p)), 1)[0]).toMatch(refusal);
     expect(problems).toEqual([]);
   } finally {
     await page.close();
-    server.stop(true);
+    demo.server.stop(true);
   }
 }
 
-async function supervised(url: string): Promise<void> {
-  await fetch(`${url}/api/channel/landing`, {
+async function supervised({ call }: ReturnType<typeof startDemo>): Promise<void> {
+  await call("/api/channel/landing", {
     method: "PATCH",
     body: JSON.stringify({ permissionMode: "supervised" }),
   });
@@ -72,6 +72,87 @@ async function send(page: Page): Promise<void> {
   await composer.fill(DEMO_PROMPT);
   await composer.press("Enter");
 }
+
+test("without its link the page is locked, and the link opens it in every tab", async () => {
+  await office(async (page, { url, link, server, host }) => {
+    expect(page.url()).toBe(`${url}/`); // the key is not in the address bar
+    await page.reload();
+    await page.locator("#channel-list").getByText("Landing").waitFor();
+
+    const other = await browser.newContext(); // someone without the key
+    const tab = await other.newPage();
+    tab.setDefaultTimeout(8000);
+    await tab.goto(url);
+    const lock = tab.getByRole("dialog", { name: "This office is locked" });
+    await lock.waitFor();
+    await tab.keyboard.press("Escape");
+    await tab.mouse.click(5, 5);
+    await lock.waitFor();
+    expect(await tab.locator("#channel-list > *").count()).toBe(0);
+    await lock.getByLabel("Link or invite").fill("not-the-key");
+    await lock.getByRole("button", { name: "Open the office" }).click();
+    await lock.getByText("That does not open this office.").waitFor();
+
+    const second = await other.newPage();
+    await second.goto(url);
+    await second.getByRole("dialog", { name: "This office is locked" }).waitFor();
+    await lock.getByLabel("Link or invite").fill(link);
+    await lock.getByRole("button", { name: "Open the office" }).click();
+    for (const open of [tab, second]) await open.locator("#channel-list").getByText("Landing").waitFor();
+
+    // the same address with a new key: Crew was started again
+    await tab.goto(`${url}/#key=${host.key.replace(/^../, "xx")}`);
+    await lock.waitFor();
+    await tab.goto(link);
+    await tab.locator("#channel-list").getByText("Landing").waitFor();
+    await other.close();
+    expect(server.pendingRequests).toBeLessThan(5); // closed tabs do not keep their stream
+  });
+});
+
+test("an invited person gets a page of their own: no settings, their own messages, and no Allow", async () => {
+  await office(async (page, demo) => {
+    await supervised(demo);
+    const { token } = (await (await demo.call("/api/humans", { method: "POST", body: JSON.stringify({ id: "dana", handle: "Dana" }) })).json()) as { token: string };
+    await page.locator("#people .person-row", { hasText: "Lead" }).locator(".add").click();
+    await page.getByPlaceholder("Message Lead").fill("only for the owner");
+    await page.keyboard.press("Enter");
+    await page.locator("#pane-0 .receipt").waitFor();
+
+    const theirs = await browser.newContext();
+    const tab = await theirs.newPage();
+    tab.setDefaultTimeout(8000);
+    const problems: string[] = [];
+    tab.on("pageerror", (err) => problems.push(err.message));
+    tab.on("response", (res) => res.status() === 403 && problems.push(res.url()));
+    await tab.goto(demo.url);
+    await tab.getByLabel("Link or invite").fill(token);
+    await tab.getByRole("button", { name: "Open the office" }).click();
+    await tab.locator("#who-label", { hasText: "Dana" }).waitFor();
+    expect(await tab.getByText("only for the owner").count()).toBe(0);
+    for (const name of ["Settings", "Room settings"]) expect(await tab.getByRole("button", { name }).count()).toBe(0);
+
+    await tab.locator("#pane-0 textarea").fill(DEMO_PROMPT);
+    await tab.keyboard.press("Enter");
+    const card = (on: Page) => on.locator(".ask-card", { hasText: "Designer" });
+    await card(tab).getByText("The owner has to allow it.").waitFor();
+    expect(await card(tab).getByRole("button").allTextContents()).toEqual(["Deny"]);
+    await page.locator("#channel-list").getByText("Landing").click();
+    await page.locator(".msg.bot", { hasText: "dana" }).first().waitFor(); // not "You"
+    await card(page).getByRole("button", { name: "Allow" }).click();
+    await page.locator(".ask-card", { hasText: "Coder" }).getByRole("button", { name: "Deny" }).click();
+    await tab.getByRole("button", { name: /copy\/pricing\.md/ }).waitFor();
+
+    await tab.locator("#people .person-row", { hasText: "Coder" }).locator(".add").click();
+    await tab.getByPlaceholder("Message Coder").fill("a question from Dana");
+    await tab.keyboard.press("Enter");
+    await tab.locator("#pane-0 .receipt").waitFor();
+    await tab.reload();
+    await tab.locator("#people .dm-row", { hasText: "a question from Dana" }).first().waitFor({ state: "attached" });
+    expect(problems).toEqual([]);
+    await theirs.close();
+  });
+});
 
 test("a job runs: one block per person, and a receipt opens its diff", async () => {
   await office(async (page) => {
@@ -87,7 +168,7 @@ test("a job runs: one block per person, and a receipt opens its diff", async () 
 });
 
 test("undo takes one person's work back, and a file you edited since is left alone", async () => {
-  await office(async (page, _url, cwd) => {
+  await office(async (page, { cwd }) => {
     page.on("dialog", (dialog) => void dialog.accept());
     await send(page);
     await page.getByText("will wait for your next message").waitFor();
@@ -109,8 +190,8 @@ test("undo takes one person's work back, and a file you edited since is left alo
 });
 
 test("two permission cards: the one you allow is the one that runs", async () => {
-  await office(async (page, url) => {
-    await supervised(url);
+  await office(async (page, demo) => {
+    await supervised(demo);
     await send(page);
     const card = (who: string) => page.locator(".ask-card", { hasText: `${who} wants to edit` });
     await card("Designer").waitFor();
@@ -123,8 +204,8 @@ test("two permission cards: the one you allow is the one that runs", async () =>
 });
 
 test("a waiting question survives leaving the room and a reload", async () => {
-  await office(async (page, url) => {
-    await supervised(url);
+  await office(async (page, demo) => {
+    await supervised(demo);
     await send(page);
     const cards = page.locator("#pane-0 .ask-card");
     const rooms = page.locator("#channel-list");
@@ -148,15 +229,15 @@ test("a waiting question survives leaving the room and a reload", async () => {
 });
 
 test("what a room says while you are in another one stays out of it", async () => {
-  await office(async (page, url) => {
-    await supervised(url);
+  await office(async (page, demo) => {
+    await supervised(demo);
     await send(page);
     await page.locator("#pane-0 .ask-card").nth(1).waitFor();
     await page.locator("#channel-list").getByText("Ops").click();
     await page.getByText("Give #ops a job").waitFor();
-    const { asks } = (await (await fetch(`${url}/api/bootstrap`)).json()) as { asks: { id: string }[] };
+    const { asks } = (await (await demo.call("/api/bootstrap")).json()) as { asks: { id: string }[] };
     for (const { id } of asks) {
-      await fetch(`${url}/api/permission`, { method: "POST", body: JSON.stringify({ decision: "allow", id }) });
+      await demo.call("/api/permission", { method: "POST", body: JSON.stringify({ decision: "allow", id }) });
     }
     await page.locator("#channel-list .badge", { hasText: "4" }).waitFor();
     expect(await page.locator("#pane-0 .msg").count()).toBe(0);
@@ -164,7 +245,7 @@ test("what a room says while you are in another one stays out of it", async () =
 });
 
 test("a question sends one notification, and only when you look elsewhere", async () => {
-  await office(async (page, url) => {
+  await office(async (page, demo) => {
     await page.addInitScript(() => {
       const sent: string[] = [];
       class FakeNotification {
@@ -183,7 +264,7 @@ test("a question sends one notification, and only when you look elsewhere", asyn
     await page.locator("#app-settings").click();
     await page.getByLabel("Notify me when someone waits for my answer").check();
     await page.keyboard.press("Escape");
-    await supervised(url);
+    await supervised(demo);
     await page.evaluate(() => Object.assign(window, { away: true }));
     await send(page);
     await page.locator("#pane-0 .ask-card").nth(1).waitFor();
@@ -196,7 +277,7 @@ test("a question sends one notification, and only when you look elsewhere", asyn
 });
 
 test("a receipt says that there was a private message, and the room does not see its text", async () => {
-  await office(async (page, url) => {
+  await office(async (page, { url }) => {
     const draft = page.locator("#pane-0 textarea");
     await page.locator("#people .person-row", { hasText: "Lead" }).locator(".add").click();
     await page.getByPlaceholder("Message Lead").waitFor();
@@ -225,7 +306,7 @@ test("a receipt shows the tokens and the cost", async () => {
 });
 
 test("someone on a CLI gets a receipt from the disk, with Undo only if they worked alone", async () => {
-  await office(async (page, url, cwd, host) => {
+  await office(async (page, { url, cwd, host }) => {
     saveProviders(cwd, { ...defaultProviders(), claude: { enabled: true, binary: process.execPath } });
     for (const id of ["coder", "designer"]) host.workspace.updateBot(id, { harness: "claude" });
     const pages = ["index.html", "a.html", "b.html"];
@@ -278,8 +359,8 @@ test("someone on a CLI gets a receipt from the disk, with Undo only if they work
 });
 
 test("a replay acts the last job out again and changes nothing", async () => {
-  await office(async (page, url) => {
-    await supervised(url);
+  await office(async (page, demo) => {
+    await supervised(demo);
     await send(page);
     for (const who of ["Designer", "Coder"]) {
       await page.locator(".ask-card", { hasText: who }).getByRole("button", { name: "Allow" }).click();
@@ -342,7 +423,7 @@ test("opening another room ends a replay", async () => {
 });
 
 test("a second account for a CLI can be given to one person", async () => {
-  await office(async (page, url, cwd) => {
+  await office(async (page, { url, cwd }) => {
     // any program that exists stands in for Claude Code
     saveProviders(cwd, { ...defaultProviders(), claude: { enabled: true, binary: process.execPath } });
     await page.goto(url);
@@ -396,7 +477,7 @@ test("a person has the same face everywhere, and a new look shows at once", asyn
 });
 
 test("your own look changes on the page at once, and quick clicks are saved together", async () => {
-  await office(async (page, url) => {
+  await office(async (page, { call }) => {
     const saves: string[] = [];
     page.on("request", (req) => req.method() === "PUT" && req.url().endsWith("/api/looks") && saves.push(req.postData()!));
     await page.locator("#floor-decor > summary").click();
@@ -409,7 +490,7 @@ test("your own look changes on the page at once, and quick clicks are saved toge
     await answer;
     const look = { skin: "dark", hair: "curly", top: "polo" };
     expect(saves.map((body) => JSON.parse(body))).toEqual([look]);
-    const looks = (await (await fetch(`${url}/api/looks`)).json()) as { humans: Record<string, unknown> };
+    const looks = (await (await call("/api/looks")).json()) as { humans: Record<string, unknown> };
     expect(Object.values(looks.humans)).toEqual([look]);
   });
 });
@@ -518,7 +599,7 @@ test("the floor is dark at night, except where a lamp is", async () => {
 });
 
 test("the floor has one pixel for each pixel of the screen", async () => {
-  await office(async (page, url) => {
+  await office(async (page, { link }) => {
     // the window moves to a screen with another scale and keeps its size
     const screen = await page.context().newCDPSession(page);
     await screen.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 2, mobile: false });
@@ -532,7 +613,7 @@ test("the floor has one pixel for each pixel of the screen", async () => {
     try {
       const context = await scaled.newContext({ viewport: null });
       const laptop = await context.newPage();
-      await laptop.goto(url);
+      await laptop.goto(link);
       await laptop.waitForFunction(() => "__floorGame" in window);
       const cdp = await context.newCDPSession(laptop);
       const { windowId } = await cdp.send("Browser.getWindowForTarget");
@@ -661,8 +742,8 @@ test("a slow room does not paint over the one opened after it", async () => {
 });
 
 test("a DM shows what the person is for, and says when nobody wrote it", async () => {
-  await office(async (page) => {
-    await page.request.post(new URL("/api/bots", page.url()).href, { data: { id: "sam", name: "Sam" } });
+  await office(async (page, { call }) => {
+    await call("/api/bots", { method: "POST", body: JSON.stringify({ id: "sam", name: "Sam" }) });
     await page.reload();
     const openChat = async (name: string) => {
       await page.locator("#people .person-row", { hasText: name }).locator(".add").click();
