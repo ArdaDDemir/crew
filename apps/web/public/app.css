@@ -605,6 +605,22 @@ body.rail-pulling { cursor: grabbing; user-select: none; }
 .receipt-file svg { color: var(--faint); }
 button.receipt-file:hover, .receipt-run > summary:hover { border-color: var(--line-strong); background: var(--lift); }
 .receipt-file.failed { color: var(--stop); }
+.receipt-undo {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--t-xs);
+}
+.receipt-undo:hover { background: var(--lift); color: var(--text); }
+.receipt-note { align-self: center; color: var(--muted); font-size: var(--t-xs); }
+.receipt-note.failed { color: var(--stop); }
+.receipt.undone button.receipt-file { color: var(--faint); text-decoration: line-through; }
 .receipt-run > summary { list-style: none; cursor: pointer; }
 .receipt-run > summary::-webkit-details-marker { display: none; }
 .receipt-run > summary > span { font-family: var(--sans); font-weight: 500; }

@@ -41,7 +41,7 @@ export async function openFilesModal(openPath = "") {
         const meta = document.createElement("span");
         meta.className = "meta";
         const verbs = { apply_patch: "edited", read: "read", shell: "used in a command" };
-        meta.textContent = [verbs[row.tool] ?? row.tool, row.botId && `by @${row.botId}`].filter(Boolean).join(" ");
+        meta.textContent = [verbs[row.tool] ?? row.tool, row.botId && `by @${row.botId}`, row.undone && "then undone by you"].filter(Boolean).join(" ");
         summary.append(path, " ", meta);
         details.append(summary);
         if (row.snippet) {

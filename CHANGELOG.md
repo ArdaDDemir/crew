@@ -4,6 +4,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [`do
 
 ## [Unreleased]
 
+### Added
+
+- **Undo** on a receipt puts the files of that turn back. If you changed one of them in the same spot since, nothing is touched and the file is named. Commands are not undone ([ADR-0069](docs/adr/0069-undo-a-turn.md)).
+
 ### Fixed
 
 - Crew.exe never updated itself. Since 0.11.0 the update feed had a date that the updater could not read. The feed of 0.14.0 was corrected after its release, so older versions can update too.

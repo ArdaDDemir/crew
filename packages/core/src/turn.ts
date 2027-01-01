@@ -23,12 +23,17 @@ import { buildHistory, buildSystemPrompt } from "./prompt";
 import { buildCrossThreadNote } from "./orders";
 import type { Participant } from "./router";
 import { buildTurnReceipt, type ToolRun, type TurnReceipt } from "./receipt";
+import type { PatchPlace } from "./undo";
 import { ORG_TOOL_NAMES, orgNeedsAsk, orgToolSpecs, runOrgTool } from "./org";
 
 export type Tool = ToolSpec & {
   execute: (
     args: Record<string, unknown>,
-    ctx: { workspaceRoot: string },
+    ctx: {
+      workspaceRoot: string;
+      /** A tool that patches a file says where, so the turn can be undone (ADR-0069). */
+      onPatched?: (place: PatchPlace) => void;
+    },
   ) => Promise<string>;
 };
 
@@ -62,7 +67,7 @@ export type RunBotTurnInput = Clock & {
   onEvent?: (event: ChatEvent) => void;
   onToolDone?: (row: { name: string; output: string }) => void;
   onStatus?: (message: string) => void;
-  onReceipt?: (receipt: TurnReceipt) => void;
+  onReceipt?: (receipt: TurnReceipt & { id: string }) => void;
   sendDm?: (toBotId: string, text: string) => Promise<string>;
   shouldStop?: () => boolean;
   permissionMode?: PermissionMode;
@@ -369,6 +374,7 @@ export async function runBotTurn(input: RunBotTurnInput): Promise<{
 
       const tool = toolsByName.get(call.name);
       let output: string;
+      let place: PatchPlace | undefined;
       if (call.name === "dm_send") {
         if (!input.sendDm) {
           output = "dm_send is not available in this thread";
@@ -430,7 +436,12 @@ export async function runBotTurn(input: RunBotTurnInput): Promise<{
           output = `permission denied for ${call.name}. Do not retry this tool. Use read, list_dir, or apply_patch. Then post your final short channel message now.`;
         } else {
           try {
-            output = await tool.execute(args, { workspaceRoot: input.workspaceRoot });
+            output = await tool.execute(args, {
+              workspaceRoot: input.workspaceRoot,
+              onPatched: (at) => {
+                place = at;
+              },
+            });
           } catch (err) {
             output = `tool error (${call.name}): ${err instanceof Error ? err.message : String(err)}`;
           }
@@ -442,6 +453,7 @@ export async function runBotTurn(input: RunBotTurnInput): Promise<{
         callId: call.id,
         name: call.name,
         output: output.slice(0, 8000),
+        ...(place ? { place } : {}),
       });
       input.onToolDone?.({ name: call.name, output: output.slice(0, 8000) });
       toolRuns.push({ name: call.name, args, output });
@@ -474,8 +486,8 @@ export async function runBotTurn(input: RunBotTurnInput): Promise<{
 
   if (!input.provider.runsOwnTools) {
     const receipt = buildTurnReceipt(toolRuns);
-    append(input, input.thread, "turn.receipt", { botId: input.botId, ...receipt });
-    input.onReceipt?.(receipt);
+    const { id } = append(input, input.thread, "turn.receipt", { botId: input.botId, ...receipt });
+    input.onReceipt?.({ id, ...receipt });
   }
   append(input, input.thread, "bot.turn.completed", {
     botId: input.botId,

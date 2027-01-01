@@ -49,6 +49,8 @@ export {
   effectiveMode,
   hardDenyCommand,
   hardDenyUrl,
+  isDeniedPath,
+  isInsideWorkspace,
   parseReviewerVerdict,
   toolKind,
 } from "./permissions";
@@ -72,6 +74,7 @@ export {
 } from "./always";
 export { buildHistory, buildSystemPrompt } from "./prompt";
 export { writtenSoul } from "./soul";
+export { placeOf, planUndo, turnPatches, type Patch, type PatchPlace, type UndoPlan } from "./undo";
 export {
   HISTORY_KEEP,
   lastCompact,

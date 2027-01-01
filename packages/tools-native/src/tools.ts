@@ -1,6 +1,6 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import type { Tool } from "@crew/core";
+import { placeOf, type Tool } from "@crew/core";
 import { browserTools, type BrowserDriver } from "./browser";
 import { runShell } from "./shell";
 export { MemoryBrowser, browserTools, type BrowserDriver, type A11yNode } from "./browser";
@@ -116,6 +116,7 @@ export function nativeTools(opts?: { shellTimeoutMs?: number; browser?: BrowserD
           }
           // a replacer function: as a string, `$&` and `$$` in code would be expanded
           writeFileSync(path, body.replace(oldText, () => newText), "utf8");
+          ctx.onPatched?.(placeOf(body, first, oldText.length));
           return `patched ${args.path}`;
         });
       },

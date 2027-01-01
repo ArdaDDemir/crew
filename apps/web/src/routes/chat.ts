@@ -18,6 +18,7 @@ import {
 import { requiredId, threadKind, type Route, type RouteContext } from "../http";
 import { humanForToken, inviteTokenFrom, loadHumans } from "../humans";
 import { ndjsonStream, watchStream } from "../streams";
+import { undoTurn } from "../undo";
 
 /** The invited guest who is speaking, or undefined for the owner. */
 function speakerId({ host, req, body, actor }: RouteContext): string | undefined {
@@ -65,7 +66,7 @@ function say(ctx: RouteContext): Response {
         : undefined;
       push({ type: "tool", ...row, args: {}, ...(shot ? { shot } : {}) });
     };
-    const onReceipt = (row: { botId: string } & TurnReceipt) => push({ type: "receipt", ...row });
+    const onReceipt = (row: { id: string; botId: string } & TurnReceipt) => push({ type: "receipt", ...row });
     const onStatus = (message: string) => push({ type: "status", message });
     const onAsk: OnAsk = (botId, tool, args, id) => push({ type: "ask", id, botId, tool, args });
 
@@ -140,6 +141,12 @@ export const chatRoutes: Route[] = [
     path: "/api/diff",
     handler: ({ host, query }) =>
       threadDiff(host, threadKind(query.get("kind")), requiredId(query.get("id"))),
+  },
+  {
+    method: "POST",
+    path: "/api/undo",
+    handler: ({ host, body }) =>
+      undoTurn(host, threadKind(body.kind), requiredId(body.id), requiredId(body.receiptId)),
   },
   {
     method: "GET",
