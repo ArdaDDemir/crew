@@ -4,6 +4,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [`do
 
 ## [Unreleased]
 
+## [0.16.0] - 2027-01-01
+
 ### Added
 
 - **Replay** plays the last job of a room again, in the thread and on the floor, with pause, speed, and a position bar. It reads the log: no model is called and no file changes ([ADR-0072](docs/adr/0072-replay-from-the-log.md)). Also as `/replay`.

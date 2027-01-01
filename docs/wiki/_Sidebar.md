@@ -3,4 +3,4 @@
 * [Office](Office)
 * [Discord](Discord)
 * [Permissions](Permissions)
-* [Releases](https://github.com/ArdaDDemir/crew/releases/tag/v0.15.0)
+* [Releases](https://github.com/ArdaDDemir/crew/releases/tag/v0.16.0)
