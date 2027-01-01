@@ -5957,7 +5957,7 @@ document.getElementById("app-update-auto")?.addEventListener("change", async (ev
   state.bootstrap.autoUpdate = res.autoUpdate;
 });
 
-async function installCrewUpdate(row) {
+async function installCrewUpdate() {
   const btn = document.getElementById("app-update-install");
   const meta = document.getElementById("app-update-meta");
   if (btn) {
@@ -5979,17 +5979,13 @@ async function installCrewUpdate(row) {
     }
     if (meta) meta.textContent = "Downloading installer…";
     const res = await (
-      await api("/api/update-install", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: row.url }),
-      })
+      await api("/api/update-install", { method: "POST" })
     ).json();
     if (res.error) {
       if (meta) meta.textContent = String(res.error);
       return;
     }
-    if (meta) meta.textContent = "Installer launched — finish it and reopen Crew.";
+    if (meta) meta.textContent = "Signature checked. Finish the installer, then reopen Crew.";
     toast("Installer launched.");
   } catch (err) {
     if (meta) meta.textContent = String(err);
@@ -6038,7 +6034,7 @@ document.getElementById("app-update-check")?.addEventListener("click", async () 
 });
 document.getElementById("app-update-install")?.addEventListener("click", () => {
   const row = state.updateAvailable;
-  if (row?.url || window.__CREW_DESKTOP__) installCrewUpdate(row || {});
+  if (row?.url || window.__CREW_DESKTOP__) installCrewUpdate();
 });
 
 async function checkForUpdateQuietly() {

@@ -22,7 +22,7 @@ import {
   setModel,
   setReviewerModel,
   setUpdateUrl,
-  updateInstall,
+  installHostUpdate,
 } from "../host";
 import type { Body, Route } from "../http";
 import { loadJobs, parseJobsBody, saveJobs } from "../jobs";
@@ -135,6 +135,6 @@ export const settingsRoutes: Route[] = [
   {
     method: "POST",
     path: "/api/update-install",
-    handler: ({ body }) => updateInstall({ url: text(body, "url") }),
+    handler: ({ host }) => installHostUpdate(host),
   },
 ];

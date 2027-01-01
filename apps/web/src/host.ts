@@ -1,5 +1,4 @@
 import { lstatSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { sanitizeFolderHints } from "../public/workspace-path.js";
 import {
@@ -71,6 +70,7 @@ import {
   whichBinary,
 } from "./providers";
 import { asUpdateUrl, checkCrewUpdate, effectiveUpdateFeed, type FetchFn } from "./update";
+import { installUpdate } from "./update-install";
 import { CREW_VERSION } from "./version";
 
 const MODES = new Set<PermissionMode>([
@@ -1215,43 +1215,16 @@ export function setAutoUpdate(host: Host, raw: unknown) {
   return { autoUpdate: on };
 }
 
-export async function updateInstall(
-  input: { url?: string },
-  deps?: { fetchImpl?: FetchFn; launch?: (file: string) => void },
-): Promise<{ ok: boolean; path: string; bytes: number }> {
-  const url = asUpdateUrl(String(input.url ?? ""));
-  if (!url) throw new Error("https url required");
-  const fetchImpl = deps?.fetchImpl ?? fetch;
-  const res = await fetchImpl(url);
-  if (!res.ok) throw new Error(`download failed: ${res.status}`);
-  let name = "Crew-setup.exe";
-  try {
-    const fromPath = decodeURIComponent(new URL(url).pathname.split("/").pop() || "");
-    if (/^[\w.-]+$/.test(fromPath)) name = fromPath;
-  } catch {
-    /* keep default name */
-  }
-  const dir = join(tmpdir(), "crew-update");
-  mkdirSync(dir, { recursive: true });
-  const file = join(dir, name);
-  const buf = new Uint8Array(await res.arrayBuffer());
-  writeFileSync(file, buf);
-  const launch =
-    deps?.launch ??
-    ((f: string) => {
-      const proc = Bun.spawn([f], { stdin: "ignore", stdout: "ignore", stderr: "ignore" });
-      void proc.exited;
-    });
-  launch(file);
-  return { ok: true, path: file, bytes: buf.byteLength };
-}
-
 export function checkHostUpdate(host: Host, fetchImpl: FetchFn = fetch) {
   return checkCrewUpdate({
     current: CREW_VERSION,
     updateUrl: effectiveUpdateFeed(host.cfg.autoUpdate, host.cfg.updateUrl),
     fetchImpl,
   });
+}
+
+export async function installHostUpdate(host: Host) {
+  return installUpdate(await checkHostUpdate(host));
 }
 
 export function getProviders(host: Host) {

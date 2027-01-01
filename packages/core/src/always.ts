@@ -3,18 +3,27 @@ import { join } from "node:path";
 
 export type AlwaysRule = { tool: string; key: string };
 
-const KEY_ARGS = ["path", "command", "name", "id"] as const;
+/** Tools where one argument says what is allowed. Any other tool is remembered by its whole call. */
+const KEY_ARG: Record<string, string> = { apply_patch: "path", shell: "command" };
+
+/** The same call gives the same text, whatever order the model wrote the arguments in. */
+function sorted(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sorted);
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.entries(value)
+      .sort(([a], [b]) => (a < b ? -1 : 1))
+      .map(([k, v]) => [k, sorted(v)]),
+  );
+}
 
 export function alwaysPath(crewRoot: string): string {
   return join(crewRoot, "permissions.json");
 }
 
 export function fingerprint(tool: string, args: Record<string, unknown>): string {
-  const pick: Record<string, unknown> = {};
-  for (const k of KEY_ARGS) {
-    if (args[k] !== undefined) pick[k] = args[k];
-  }
-  return `${tool}:${JSON.stringify(pick)}`;
+  const key = KEY_ARG[tool];
+  return `${tool}:${JSON.stringify(sorted(key ? { [key]: args[key] } : args))}`;
 }
 
 export function loadAlways(crewRoot: string): AlwaysRule[] {

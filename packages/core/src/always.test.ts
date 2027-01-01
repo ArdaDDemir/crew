@@ -28,6 +28,21 @@ test("saveAlways round-trips", async () => {
   expect(loadAlways(dir)).toEqual([{ tool: "shell", key: 'shell:{"command":"npm test"}' }]);
 });
 
+test("Always covers this exact call, not every later call of the tool", () => {
+  const rule = (tool: string, args: Record<string, unknown>) => [{ tool, key: fingerprint(tool, args) }];
+  const open = rule("browser_open", { url: "https://docs.example" });
+  expect(matchesAlways(open, "browser_open", { url: "https://docs.example" })).toBe(true);
+  expect(matchesAlways(open, "browser_open", { url: "https://evil.example" })).toBe(false);
+  const mcp = rule("mcp_db_query", { id: "main", sql: "select 1" });
+  expect(matchesAlways(mcp, "mcp_db_query", { sql: "select 1", id: "main" })).toBe(true);
+  expect(matchesAlways(mcp, "mcp_db_query", { id: "main", sql: "drop table users" })).toBe(false);
+});
+
+test("a file edit is remembered by its path, whatever the content", () => {
+  const rules = [{ tool: "apply_patch", key: fingerprint("apply_patch", { path: "a.ts", content: "1" }) }];
+  expect(matchesAlways(rules, "apply_patch", { path: "a.ts", content: "2" })).toBe(true);
+});
+
 test("removeAlwaysRule deletes one fingerprint and leaves the rest", async () => {
   const dir = await mkdtemp(join(tmpdir(), "crew-always-"));
   rememberAlways(dir, "apply_patch", { path: "src/a.ts" });

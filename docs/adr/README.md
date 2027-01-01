@@ -89,3 +89,5 @@ Format: MADR-lite in `docs/adr/`. Numbers are monotonic. Never reuse a number. A
 | 0064 | The loopback office rejects foreign origins | accepted; qualifies 0017/0048 |
 | 0065 | The engine writes a receipt for every turn | accepted; qualifies 0012 |
 | 0066 | Every permission ask has an id | accepted; qualifies 0018/0052 |
+| 0067 | The browser office installs signed updates only | accepted; amends 0062 |
+| 0068 | Always covers one exact call | accepted; amends 0018 |

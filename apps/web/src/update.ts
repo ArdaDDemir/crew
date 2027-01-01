@@ -5,6 +5,10 @@ export type UpdateManifest = {
   version: string;
   notes: string;
   url: string;
+  /** Inline in our own manifest. */
+  signature?: string;
+  /** A separate file on a GitHub release. */
+  signatureUrl?: string;
 };
 
 export const DEFAULT_UPDATE_FEED = "https://api.github.com/repos/ArdaDDemir/crew/releases/latest";
@@ -21,7 +25,7 @@ export function effectiveUpdateFeed(
 export type UpdateCheck =
   | { status: "disabled" }
   | { status: "current"; version: string }
-  | { status: "available"; version: string; notes: string; url: string }
+  | ({ status: "available" } & UpdateManifest)
   | { status: "error"; error: string };
 
 export function parseCrewVersion(raw: string): [number, number, number] | null {
@@ -84,15 +88,23 @@ export function parseUpdateManifest(raw: unknown, source?: string): UpdateManife
     const pick = (re: RegExp) => rows.find((a) => re.test(a.name));
     const chosen = pick(/-setup\.exe$/i) ?? pick(/\.msi$/i) ?? pick(/portable\.zip$/i) ?? rows[0];
     if (!chosen) return null;
-    return { version, notes: String(gh.body ?? "").trim(), url: chosen.url };
+    const signatureUrl = rows.find((a) => a.name === `${chosen.name}.sig`)?.url;
+    return {
+      version,
+      notes: String(gh.body ?? "").trim(),
+      url: chosen.url,
+      ...(signatureUrl ? { signatureUrl } : {}),
+    };
   }
   const row = raw as { version?: unknown; notes?: unknown; url?: unknown; platforms?: unknown };
   const version = String(row.version ?? "").trim();
   if (!parseCrewVersion(version)) return null;
   let url = String(row.url ?? "").trim();
+  let signature = "";
   if (!url && row.platforms && typeof row.platforms === "object" && !Array.isArray(row.platforms)) {
-    const plats = row.platforms as Record<string, { url?: unknown } | undefined>;
+    const plats = row.platforms as Record<string, { url?: unknown; signature?: unknown } | undefined>;
     url = String(plats["windows-x86_64"]?.url ?? "").trim();
+    signature = String(plats["windows-x86_64"]?.signature ?? "").trim();
     if (!url) {
       for (const p of Object.values(plats)) {
         const next = String(p?.url ?? "").trim();
@@ -105,7 +117,12 @@ export function parseUpdateManifest(raw: unknown, source?: string): UpdateManife
   }
   url = resolveDownloadUrl(url, source);
   if (!url) return null;
-  return { version, notes: String(row.notes ?? "").trim(), url };
+  return {
+    version,
+    notes: String(row.notes ?? "").trim(),
+    url,
+    ...(signature ? { signature } : {}),
+  };
 }
 
 /** The slice of fetch we use, so a test can pass a plain function. */
@@ -130,7 +147,7 @@ export async function checkCrewUpdate(input: {
     if (cmpCrewVersion(input.current, parsed.version) >= 0) {
       return { status: "current", version: parsed.version };
     }
-    return { status: "available", version: parsed.version, notes: parsed.notes, url: parsed.url };
+    return { status: "available", ...parsed };
   } catch (err) {
     return { status: "error", error: err instanceof Error ? err.message : String(err) };
   } finally {

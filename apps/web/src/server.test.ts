@@ -1918,7 +1918,7 @@ test("bot effort roundtrips through PATCH /api/bot", async () => {
   }
 });
 
-test("update feed defaults to GitHub, opt-out persists, install endpoint gates and installs", async () => {
+test("update feed defaults to GitHub, opt-out persists, and the install endpoint takes no address", async () => {
   const { server, url } = await setup();
   try {
     const boot0 = await (await fetch(`${url}/api/bootstrap`)).json();
@@ -1936,9 +1936,10 @@ test("update feed defaults to GitHub, opt-out persists, install endpoint gates a
     const bad = await fetch(`${url}/api/update-install`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url: "http://evil.example/x.exe" }),
+      body: JSON.stringify({ url: "https://evil.example/x-setup.exe" }),
     });
     expect(bad.status).toBe(400);
+    expect(await bad.text()).toContain("no update to install");
   } finally {
     server.stop(true);
   }
