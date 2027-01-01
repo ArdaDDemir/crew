@@ -4,6 +4,29 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [`do
 
 ## [Unreleased]
 
+## [0.18.0] - 2027-01-01
+
+### Added
+
+- **A room learns that there was a private message.** If you wrote to someone in private before giving them a job in a room, their reply says so. The text stays private ([ADR-0075](docs/adr/0075-a-room-learns-of-a-private-message.md)).
+- **The floor has day and night.** The sun comes through the windows in the morning, the sky turns orange in the evening, and at night the lamps and the screens light the room. It follows the clock of your computer ([ADR-0076](docs/adr/0076-the-floor-is-drawn-with-light.md)).
+- People who do not fit at the table work with a laptop on their knees.
+
+### Changed
+
+- **New graphics for the floor and for people.** Smooth characters that blink, walk in eight steps, and type. New room, furniture, and table. Everything is drawn for your screen and zoom, so it stays sharp.
+- An empty room shows the people who are in it. Click one to mention them.
+- Every chat is a sheet on a darker desk, also when two are side by side. The floor is larger on large screens.
+- The sign on the wall shows the name of the person in a private chat. It said "1:1".
+- **New icon** for Crew.exe and the browser tab: the lamp from the office table. The old one had grey corners and only one size.
+
+### Fixed
+
+- The floor was blurred at more than half of the window sizes we measured, and after the window moved to a screen with another scale.
+- In a browser tab in the background, the floor started one more paint loop every second and never ended them. After 20 seconds it was painted more than 20 times in every frame.
+- While a speech bubble was open, the floor was painted in every frame of the screen, which is 180 times a second on a fast one. Now it is 30.
+- Two laptops on the table stood in each other when six people were in a room.
+
 ## [0.17.0] - 2027-01-01
 
 ### Added

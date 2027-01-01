@@ -53,6 +53,7 @@ flowchart LR
 | Agents can run shell on your machine | [Four permission modes](docs/wiki/Permissions.md), plus denials that no mode can lift for `.env` and `.ssh`. |
 | A server on localhost is reachable from any web page | [Foreign hosts and origins are refused](docs/adr/0064-loopback-rejects-foreign-origins.md) before routing. |
 | An agent can say it changed a file when it did not | The engine builds [a receipt](docs/adr/0065-turn-receipts.md) from the tool calls, or from the disk if a CLI did the work, and shows it under the reply. The model cannot edit it. |
+| You can tell one person something in private that the room does not know | Their reply says [that there was a private message](docs/adr/0075-a-room-learns-of-a-private-message.md). Its text stays private. |
 | You need to know what happened last week | Every message, tool call, and permission answer is appended to a [JSONL log](docs/specs/session-jsonl.md) that is never rewritten. |
 | Long threads outgrow the context window | [Three layers of compaction](docs/adr/0028-compact-layers.md). None of them edits the log. |
 
@@ -69,9 +70,11 @@ The rest are in the [decision records](docs/adr/README.md).
 - Undo on a receipt: the files of that turn go back, and your later edits stay
 - Tokens and cost on the receipt, as the provider reports them
 - A Windows notification when someone needs your permission
-- An isometric office floor, drawn on canvas, where people type while they work
+- An isometric office floor, drawn on canvas, where people type while they work. The light follows your clock
 - Replay: watch a finished job again on the floor, from the log
 - A Windows app with signed updates, and an optional Discord adapter
+
+![The same office at night, lit by its lamps, while the designer and the coder work](docs/assets/night.png)
 
 ## Code map
 

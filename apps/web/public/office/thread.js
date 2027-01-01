@@ -1,6 +1,7 @@
 // Opening a room or a DM.
 
 import { api } from "./api.js";
+import { lookFor, paintFigure } from "./faces.js";
 import { syncAsks } from "./ask-card.js";
 import { renderContextChip } from "./context.js";
 import { toast } from "./dom.js";
@@ -48,6 +49,35 @@ export function paintEmptyWorkspace() {
   if (plaque) plaque.textContent = "No rooms yet";
 }
 
+/** The people who are here, standing. In a room a click mentions them. */
+function teamLine(ids, canMention = true) {
+  const row = document.createElement("div");
+  row.className = "team-line";
+  row.style.setProperty("--people", ids.length);
+  for (const id of ids) {
+    const el = document.createElement(canMention ? "button" : "span");
+    el.className = "team-member";
+    const figure = document.createElement("canvas");
+    figure.setAttribute("aria-hidden", "true");
+    figure.dataset.figure = id;
+    paintFigure(figure, lookFor(id));
+    el.append(figure);
+    if (canMention) {
+      const name = document.createElement("span");
+      name.textContent = `@${id}`;
+      el.append(name);
+      el.type = "button";
+      el.title = state.bootstrap?.bots?.find((b) => b.id === id)?.role || displayName(id);
+      el.onclick = () => {
+        els.draft.value = `@${id} ${els.draft.value.replace(/^@[\w-]+ /, "")}`;
+        els.draft.focus();
+      };
+    }
+    row.append(el);
+  }
+  return row;
+}
+
 export function paintEmptyThread() {
   if (!els.log || els.log.children.length) return;
   const li = document.createElement("li");
@@ -62,26 +92,13 @@ export function paintEmptyThread() {
     body.textContent = lead
       ? `Write it below. ${lead} picks it up and hands out the work. To pick someone yourself, mention them.`
       : "Write it below and mention who should do it. This room has no lead.";
-    const row = document.createElement("div");
-    row.className = "thread-empty-people";
-    for (const id of channel.memberBotIds ?? []) {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "chip";
-      btn.textContent = `@${id}`;
-      btn.title = state.bootstrap?.bots?.find((b) => b.id === id)?.role || displayName(id);
-      btn.onclick = () => {
-        els.draft.value = `@${id} ${els.draft.value.replace(/^@[\w-]+ /, "")}`;
-        els.draft.focus();
-      };
-      row.append(btn);
-    }
-    li.append(row);
+    li.prepend(teamLine(channel.memberBotIds ?? []));
   } else if (isWatchingDm(state.id)) {
     title.textContent = "No messages yet";
     body.textContent = "You can read what these two send each other. You cannot post here.";
   } else {
     const name = displayName(parseDm(state.id).b);
+    li.prepend(teamLine([parseDm(state.id).b], false));
     title.textContent = `Talk to ${name}`;
     body.textContent = `Only ${name} answers here. Mentions do not wake anyone else.`;
   }

@@ -193,8 +193,7 @@ export function renderFloor(hereIds, leadId) {
   refreshFloorFurniture();
   const plaque = els.floorPlaque;
   if (plaque) {
-    plaque.textContent =
-      state.kind === "channel" && state.id ? "#" + state.id : "1:1";
+    plaque.textContent = state.kind === "channel" && state.id ? "#" + state.id : hereIds.map(displayName).join(" and ");
   }
   if (!game) return;
   const members = hereIds.map((id) => ({

@@ -212,7 +212,7 @@ const MAX_SHOWN = 8;
 
 /** What the engine saw this turn: changed files and commands (ADR-0065, ADR-0074). Not the bot's words. */
 export function appendReceipt(row) {
-  const { files = [], failed = [], commands = [], usage, disk } = row;
+  const { files = [], failed = [], commands = [], usage, disk, privateMessage } = row;
   const nothing = !files.length && !failed.length && !commands.length;
   if (nothing && !openTurns.has(row.botId)) return;
   const turn = ensureTurn(row.botId, row.ts);
@@ -273,6 +273,12 @@ export function appendReceipt(row) {
   }
   if (files.length && row.id && (!disk || disk.undo)) undoControl(row, box);
   if (disk && (!disk.checked || (files.length && !disk.undo))) box.append(diskNote(disk));
+  if (privateMessage) {
+    const el = document.createElement("span");
+    el.className = "receipt-note private";
+    el.textContent = `There was also a private message to ${displayName(row.botId)}. This room cannot see it.`;
+    box.append(el);
+  }
   if (usage) {
     const el = document.createElement("span");
     el.className = "receipt-cost";

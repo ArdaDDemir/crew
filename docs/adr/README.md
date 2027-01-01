@@ -97,3 +97,5 @@ Format: MADR-lite in `docs/adr/`. Numbers are monotonic. Never reuse a number. A
 | 0072 | A job can be watched again from the log | accepted; qualifies 0063 |
 | 0073 | A CLI can have several accounts, and API keys | accepted; qualifies 0035 |
 | 0074 | The receipt of a CLI person comes from the disk | accepted; amends 0065, 0069, 0070 |
+| 0075 | A room learns that there was a private message | accepted; qualifies 0016 |
+| 0076 | The floor is drawn with light, at the resolution of the screen | accepted; qualifies 0063 |

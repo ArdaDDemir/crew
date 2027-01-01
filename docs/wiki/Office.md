@@ -29,12 +29,14 @@ They work at the **desk** (thinking + tools). The channel gets the **account**, 
 
 ## Floor
 
-Members desk is a 2.5D room for the open channel.
+The room of the open channel, drawn on the right. Everyone in the channel sits at the table. If it is full, they work with a laptop on their knees.
 
 - Click carpet → walk You (not a wake).
 - Click a person → that DM.
 - Click a door → that channel.
-- Writing walks them to the glass table.
+- The screen of someone at work has the colour of what they do: thinking, working, or writing.
+- When work is handed over with `@`, a note flies to the next person.
+- The light follows the clock of your computer. At night the lamps and the screens light the room.
 - Owner kit: plant / lamp / sofa / shelf / rug. Guests see it, cannot place.
 - Skin / hair / top under the room (You) and on the Person sheet (bots).
 

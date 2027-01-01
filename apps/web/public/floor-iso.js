@@ -58,7 +58,7 @@ const SEATS = [
   { x: 8, y: 3, dir: "front" },
   { x: 4, y: 5, dir: "side-r" },
   { x: 7, y: 6, dir: "back" },
-  { x: 10, y: 5, dir: "side-l" },
+  { x: 10, y: 4, dir: "side-l" },
   { x: 9, y: 6, dir: "back" },
   { x: 11, y: 2, dir: "front" },
   { x: 1, y: 6, dir: "side-r" },
@@ -88,6 +88,43 @@ export function seatSlot(i) {
   if (i < SEATS.length) return SEATS[i];
   const rest = overflowSeats();
   return rest[(i - SEATS.length) % rest.length];
+}
+
+/** Between the seats, where no screen hides it. */
+export const DESK_LAMP = { x: TABLE.x0 + 2.9, y: TABLE.y0 + 0.72 };
+export const LAPTOP_W = 0.64;
+
+/**
+ * Where a laptop stands: on the table, or on the knees of someone who has no place there.
+ * `from` is where it starts along the hinge. `edge` is the side of the person.
+ */
+export function laptopSpot({ x, y, dir }, atTable = true) {
+  const along = dir === "front" || dir === "back";
+  const inward = dir === "front" || dir === "side-r" ? 1 : -1;
+  const side = { front: TABLE.y0, back: TABLE.y1, "side-r": TABLE.x0, "side-l": TABLE.x1 }[dir];
+  const edge = atTable ? side + inward * 0.14 : (along ? y : x) + 0.5 + inward * 0.1;
+  return { along, inward, edge, hinge: edge + inward * 0.46, from: (along ? x : y) + 0.18, z: atTable ? TABLE.height : 19 };
+}
+
+/** Everything that stands on the table, as boxes in tiles, the far side first. */
+export function tableThings(seats) {
+  const round = (kind, i, { x, y }, r) => ({ kind, i, x, y, x0: x - r, y0: y - r, x1: x + r, y1: y + r });
+  const things = [round("lamp", 0, DESK_LAMP, 0.2)];
+  for (const [i, seat] of seats.entries()) {
+    const { along, edge, hinge, from } = laptopSpot(seat);
+    const [near, far] = [Math.min(edge, hinge), Math.max(edge, hinge)];
+    const to = from + LAPTOP_W;
+    things.push({ kind: "laptop", i, ...(along ? { x0: from, y0: near, x1: to, y1: far } : { x0: near, y0: from, x1: far, y1: to }) });
+    const mug = {
+      front: { x: seat.x + 1.02, y: TABLE.y0 + 0.28 },
+      back: { x: seat.x + 0.05, y: TABLE.y1 - 0.5 },
+      "side-r": { x: TABLE.x0 + 0.28, y: seat.y - 0.1 },
+      "side-l": { x: TABLE.x1 - 0.26, y: seat.y + 1.02 },
+    }[seat.dir];
+    things.push(round("mug", i, mug, 0.1));
+  }
+  const depth = (t) => t.x0 + t.x1 + t.y0 + t.y1;
+  return things.sort((a, b) => depth(a) - depth(b));
 }
 
 export function clampToRoom({ x, y }) {
@@ -121,13 +158,37 @@ export function placeLabels(items, size) {
   return placed;
 }
 
-/** What the office windows show at an hour of the day (0-23). */
-export function skyFor(hour) {
-  if (hour >= 8 && hour < 18) return { name: "day", top: "#8cc7e6", bottom: "#dff0f2", light: "rgba(255,240,190,0.20)" };
-  if (hour === 6 || hour === 7 || (hour >= 18 && hour < 21)) {
-    return { name: "dusk", top: "#5b6aa0", bottom: "#f0a26b", light: "rgba(255,170,100,0.17)" };
-  }
-  return { name: "night", top: "#0e1a33", bottom: "#27406b", light: "rgba(140,170,230,0.07)" };
+/**
+ * The light at some hours of the day. `ambient` tints everything, `sun` comes through
+ * the windows, and `lamps` says how much the lamps add. Between two hours it blends.
+ */
+const DAY = [
+  { at: 0, top: [13, 24, 52], bottom: [38, 62, 104], ambient: [112, 122, 172], sun: [150, 178, 238], beam: 0.1, lamps: 1 },
+  { at: 5, top: [24, 38, 78], bottom: [84, 92, 136], ambient: [124, 130, 174], sun: [170, 180, 230], beam: 0.1, lamps: 0.95 },
+  { at: 7, top: [110, 136, 192], bottom: [248, 190, 146], ambient: [226, 204, 200], sun: [255, 196, 138], beam: 0.3, lamps: 0.5 },
+  { at: 9, top: [120, 190, 228], bottom: [222, 241, 245], ambient: [255, 251, 244], sun: [255, 238, 196], beam: 0.3, lamps: 0.14 },
+  { at: 16, top: [122, 188, 224], bottom: [230, 240, 236], ambient: [255, 249, 238], sun: [255, 234, 186], beam: 0.3, lamps: 0.14 },
+  { at: 18.5, top: [96, 112, 178], bottom: [247, 158, 100], ambient: [238, 194, 168], sun: [255, 164, 96], beam: 0.34, lamps: 0.55 },
+  { at: 20.5, top: [36, 48, 94], bottom: [142, 94, 122], ambient: [150, 138, 176], sun: [190, 150, 190], beam: 0.12, lamps: 0.92 },
+  { at: 22, top: [13, 24, 52], bottom: [38, 62, 104], ambient: [112, 122, 172], sun: [150, 178, 238], beam: 0.1, lamps: 1 },
+];
+
+/** @returns {{ top: number[], bottom: number[], ambient: number[], sun: number[], beam: number, lamps: number, night: boolean }} */
+export function lightFor(hour) {
+  const next = DAY.find((d) => d.at > hour) ?? { ...DAY[0], at: 24 };
+  const from = DAY.findLast((d) => d.at <= hour);
+  const k = (hour - from.at) / (next.at - from.at);
+  const mix = (a, b) => (Array.isArray(a) ? a.map((v, i) => Math.round(mix(v, b[i]))) : a + (b - a) * k);
+  const of = (key) => mix(from[key], next[key]);
+  return {
+    top: of("top"),
+    bottom: of("bottom"),
+    ambient: of("ambient"),
+    sun: of("sun"),
+    beam: of("beam"),
+    lamps: of("lamps"),
+    night: hour >= 20 || hour < 6,
+  };
 }
 
 // Doors along the back wall (y = -1 visually), one per other channel.
@@ -136,6 +197,13 @@ export function doorSlots(count) {
   const start = Math.max(1, COLS - 2 - (count - 1) * 2);
   for (let i = 0; i < count; i++) out.push({ x: start + i * 2, y: 0 });
   return out;
+}
+
+/** Where the sign hangs on the back wall: between the shelf and the first door. Null if there is no room. */
+export function boardSpan(doors) {
+  const from = 3.5;
+  const to = Math.min(7.4, ...doors.map((d) => d.x - 0.4));
+  return to - from >= 1.8 ? { from, to } : null;
 }
 
 /** @param {{ members: any[], furniture?: any[], doors?: any[] }} room */

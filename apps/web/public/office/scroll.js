@@ -19,6 +19,11 @@ export function scrollThread() {
 
 export function pinBottom() {
   const jump = els.jumpLatest;
+  if (els.log?.querySelector(".thread-empty")) {
+    els.thread.scrollTop = 0;
+    if (jump) jump.hidden = true;
+    return;
+  }
   if (!nearBottom() && els.thread?.scrollTop > 0) {
     if (jump) jump.hidden = false;
     return;
