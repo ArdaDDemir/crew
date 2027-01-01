@@ -32,19 +32,20 @@ test("resolveAsk always persists the fingerprint of the ask itself", async () =>
   const cwd = await mkdtemp(join(tmpdir(), "crew-host-"));
   const host = createHost({ cwd, provider: new ScriptedProvider([]) });
   let decided = "";
+  const args = { path: "src/a.ts", old_text: "", new_text: "a long file" };
   host.asks.set("a1", {
     botId: "coder",
     thread: { kind: "channel", id: "landing" },
-    run: { stopped: false },
+    job: { stop: new AbortController() },
     tool: "apply_patch",
-    args: { path: "src/a.ts", old_text: "", new_text: "a long file" },
+    args,
     resolve: (d) => {
       decided = d;
     },
   });
-  // every window can draw the question from this
+  // every window can draw the question from this, with what would change
   expect(snapshot(host).asks).toEqual([
-    { id: "a1", kind: "channel", threadId: "landing", botId: "coder", tool: "apply_patch", args: { path: "src/a.ts" } },
+    { id: "a1", kind: "channel", threadId: "landing", botId: "coder", tool: "apply_patch", args, by: undefined },
   ]);
   expect(watchPayload(host).asks).toEqual(["a1"]);
   expect(() => resolveAsk(host, "allow", "other")).toThrow("no longer waiting");

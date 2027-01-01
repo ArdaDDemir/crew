@@ -6,7 +6,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [`do
 
 ### Changed
 
-- The card of a question shows what would change, and everything else that goes to the tool.
+- The card of a question shows what would change, and everything else that goes to the tool. In the terminal and on Discord it does too, where a long command was cut without a word.
+- On Discord only your own account can press Allow and Always. Map it to `human` in `discord.json`. The person who asked can press Deny.
+- A job from an invited person asks you before it changes a file or runs a command, in every room. The question says whose job it is.
 - In `supervised` and `auto`, people ask before they change their own soul and skills.
 - The people's browser keeps its sign-ins in your home folder. They have to sign in once more, and you can delete the old `.crew/browser` in your projects.
 
@@ -14,6 +16,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [`do
 
 - **Crew did not open without an API key**, although Settings is the place to add one. Now it opens, and says what is missing when you give the first job.
 - Links in messages did nothing in Crew.exe. They open in your browser, and show their address when you point at them.
+- When you and an invited person had a job at the same time, Stop could end the wrong one, and the questions of one job were answered with no when the other one ended.
+- A Discord message that failed could end the office.
 - Crew.exe lost its office when the engine printed a second line. Discord did that as soon as it was connected.
 
 ### Security
@@ -31,6 +35,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [`do
 - Crew puts a `.gitignore` into `.crew/`. Before, `git add -A` could publish your private chats, your key, and the sign-ins of the people's browser.
 - On Linux and macOS, a link in the place of a log could make Crew write into your `.bashrc`. Settings and logs can now be read only by your account.
 - **The office page loads nothing from elsewhere and cannot be framed.** Another page on your computer could put it into an invisible frame and let you click Allow ([ADR-0081](docs/adr/0081-the-office-shows-only-itself.md)).
+- **Only you say yes.** In a room with `auto-accept`, an invited person could have any command run on your computer, and you were not asked. On Discord, whoever wrote last could press Allow, also a stranger ([ADR-0082](docs/adr/0082-only-you-say-yes.md)).
+- Characters that hide or turn text around appear as their number in questions and in the terminal, so a command cannot look like another one.
 - The window of Crew.exe stays on the office, and the page may ask Crew.exe only for what it uses. Eight Rust packages with known holes are updated or gone.
 
 ## [0.18.0] - 2027-01-01

@@ -530,3 +530,21 @@ test("your own commands need no `crew trust`, also an answer that is kept", asyn
   await cli(cwd, ["mode", "human__coder", "full-access"]);
   expect((await cli(cwd, ["trust"])).stdout).toBe("nothing waits for your OK\n");
 });
+
+test("the question shows all that a tool gets, and nothing that people write can hide it", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "crew-cli-"));
+  await setupLanding(cwd);
+  await cli(cwd, ["mode", "landing", "supervised"]);
+  const command = `echo ${"x".repeat(400)}; rm -rf .`;
+  let round = 0;
+  const provider: Provider = {
+    async *complete() {
+      if (round++ === 0) yield { type: "tool-call", id: "1", name: "shell", arguments: JSON.stringify({ command }) };
+      else yield { type: "text-delta", text: "all \u001b[8mdone" }; // from there on, a terminal hides the text
+      yield { type: "done" };
+    },
+  };
+  const { stdout } = await cli(cwd, ["say", "landing", "go"], { provider, readLine: async () => "n" });
+  expect(stdout).toContain(`@lead wants to use shell.\n  command: ${command}\nAllow? [y/N/always] `);
+  expect(stdout).toContain("all \\u001b[8mdone");
+});

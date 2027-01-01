@@ -46,7 +46,7 @@ The link that Crew prints makes you the owner. Someone you invited pastes their 
 
 Links in messages open in your own browser. Point at one to see where it goes.
 
-Settings → General: Create invite (token once). Revoke. Invited people write in the rooms, have private chats of their own, and can deny a question. They do not see your private chats or Settings, and only you can allow a question.
+Settings → General: Create invite (token once). Revoke. Invited people write in the rooms, have private chats of their own, and can deny a question. They do not see your private chats or Settings. Before one of their jobs changes a file or runs a command, you are asked, in every room.
 
 ## Composer
 

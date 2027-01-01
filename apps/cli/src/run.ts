@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { stdin as stdinStream, stdout as stdoutStream } from "node:process";
 import { join } from "node:path";
 import {
+  askText,
   dispatchChannelPost,
   dispatchDm,
   dmThreadId,
@@ -19,6 +20,7 @@ import {
   rememberAlways,
   type ReviewFn,
   type ThreadRef,
+  visible,
 } from "@crew/core";
 import { JsonlEventStore } from "@crew/store-jsonl";
 import { FolderWatch } from "@crew/workspace-fs";
@@ -272,13 +274,11 @@ function readOptionalFile(path: string | undefined): string | undefined {
 }
 
 function defaultAsk(io: Io, at: Project, yes: boolean): AskFn {
-  return async ({ tool, args }) => {
+  return async ({ tool, args, botId }) => {
     if (yes) return "allow";
     if (matchesAlways(agreedRules(at), tool, args)) return "allow";
     if (!io.readLine) return "deny";
-    io.writeOut(
-      `allow ${tool} ${JSON.stringify(args).slice(0, 200)}? [y/N/always] `,
-    );
+    io.writeOut(`@${botId} wants to use ${tool}.\n${askText(tool, args).replace(/^/gm, "  ")}\nAllow? [y/N/always] `);
     const answer = (await io.readLine())?.trim().toLowerCase() ?? "n";
     if (answer === "always") {
       ownChange(at, () => rememberAlways(crewRoot(at.cwd), tool, args));
@@ -301,9 +301,15 @@ async function defaultReadLine(): Promise<string | null> {
 
 export async function runCli(
   argv: string[],
-  io: Io,
+  terminal: Io,
   deps: CliDeps = {},
 ): Promise<number> {
+  // what people write can have codes in it that hide or rewrite what the terminal shows
+  const io: Io = {
+    ...terminal,
+    writeOut: (text) => terminal.writeOut(visible(text)),
+    writeErr: (text) => terminal.writeErr(visible(text)),
+  };
   const yes = argv.includes("--yes");
   const globalFlag = argv.includes("--global");
   const showThinking = argv.includes("--thinking");

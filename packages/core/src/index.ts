@@ -59,6 +59,7 @@ export {
   stricterMode,
   toolKind,
 } from "./permissions";
+export { askText, visible, visibleArgs } from "./ask-text";
 export { runBotTurn, type AskFn, type ReviewFn, type Tool } from "./turn";
 export {
   buildTurnReceipt,

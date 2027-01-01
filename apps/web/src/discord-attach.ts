@@ -3,7 +3,7 @@ import { loadDiscordConfig, snowflakeForHuman } from "../../discord/src/config";
 import { sendDiscordUserDm } from "../../discord/src/rest";
 import { createDiscordQueue } from "../../discord/src/queue";
 import { resolveAsk, sayChannel, sendDm, type Host } from "./host";
-import { waiting } from "./project-trust";
+import { ownChange, waiting } from "./project-trust";
 
 const LOOK_MS = 1000;
 
@@ -53,7 +53,7 @@ export async function attachDiscordHost(
       botName: (id) => host.workspace.getBot(id)?.name ?? id,
       onAskDecision: ({ decision, askId }) => {
         try {
-          resolveAsk(host, decision, askId);
+          ownChange(host, () => resolveAsk(host, decision, askId)); // only the owner can say Always
           return true;
         } catch {
           return false; // answered elsewhere, or the run ended

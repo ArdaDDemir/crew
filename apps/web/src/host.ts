@@ -33,6 +33,7 @@ import {
   type Provider,
   type ReviewFn,
   type ThreadRef,
+  visibleArgs,
   type Tool,
   type TurnReceipt,
   type ChangedFile,
@@ -65,7 +66,7 @@ import { dmModeOf, ensureDmMode, loadDmPrefs, saveDmPrefs, setDmMode } from "./d
 import { listAccounts, opencodeEnvs } from "./accounts";
 import { bindHarness, failing } from "./harness";
 import { HttpError } from "./http";
-import { maySee, OWNER, type Viewer } from "./humans";
+import { loadHumans, maySee, OWNER, type Viewer } from "./humans";
 import { loadMcp, parseMcpBody, saveMcp, type McpFile, type McpServer } from "./mcp";
 import { collectMcpSessions, type McpRpc } from "./mcp-client";
 import { newOfficeKey } from "./office-key";
@@ -109,12 +110,8 @@ export type Host = {
   harnessRun?: HarnessRunner;
   mcpConnect?: (server: McpServer) => McpRpc;
   onHumanDm?: (row: { humanId: string; text: string; threadId: string }) => Promise<void>;
-  run?: {
-    stopped: boolean;
-    abort?: AbortController;
-    /** The invited person who started it. Undefined is the owner. */
-    humanId?: string;
-  };
+  /** The jobs that are going on. You and an invited person can each have one. */
+  jobs: Set<Job>;
   /** Asks waiting for a person, by id. People work in parallel, so there can be several. */
   asks: Map<string, PendingAsk>;
 };
@@ -138,11 +135,18 @@ export type OnAsk = (
   askId: string,
 ) => void;
 
+/** A message, and all the turns that it wakes. */
+type Job = {
+  stop: AbortController;
+  /** The invited person who started it. Undefined is the owner. */
+  humanId?: string;
+};
+
 type PendingAsk = {
   botId: string;
   thread: ThreadRef;
-  /** Stop denies only the questions of the run it stops. */
-  run: NonNullable<Host["run"]>;
+  /** Stop denies only the questions of the job it stops. */
+  job: Job;
   tool: string;
   args: Record<string, unknown>;
   resolve: (decision: AskDecision) => void;
@@ -190,6 +194,7 @@ export function createHost(input: {
     provider,
     live: !input.provider,
     asksHuman: input.asksHuman ?? !input.provider,
+    jobs: new Set(),
     asks: new Map(),
     grokRun: input.grokRun,
     harnessRun: input.harnessRun ?? input.grokRun,
@@ -218,11 +223,11 @@ export function agreeTo(host: Host, ids: string[]) {
   return { powers };
 }
 
-async function withMcpTools<T>(host: Host, fn: (tools: Tool[]) => Promise<T>): Promise<T> {
+async function withMcpTools<T>(host: Host, job: Job, fn: (tools: Tool[]) => Promise<T>): Promise<T> {
   const mcp = await collectMcpSessions({
     servers: loadMcp(host.cwd).servers,
     cwd: host.cwd,
-    signal: host.run?.abort?.signal,
+    signal: job.stop.signal,
     connect: host.mcpConnect,
   });
   try {
@@ -311,14 +316,17 @@ function postedCounts(host: Host, sees: (thread: ThreadRef) => boolean): Record<
 
 /** The questions nobody has answered yet, so any window can show them, also after a reload. */
 function pendingAsks(host: Host, sees: (thread: ThreadRef) => boolean) {
+  const { humans } = loadHumans(host.cwd);
   const open = [...host.asks].filter(([, ask]) => sees(ask.thread));
-  return open.map(([id, { botId, tool, args, thread }]) => ({
+  return open.map(([id, { botId, tool, args, thread, job }]) => ({
     id,
     kind: thread.kind,
     threadId: thread.id,
     botId,
     tool,
-    args: tool === "apply_patch" ? { path: args.path } : args,
+    args: visibleArgs(args),
+    /** The invited person whose job it is. */
+    by: humans.find((human) => human.id === job.humanId)?.handle ?? job.humanId,
   }));
 }
 
@@ -414,7 +422,7 @@ export function roomView(host: Host, me: Viewer) {
       icon: ch.icon ?? "#",
       leadBotId: ch.leadBotId ?? null,
       memberBotIds: ch.memberBotIds,
-      permissionMode: ch.permissionMode,
+      permissionMode: me.owner ? ch.permissionMode : GUEST_MODE,
       brief: firstLine(ch.context),
     })),
     bots: host.workspace.listBots().map((b) => ({
@@ -461,7 +469,7 @@ export function roomView(host: Host, me: Viewer) {
             lastTs: last?.ts ?? events[events.length - 1]?.ts ?? "",
             posted: events.filter((e) => e.type === "message.posted").length,
             archived: archived.has(t.id),
-            permissionMode: dmModeOf(prefs, t.id, host.cfg.defaultPermissionMode),
+            permissionMode: me.owner ? dmModeOf(prefs, t.id, host.cfg.defaultPermissionMode) : GUEST_MODE,
           };
         })
         .sort((x, y) => String(y.lastTs).localeCompare(String(x.lastTs)));
@@ -607,7 +615,7 @@ export function readThread(
     .filter(Boolean);
 }
 
-function harnessBind(host: Host, botId: string, mode: CrewPermissionMode) {
+function harnessBind(host: Host, job: Job, botId: string, mode: CrewPermissionMode) {
   const bot = host.workspace.getBot(botId);
   const own = Boolean(bot?.harness);
   return bindHarness({
@@ -619,33 +627,69 @@ function harnessBind(host: Host, botId: string, mode: CrewPermissionMode) {
     account: own ? bot?.harnessAccount : null,
     mode,
     run: host.harnessRun ?? host.grokRun,
-    signal: host.run?.abort?.signal,
+    signal: job.stop.signal,
   });
 }
 
 function waitForHuman(
   host: Host,
+  job: Job,
   thread: ThreadRef,
   botId: string,
   tool: string,
   args: Record<string, unknown>,
   onAsk?: OnAsk,
 ): Promise<AskDecision> {
-  const { run } = host;
-  if (!run) return Promise.resolve("deny");
   const askId = crypto.randomUUID();
   return new Promise((resolve) => {
-    host.asks.set(askId, { botId, tool, args, thread, run, resolve });
-    onAsk?.(botId, tool, args, askId);
+    host.asks.set(askId, { botId, tool, args, thread, job, resolve });
+    onAsk?.(botId, tool, visibleArgs(args), askId);
   });
 }
 
-function askIn(host: Host, thread: ThreadRef, onAsk?: OnAsk): AskFn {
+function askIn(host: Host, job: Job, thread: ThreadRef, onAsk?: OnAsk): AskFn {
   return async ({ tool, args, botId }) => {
-    if (host.run?.stopped) return "deny";
+    if (job.stop.signal.aborted) return "deny";
     if (!host.asksHuman) return "allow";
     if (matchesAlways(agreedRules(host), tool, args)) return "allow";
-    return await waitForHuman(host, thread, botId ?? "", tool, args, onAsk);
+    return await waitForHuman(host, job, thread, botId ?? "", tool, args, onAsk);
+  };
+}
+
+/** What an invited person starts asks the owner first, whatever the mode of the room (ADR-0082). */
+const GUEST_MODE: PermissionMode = "supervised";
+
+/** Does one job. What happens to it leaves the other jobs alone. */
+async function doJob<T>(host: Host, humanId: string | undefined, work: (job: Job) => Promise<T>): Promise<T> {
+  mustBeAgreed(host);
+  const job: Job = { stop: new AbortController(), humanId };
+  host.jobs.add(job);
+  try {
+    return await work(job);
+  } finally {
+    host.jobs.delete(job);
+  }
+}
+
+/** What the turns of a job get, in a room and in a private chat. */
+function turnsOf(host: Host, job: Job, thread: ThreadRef, tools: Tool[], onAsk?: OnAsk) {
+  return {
+    store: host.store,
+    workspace: host.workspace,
+    provider: host.provider,
+    providerForBot: (botId: string, mode: CrewPermissionMode) => harnessBind(host, job, botId, mode),
+    permissionModeFor: ({ kind, id }: ThreadRef) => (job.humanId ? GUEST_MODE : resolveThreadMode(host, kind, id)),
+    tools,
+    model: host.model,
+    fallbackModel: host.fallbackModel,
+    workspaceRoot: host.cwd,
+    ask: askIn(host, job, thread, onAsk),
+    ...bindReview(host),
+    turnGapMs: 0,
+    rateLimitGapMs: host.live ? 8000 : 0,
+    shouldStop: () => job.stop.signal.aborted,
+    disk: host.disk,
+    ...clock(),
   };
 }
 
@@ -662,57 +706,34 @@ export async function sayChannel(
 ) {
   const channel = host.workspace.getChannel(channelId);
   if (!channel) throw new Error(`unknown channel: ${channelId}`);
-  mustBeAgreed(host);
-  host.run = { stopped: false, abort: new AbortController(), humanId };
-  const ask = askIn(host, { kind: "channel", id: channelId }, onAsk);
-  try {
-    return await withMcpTools(host, (tools) =>
+  const thread: ThreadRef = { kind: "channel", id: channelId };
+  return await doJob(host, humanId, (job) =>
+    withMcpTools(host, job, (tools) =>
       dispatchChannelPost({
-      store: host.store,
-      workspace: host.workspace,
-      provider: host.provider,
-      providerForBot: (botId, mode) => harnessBind(host, botId, mode),
-      permissionModeFor: (thread) => resolveThreadMode(host, thread.kind, thread.id),
-      tools,
-      model: host.model,
-      fallbackModel: host.fallbackModel,
-      workspaceRoot: host.cwd,
-      ask,
-      ...bindReview(host),
-      turnGapMs: 0,
-      rateLimitGapMs: host.live ? 8000 : 0,
-      shouldStop: () => {
-        if (host.run?.stopped) host.run.abort?.abort();
-        return Boolean(host.run?.stopped);
-      },
-      onEvent,
-      onStatus,
-      onToolDone,
-      onReceipt,
-      disk: host.disk,
-      channelId,
-      text,
-      humanId,
-      onHumanDm: host.onHumanDm,
-      ...clock(),
-    }),
-    );
-  } finally {
-    host.run = undefined;
-  }
+        ...turnsOf(host, job, thread, tools, onAsk),
+        onEvent,
+        onStatus,
+        onToolDone,
+        onReceipt,
+        channelId,
+        text,
+        humanId,
+        onHumanDm: host.onHumanDm,
+      }),
+    ),
+  );
 }
 
-/** A guest stops only what they started. Without `guestId` it is the owner who asks. */
+/** A guest stops only what they started. Without `guestId` it is the owner who asks, and everything stops. */
 export function stopRun(host: Host, guestId?: string) {
-  if (!host.run || (guestId && host.run.humanId !== guestId)) return { stopped: false };
-  host.run.stopped = true;
-  host.run.abort?.abort();
+  const jobs = [...host.jobs].filter((job) => !guestId || job.humanId === guestId);
+  for (const job of jobs) job.stop.abort();
   for (const [id, ask] of host.asks) {
-    if (ask.run !== host.run) continue;
+    if (!jobs.includes(ask.job)) continue;
     host.asks.delete(id);
     ask.resolve("deny");
   }
-  return { stopped: true };
+  return { stopped: jobs.length > 0 };
 }
 
 export function resolveAsk(host: Host, decision: string, askId: string) {
@@ -949,51 +970,26 @@ export async function sendDm(
   onToolDone?: (row: { botId: string; name: string; output: string }) => void,
   onReceipt?: (row: { id: string; botId: string } & TurnReceipt) => void,
 ) {
-  mustBeAgreed(host);
-  const previous = host.run;
-  host.run = { stopped: false, abort: new AbortController(), humanId };
   const fromParty = party(from, from === "human" || from === "you" ? humanId : undefined);
   const toParty = party(to, to === "human" || to === "you" ? humanId : undefined);
   const tid = threadId?.trim() || dmThreadId(fromParty, toParty);
-  const existed = host.store.read({ kind: "dm", id: tid }).length > 0;
-  if (!existed) rememberDmMode(host, tid);
-  const ask = askIn(host, { kind: "dm", id: tid }, onAsk);
-  let result: Awaited<ReturnType<typeof dispatchDm>>;
-  try {
-    result = await withMcpTools(host, (tools) =>
+  const thread: ThreadRef = { kind: "dm", id: tid };
+  const result = await doJob(host, humanId, (job) => {
+    if (!host.store.read(thread).length) rememberDmMode(host, tid);
+    return withMcpTools(host, job, (tools) =>
       dispatchDm({
-      store: host.store,
-      workspace: host.workspace,
-      provider: host.provider,
-      providerForBot: (botId, mode) => harnessBind(host, botId, mode),
-      tools,
-      model: host.model,
-      fallbackModel: host.fallbackModel,
-      workspaceRoot: host.cwd,
-      ask,
-      ...bindReview(host),
-      turnGapMs: 0,
-      rateLimitGapMs: host.live ? 8000 : 0,
-      permissionModeFor: (thread) => resolveThreadMode(host, thread.kind, thread.id),
-      shouldStop: () => {
-        if (host.run?.stopped) host.run.abort?.abort();
-        return Boolean(host.run?.stopped);
-      },
-      onEvent,
-      onStatus,
-      onToolDone,
-      onReceipt,
-      disk: host.disk,
-      from: fromParty,
-      to: toParty,
-      text,
-      threadId: threadId || undefined,
-      ...clock(),
-    }),
+        ...turnsOf(host, job, thread, tools, onAsk),
+        onEvent,
+        onStatus,
+        onToolDone,
+        onReceipt,
+        from: fromParty,
+        to: toParty,
+        text,
+        threadId: threadId || undefined,
+      }),
     );
-  } finally {
-    host.run = previous;
-  }
+  });
   if (from === "human") {
     try {
       const parsed = parseDmThreadId(result.threadId);

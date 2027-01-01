@@ -247,6 +247,17 @@ test("a room that a person makes in an allowed way does not stop the office", as
   expect(await open()).toEqual([]);
 });
 
+test("the list says which Discord accounts count as you", () => {
+  const at = downloaded();
+  const humans = { "11": "human", "22": "ada", "33": "ada" };
+  put(at.cwd, "discord.json", { guildId: "9", channels: { "8": "landing" }, humans });
+  const lines = waiting(at).filter((power) => power.heading === "Others who may give them work");
+  expect(lines.map((power) => power.text)).toEqual([
+    "From Discord server 9: ada (with the token in DISCORD_BOT_TOKEN)",
+    "Discord account 11 counts as you, and may allow commands on this computer",
+  ]);
+});
+
 test("Discord is not connected before the owner agrees to who may write from there", async () => {
   const at = downloaded();
   put(at.cwd, "discord.json", { guildId: "42", humans: { "77": "mallory" }, channels: { "88": "start" } });

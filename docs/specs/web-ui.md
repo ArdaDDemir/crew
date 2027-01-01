@@ -18,7 +18,7 @@ Every answer, also an error, has the headers of `guard.ts` (`ADR-0081`). The con
 |---|---|---|
 | GET | `/api/health` | `{ ok: true, version }` |
 | GET | `/api/who` | `{ id, handle, owner }`. The key gives `{ id: "human", handle: "owner", owner: true }`, an invite that person |
-| GET | `/api/bootstrap` | `me` (as in `/api/who`), `version`, `updateUrl`, channels (`brief` = first CONTEXT.md line, ≤80 chars), bots (`harness` / `harnessModel` / `effort`), DMs, posted counts, `asks` (open permission questions `{ id, kind, threadId, botId, tool, args }`, `ADR-0071`), allowed models, `providers`, `providerCards`, `defaultPermissionMode`, `autoCompact`, `reviewerModel`, `cwd`. Invited people get `me`, `version`, `keep`, `posted`, `asks`, channels, bots, and their own DMs |
+| GET | `/api/bootstrap` | `me` (as in `/api/who`), `version`, `updateUrl`, channels (`brief` = first CONTEXT.md line, ≤80 chars), bots (`harness` / `harnessModel` / `effort`), DMs, posted counts, `asks` (open permission questions `{ id, kind, threadId, botId, tool, args, by }`, `by` is the handle of the invited person whose job it is, `ADR-0071`, `ADR-0082`), allowed models, `providers`, `providerCards`, `defaultPermissionMode`, `autoCompact`, `reviewerModel`, `cwd`. Invited people get `me`, `version`, `keep`, `posted`, `asks`, channels, bots, and their own DMs |
 | POST | `/api/trust` | `{ ids }`: the owner agrees to these lines. Returns `{ powers }`, what still waits. Bootstrap has `powers` `[{ id, heading, text }]` and `agreedBefore` for the owner (`ADR-0078`). While `powers` is not empty, `/api/say`, `/api/dm`, `/api/mcp/tools`, `/api/providers/health`, `/api/providers/models`, and what looks at or signs in a CLI account answer 403 |
 | GET | `/api/thread?kind&id` | messages / thinking / tools / receipts / shortened errors. `replay=1` adds `start`, `end`, and `ask` `{ botId, tool, args, allowed, reviewer }` rows (`ADR-0072`). Verbose tools may include `shot` (`.crew/browser/shots/*.png`) |
 | GET | `/api/shot` | `?path=.crew/browser/shots/<file>.png` only. PNG. `..` and other paths 403 |
@@ -28,7 +28,7 @@ Every answer, also an error, has the headers of `guard.ts` (`ADR-0081`). The con
 | POST | `/api/humans/revoke` | `{ id }` clears `inviteHash`. Person row stays |
 | POST | `/api/dm` | human or watch replay (`threadId` optional) |
 | POST | `/api/dm/new` | extra chat with a person (`human__<bot>__t…`; `user__<guest>__<bot>__t…` for an invited person) |
-| POST | `/api/stop` | halt in-flight dispatch. An invited person halts only what they started |
+| POST | `/api/stop` | halts every job. An invited person halts only their own |
 | GET | `/api/watch` | SSE, read with `fetch` because `EventSource` cannot send the key. `{ posted, asks, dms, botIds, channelIds }`, for the owner also `powers`. `asks` and `powers` are ids |
 | GET/PATCH/DELETE | `/api/channel/:id` | detail, update (incl. folders, mode), delete (JSONL stays) |
 | GET/PATCH/DELETE | `/api/bot/:id` | detail, update, delete |

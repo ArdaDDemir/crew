@@ -23,6 +23,10 @@ A note that a person sends from a room with `dm_send` is answered in the stricte
 
 `read`, `list_dir`, and `apply_patch` decide by the file that is really opened: links, junctions, and short names (`ENV~1`) are followed first (`realPlace`, `ADR-0079`). The card, the Always rule, and the access use that path. In the project it is relative. An absolute path on a card is a file outside this project, and asks in every mode. A path on another computer (`\\server\share`) is not looked at before the answer.
 
+## Invited people
+
+A job from an invited person, in the office or on Discord, is `supervised` in every room and in their private chats (`GUEST_MODE`, `ADR-0082`). An Always rule still counts. People who work with a CLI do such a job through OpenRouter, because a CLI cannot ask. Only the owner can allow or say Always. Someone who sees the question may deny it.
+
 ## Hard denials (all modes)
 
 - `.env`, `.env.*`, SSH keys, and files with passwords (`.git-credentials`, `.netrc`, `.pgpass`, `*.pfx`, …)
@@ -41,8 +45,10 @@ A note that a person sends from a room with `dm_send` is answered in the stricte
 
 Tool executor does not read stdin.
 
+A question shows all that the tool gets: the card on the page, the terminal, and Discord (`askText`, `visibleArgs` in `packages/core/src/ask-text.ts`, `ADR-0082`). Control and format characters appear as their number. Discord has room for 1700 characters. A longer question has only Deny there.
+
 1. Policy says ask → emit `permission.asked`
-2. Driving adapter (CLI or web) collects yes / no / always
+2. Driving adapter (CLI, web, or Discord) collects yes / no / always
 3. `permission.resolved`
 4. Continue or skip with a tool error result to the model
 

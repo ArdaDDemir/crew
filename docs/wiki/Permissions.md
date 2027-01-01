@@ -23,6 +23,12 @@ Crew decides by the file that is really opened. If a folder in the project is a 
 
 These rules are for the file tools. A command runs as you and can read and write everything that you can, so use **supervised** for work that you do not trust.
 
+## Invited people
+
+Whatever the mode of a room, a job from an invited person asks you before it changes a file or runs a command. The question says whose job it is. Only you can allow it.
+
+What they wrote stays in the room, and people read it in your next job there. So set a room that you share to **supervised**.
+
 ## Keys
 
 Commands, MCP servers, and CLIs do not get Crew's API key. If a tool prints a secret that Crew knows, from `.env` or the settings of an MCP server for example, the model and the log get `[hidden by Crew]` in its place. That does not stop a command that sends a secret away on purpose.

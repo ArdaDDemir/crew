@@ -26,6 +26,9 @@ export function askLabel(tool, args) {
   return `${verb} ${path}${/^([a-z]:|[\\/])/i.test(path) ? ", outside this project" : ""}`;
 }
 
+/** Whose job it is, if it is not yours. */
+const fromWhom = ({ by }) => (by ? `. The job is from ${by}.` : "");
+
 /** What the sentence on the card leaves out. Nobody should have to allow words they cannot read. */
 function askText(tool, { path, command, ...rest }) {
   const marked = (sign, text) => (text ? String(text).split("\n").map((line) => sign + line) : []);
@@ -69,6 +72,7 @@ function askCard(ask) {
   // what runs on this computer is the owner's decision
   if (isGuest()) label.textContent += ". The owner has to allow it.";
   else {
+    label.textContent += fromWhom(ask);
     button("allow", "primary", ico("check"), "Allow");
     button("always", "ghost", "Always");
   }
@@ -112,10 +116,10 @@ export function syncAsks() {
     }
   });
   tellWaiting(
-    asks.map(({ id, botId, tool, args }) => ({
-      id,
-      title: `${displayName(botId)} is waiting for you`,
-      body: `Wants to ${askLabel(tool, args)}`,
+    asks.map((ask) => ({
+      id: ask.id,
+      title: `${displayName(ask.botId)} is waiting for you`,
+      body: `Wants to ${askLabel(ask.tool, ask.args)}${fromWhom(ask)}`,
     })),
   );
 }

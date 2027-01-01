@@ -164,7 +164,7 @@ test("an invited person may say no to a question, but only you say yes", async (
   const dana = await invite(room, "dana");
   const answers: string[] = [];
   const wait = (id: string, thread: { kind: "channel" | "dm"; id: string }) =>
-    room.host.asks.set(id, { botId: "coder", tool: "shell", args: { command: "x" }, thread, run: { stopped: false }, resolve: (d) => answers.push(`${id} ${d}`) });
+    room.host.asks.set(id, { botId: "coder", tool: "shell", args: { command: "x" }, thread, job: { stop: new AbortController() }, resolve: (d) => answers.push(`${id} ${d}`) });
   wait("a", { kind: "channel", id: "landing" });
   wait("b", { kind: "channel", id: "landing" });
   wait("c", { kind: "dm", id: "human__coder" });

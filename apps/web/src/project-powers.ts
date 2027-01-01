@@ -5,7 +5,7 @@
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { loadAlways, parseDmThreadId, type AlwaysRule } from "@crew/core";
+import { loadAlways, OWNER_HUMAN_ID, parseDmThreadId, visible, type AlwaysRule } from "@crew/core";
 import { FsWorkspace } from "@crew/workspace-fs";
 import { loadDiscordConfig } from "../../discord/src/config";
 import { maskKey, projectConfigPath, readConfigFile } from "./config";
@@ -54,13 +54,8 @@ const CLI_FILES: Record<HarnessId, string[]> = {
 
 const sha = (text: string) => createHash("sha256").update(text, "utf8").digest("hex");
 
-/** Characters that move the cursor or turn the text around can hide a part of a line. */
-function plain(text: string): string {
-  return text.replace(
-    /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g,
-    (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
-  );
-}
+/** One line, and nothing in it is hidden. */
+const plain = (text: string) => visible(text, "");
 
 const quoted = (arg: string) => (/^$|\s/.test(arg) ? JSON.stringify(arg) : arg);
 
@@ -168,8 +163,13 @@ export function projectPowers(cwd: string): Power[] {
   }
   const discord = loadDiscordConfig(cwd);
   if (discord) {
-    const names = [...new Set(Object.values(discord.humans))].join(", ") || "nobody yet";
-    add("guests", `From Discord server ${discord.guildId}: ${names} (with the token in ${discord.tokenEnv})`, discord);
+    const accounts = Object.entries(discord.humans);
+    const names = new Set(accounts.map(([, id]) => id).filter((id) => id !== OWNER_HUMAN_ID));
+    const who = [...names].join(", ") || "nobody yet";
+    add("guests", `From Discord server ${discord.guildId}: ${who} (with the token in ${discord.tokenEnv})`, discord);
+    for (const [account, id] of accounts) {
+      if (id === OWNER_HUMAN_ID) add("guests", `Discord account ${account} counts as you, and may allow commands on this computer`);
+    }
   }
 
   // one line for all: after you agree, the project may add people and change what they are told

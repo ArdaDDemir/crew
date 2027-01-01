@@ -38,7 +38,7 @@ crew serve [--port N] [--cwd DIR] [--hostname 127.0.0.1] [--cors ORIGIN]
 
 `--bots` is the membership list. The human is always included. `--soul FILE` writes `SOUL.md`. Human `crew skill add` may write onto any bot; agents still use `skill_acquire` (copy or self-write only).
 
-`say` / `dm` / `open` call OpenRouter when `OPENROUTER_API_KEY` is set. `--yes` allows asked tools for that process. `always` at a prompt writes `.crew/permissions.json` (`ADR-0018`).
+`say` / `dm` / `open` call OpenRouter when `OPENROUTER_API_KEY` is set. `--yes` allows asked tools for that process. `always` at a prompt writes `.crew/permissions.json` (`ADR-0018`). A question shows all that the tool gets. Control codes in what people write, and in files, are printed as their number, so they cannot change the terminal (`ADR-0082`).
 
 Default live output is the channel account only (`→ bot → model` then `bot: …`). Desk work is hidden:
 

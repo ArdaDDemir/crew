@@ -113,7 +113,6 @@ test("without its link the page is locked, and the link opens it in every tab", 
 
 test("an invited person gets a page of their own: no settings, their own messages, and no Allow", async () => {
   await office(async (page, demo) => {
-    await supervised(demo);
     const { token } = (await (await demo.call("/api/humans", { method: "POST", body: JSON.stringify({ id: "dana", handle: "Dana" }) })).json()) as { token: string };
     await page.locator("#people .person-row", { hasText: "Lead" }).locator(".add").click();
     await page.getByPlaceholder("Message Lead").fill("only for the owner");
@@ -140,6 +139,9 @@ test("an invited person gets a page of their own: no settings, their own message
     expect(await card(tab).getByRole("button").allTextContents()).toEqual(["Deny"]);
     await page.locator("#channel-list").getByText("Landing").click();
     await page.locator(".msg.bot", { hasText: "dana" }).first().waitFor(); // not "You"
+    await card(page).getByText("The job is from Dana.").waitFor(); // in a room where you are not asked for your own
+    await card(page).getByText("Show what changes").click();
+    await card(page).locator("pre").getByText("+# Pricing").waitFor();
     await card(page).getByRole("button", { name: "Allow" }).click();
     await page.locator(".ask-card", { hasText: "Coder" }).getByRole("button", { name: "Deny" }).click();
     await tab.getByRole("button", { name: /copy\/pricing\.md/ }).waitFor();
@@ -147,6 +149,7 @@ test("an invited person gets a page of their own: no settings, their own message
     await tab.locator("#people .person-row", { hasText: "Coder" }).locator(".add").click();
     await tab.getByPlaceholder("Message Coder").fill("a question from Dana");
     await tab.keyboard.press("Enter");
+    await tab.locator("#pane-0 .ask-card").getByRole("button", { name: "Deny" }).click(); // her private chats ask too
     await tab.locator("#pane-0 .receipt").waitFor();
     await tab.reload();
     await tab.locator("#people .dm-row", { hasText: "a question from Dana" }).first().waitFor({ state: "attached" });
