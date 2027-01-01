@@ -27,6 +27,7 @@ import {
   type Provider,
   type ReviewFn,
   type Tool,
+  type TurnReceipt,
 } from "@crew/core";
 import { JsonlEventStore } from "@crew/store-jsonl";
 import { FsWorkspace } from "@crew/workspace-fs";
@@ -90,6 +91,8 @@ export type Host = {
   cfg: ReturnType<typeof mergeConfig>;
   provider: Provider;
   live: boolean;
+  /** False only for an injected provider that did not opt in, so unit tests never wait for a person. */
+  asksHuman: boolean;
   grokRun?: HarnessRunner;
   harnessRun?: HarnessRunner;
   mcpConnect?: (server: McpServer) => McpRpc;
@@ -97,9 +100,8 @@ export type Host = {
   run?: {
     stopped: boolean;
     abort?: AbortController;
-    resolveAsk?: (decision: "allow" | "deny" | "always") => void;
-    askTool?: string;
-    askArgs?: Record<string, unknown>;
+    /** Asks waiting for a person, by id. People work in parallel, so there can be several. */
+    asks?: Map<string, PendingAsk>;
   };
 };
 
@@ -113,11 +115,27 @@ export type CatalogModel = {
   modality: string;
 };
 
+export type AskDecision = "allow" | "deny" | "always";
+
+export type OnAsk = (
+  botId: string,
+  tool: string,
+  args: Record<string, unknown>,
+  askId: string,
+) => void;
+
+type PendingAsk = {
+  tool: string;
+  args: Record<string, unknown>;
+  resolve: (decision: AskDecision) => void;
+};
+
 export function createHost(input: {
   cwd: string;
   home?: string;
   env?: NodeJS.ProcessEnv;
   provider?: Provider;
+  asksHuman?: boolean;
   tools?: Tool[];
   grokRun?: HarnessRunner;
   harnessRun?: HarnessRunner;
@@ -152,6 +170,7 @@ export function createHost(input: {
     cfg,
     provider,
     live: !input.provider,
+    asksHuman: input.asksHuman ?? !input.provider,
     grokRun: input.grokRun,
     harnessRun: input.harnessRun ?? input.grokRun,
     mcpConnect: input.mcpConnect,
@@ -319,7 +338,7 @@ export function snapshot(host: Host) {
       leadBotId: ch.leadBotId ?? null,
       memberBotIds: ch.memberBotIds,
       permissionMode: ch.permissionMode,
-      brief: channelBrief(ch.context),
+      brief: firstLine(ch.context),
     })),
     bots: host.workspace.listBots().map((b) => ({
       id: b.id,
@@ -330,6 +349,7 @@ export function snapshot(host: Host) {
       harness: b.harness ?? null,
       harnessModel: b.harnessModel ?? null,
       effort: b.effort ?? null,
+      role: roleLine(b),
     })),
     dms: (() => {
       const prefs = loadDmPrefs(host.cwd);
@@ -433,6 +453,10 @@ export function readThread(
           shot,
         };
       }
+      if (event.type === "turn.receipt") {
+        const { botId, files, failed, commands } = event.payload as { botId: string } & TurnReceipt;
+        return { type: "receipt" as const, ts: event.ts, botId, files, failed, commands };
+      }
       if (event.type === "error") {
         return {
           type: "error" as const,
@@ -495,15 +519,33 @@ function harnessBind(host: Host, botId: string, mode: CrewPermissionMode) {
   };
 }
 
+function waitForHuman(
+  host: Host,
+  botId: string,
+  tool: string,
+  args: Record<string, unknown>,
+  onAsk?: OnAsk,
+): Promise<AskDecision> {
+  const { run } = host;
+  if (!run) return Promise.resolve("deny");
+  const askId = crypto.randomUUID();
+  return new Promise((resolve) => {
+    run.asks ??= new Map();
+    run.asks.set(askId, { tool, args, resolve });
+    onAsk?.(botId, tool, args, askId);
+  });
+}
+
 export async function sayChannel(
   host: Host,
   channelId: string,
   text: string,
   onEvent?: (botId: string, event: ChatEvent) => void,
   onStatus?: (message: string) => void,
-  onAsk?: (botId: string, tool: string, args: Record<string, unknown>) => void,
+  onAsk?: OnAsk,
   humanId?: string,
   onToolDone?: (row: { botId: string; name: string; output: string }) => void,
+  onReceipt?: (row: { botId: string } & TurnReceipt) => void,
 ) {
   const channel = host.workspace.getChannel(channelId);
   if (!channel) throw new Error(`unknown channel: ${channelId}`);
@@ -511,16 +553,9 @@ export async function sayChannel(
   const crewDir = join(host.cwd, ".crew");
   const ask: AskFn = async ({ tool, args, botId }) => {
     if (host.run?.stopped) return "deny";
-    if (!host.live) return "allow";
+    if (!host.asksHuman) return "allow";
     if (matchesAlways(loadAlways(crewDir), tool, args)) return "allow";
-    return await new Promise<"allow" | "deny" | "always">((resolve) => {
-      if (host.run) {
-        host.run.resolveAsk = resolve;
-        host.run.askTool = tool;
-        host.run.askArgs = args;
-      }
-      onAsk?.(botId ?? "", tool, args);
-    });
+    return await waitForHuman(host, botId ?? "", tool, args, onAsk);
   };
   try {
     return await withMcpTools(host, (tools) =>
@@ -550,6 +585,7 @@ export async function sayChannel(
       onEvent,
       onStatus,
       onToolDone,
+      onReceipt,
       channelId,
       text,
       humanId,
@@ -566,27 +602,21 @@ export function stopRun(host: Host) {
   if (!host.run) return { stopped: false };
   host.run.stopped = true;
   host.run.abort?.abort();
-  host.run.resolveAsk?.("deny");
-  host.run.resolveAsk = undefined;
+  for (const ask of host.run.asks?.values() ?? []) ask.resolve("deny");
+  host.run.asks?.clear();
   return { stopped: true };
 }
 
-export function resolveAsk(
-  host: Host,
-  decision: string,
-  extra?: { tool?: string; args?: Record<string, unknown> },
-) {
+export function resolveAsk(host: Host, decision: string, askId: string) {
   if (decision !== "allow" && decision !== "deny" && decision !== "always") {
     throw new Error("decision must be allow, deny, or always");
   }
-  if (!host.run?.resolveAsk) throw new Error("no permission pending");
-  if (decision === "always") {
-    const tool = extra?.tool || host.run.askTool;
-    const args = extra?.args ?? host.run.askArgs ?? {};
-    if (tool) rememberAlways(join(host.cwd, ".crew"), tool, args);
-  }
-  host.run.resolveAsk(decision);
-  host.run.resolveAsk = undefined;
+  const ask = host.run?.asks?.get(askId);
+  if (!ask) throw new Error("that request is no longer waiting");
+  // What gets remembered is what was asked, not what the client sends back.
+  if (decision === "always") rememberAlways(join(host.cwd, ".crew"), ask.tool, ask.args);
+  host.run?.asks?.delete(askId);
+  ask.resolve(decision);
   return { decision };
 }
 
@@ -784,9 +814,10 @@ export async function sendDm(
   threadId?: string,
   onEvent?: (botId: string, event: ChatEvent) => void,
   onStatus?: (message: string) => void,
-  onAsk?: (botId: string, tool: string, args: Record<string, unknown>) => void,
+  onAsk?: OnAsk,
   humanId?: string,
   onToolDone?: (row: { botId: string; name: string; output: string }) => void,
+  onReceipt?: (row: { botId: string } & TurnReceipt) => void,
 ) {
   const previous = host.run;
   host.run = { stopped: false, abort: new AbortController() };
@@ -798,16 +829,9 @@ export async function sendDm(
   const crewDir = join(host.cwd, ".crew");
   const ask: AskFn = async ({ tool, args, botId }) => {
     if (host.run?.stopped) return "deny";
-    if (!host.live) return "allow";
+    if (!host.asksHuman) return "allow";
     if (matchesAlways(loadAlways(crewDir), tool, args)) return "allow";
-    return await new Promise<"allow" | "deny" | "always">((resolve) => {
-      if (host.run) {
-        host.run.resolveAsk = resolve;
-        host.run.askTool = tool;
-        host.run.askArgs = args;
-      }
-      onAsk?.(botId ?? "", tool, args);
-    });
+    return await waitForHuman(host, botId ?? "", tool, args, onAsk);
   };
   let result: Awaited<ReturnType<typeof dispatchDm>>;
   try {
@@ -834,6 +858,7 @@ export async function sendDm(
       onEvent,
       onStatus,
       onToolDone,
+      onReceipt,
       from: fromParty,
       to: toParty,
       text,
@@ -962,7 +987,16 @@ function rememberDmMode(host: Host, id: string, isNew: boolean): PermissionMode 
   return dmModeOf(next, id, "auto-accept");
 }
 
-export function channelBrief(context?: string): string {
+/** What a person does, in their own words. Empty until someone writes a soul. */
+function roleLine(bot: { id: string; name: string; soul?: string }): string {
+  const untouched = `You are ${bot.name} (${bot.id}).`; // the text a new SOUL.md starts with
+  const body = (bot.soul ?? "")
+    .split(/\r?\n/)
+    .filter((line) => !/^\s*#/.test(line) && line.trim() !== untouched);
+  return firstLine(body.join("\n"));
+}
+
+export function firstLine(context?: string): string {
   const line =
     (context ?? "")
       .split(/\r?\n/)

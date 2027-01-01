@@ -1,4 +1,4 @@
-import { parseDmThreadId, type ChatEvent } from "@crew/core";
+import { parseDmThreadId, type ChatEvent, type TurnReceipt } from "@crew/core";
 import { loadDmPrefs, parseDmPrefsBody, saveDmPrefs } from "../dm-prefs";
 import {
   attachFiles,
@@ -13,6 +13,7 @@ import {
   shotPathFromOutput,
   stopRun,
   threadDiff,
+  type OnAsk,
 } from "../host";
 import { requiredId, threadKind, type Route, type RouteContext } from "../http";
 import { humanForToken, inviteTokenFrom, loadHumans } from "../humans";
@@ -51,6 +52,8 @@ function say(ctx: RouteContext): Response {
         push({ type: "error", botId, message: event.message });
       } else if (event.type === "reasoning-delta" && body.thinking) {
         push({ type: "thinking", botId, text: event.text });
+      } else if (event.type === "done") {
+        push({ type: "settled", botId });
       } else if (event.type === "tool-call" && body.verbose) {
         push({ type: "tool", botId, name: event.name, args: parseToolArgs(event.arguments) });
       }
@@ -62,9 +65,9 @@ function say(ctx: RouteContext): Response {
         : undefined;
       push({ type: "tool", ...row, args: {}, ...(shot ? { shot } : {}) });
     };
+    const onReceipt = (row: { botId: string } & TurnReceipt) => push({ type: "receipt", ...row });
     const onStatus = (message: string) => push({ type: "status", message });
-    const onAsk = (botId: string, tool: string, args: Record<string, unknown>) =>
-      push({ type: "ask", botId, tool, args });
+    const onAsk: OnAsk = (botId, tool, args, id) => push({ type: "ask", id, botId, tool, args });
 
     if (threadKind(body.kind) === "dm") {
       const to = parseDmThreadId(threadId).right;
@@ -79,6 +82,7 @@ function say(ctx: RouteContext): Response {
         onAsk,
         humanId,
         onToolDone,
+        onReceipt,
       );
       push({
         type: "done",
@@ -97,6 +101,7 @@ function say(ctx: RouteContext): Response {
       onAsk,
       humanId,
       onToolDone,
+      onReceipt,
     );
     push({
       type: "done",
@@ -116,16 +121,8 @@ export const chatRoutes: Route[] = [
     method: "POST",
     path: "/api/permission",
     guest: true,
-    handler: ({ host, body }) => {
-      const { args } = body;
-      return resolveAsk(host, String(body.decision ?? ""), {
-        tool: body.tool === undefined ? undefined : String(body.tool),
-        args:
-          args && typeof args === "object" && !Array.isArray(args)
-            ? (args as Record<string, unknown>)
-            : undefined,
-      });
-    },
+    handler: ({ host, body }) =>
+      resolveAsk(host, String(body.decision ?? ""), requiredId(body.id)),
   },
   { method: "GET", path: "/api/watch", handler: ({ host, req }) => watchStream(host, req) },
 

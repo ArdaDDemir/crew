@@ -177,7 +177,7 @@ test("ask click uses the author of that Discord channel, not the last global mes
     id: "i1",
     token: "t1",
     userId: "aaa",
-    customId: "crew:allow",
+    customId: "crew:allow:a1",
     channelId: "111",
   });
   expect(bodies.some((b) => b.includes("Crew: allow"))).toBe(true);

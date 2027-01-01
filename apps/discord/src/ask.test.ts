@@ -6,32 +6,33 @@ import {
 } from "./ask";
 
 test("ask card has Allow Always Deny custom ids", () => {
-  const body = askCardPayload("coder", "apply_patch", { path: "index.html" });
+  const body = askCardPayload("coder", "apply_patch", { path: "index.html" }, "a1");
   expect(body.content).toMatch(/@coder/);
   expect(body.content).toMatch(/apply_patch/);
   expect(body.content).toMatch(/index.html/);
   const ids = body.components[0]?.components.map((c) => c.custom_id);
-  expect(ids).toEqual(["crew:allow", "crew:always", "crew:deny"]);
+  expect(ids).toEqual(["crew:allow:a1", "crew:always:a1", "crew:deny:a1"]);
 });
 
-test("decisionFromCustomId reads crew allow always deny", () => {
-  expect(decisionFromCustomId("crew:allow")).toBe("allow");
-  expect(decisionFromCustomId("crew:always")).toBe("always");
-  expect(decisionFromCustomId("crew:deny")).toBe("deny");
+test("a button carries the decision and the ask it belongs to", () => {
+  expect(decisionFromCustomId("crew:allow:a1")).toEqual({ decision: "allow", askId: "a1" });
+  expect(decisionFromCustomId("crew:always:a1")).toEqual({ decision: "always", askId: "a1" });
+  expect(decisionFromCustomId("crew:deny:a2")).toEqual({ decision: "deny", askId: "a2" });
+  expect(decisionFromCustomId("crew:allow")).toBeUndefined();
   expect(decisionFromCustomId("nope")).toBeUndefined();
 });
 
 test("ask click only the waking human may decide", () => {
   expect(
     decideAskClick({
-      customId: "crew:allow",
+      customId: "crew:allow:a1",
       clickerId: "222",
       authorId: "222",
     }),
-  ).toBe("allow");
+  ).toEqual({ decision: "allow", askId: "a1" });
   expect(
     decideAskClick({
-      customId: "crew:deny",
+      customId: "crew:deny:a1",
       clickerId: "999",
       authorId: "222",
     }),

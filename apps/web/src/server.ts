@@ -20,6 +20,8 @@ export type ServerOpts = {
   port?: number;
   hostname?: string;
   provider?: Host["provider"];
+  /** Wait for a person on "ask" even with an injected provider. */
+  asksHuman?: boolean;
   publicDir?: string;
   cors?: string;
 };
@@ -69,6 +71,7 @@ export function startServer(opts: ServerOpts = {}) {
     cwd: opts.cwd ?? process.cwd(),
     home: opts.home,
     provider: opts.provider,
+    asksHuman: opts.asksHuman,
   });
   const preferred = opts.port ?? Number(process.env.CREW_UI_PORT ?? 7734);
   const hostname = opts.hostname ?? "127.0.0.1";

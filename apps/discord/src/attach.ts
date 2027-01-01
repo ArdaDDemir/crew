@@ -1,9 +1,9 @@
 import { loadDiscordConfig } from "./config";
-import { handleDiscordInbound, type DiscordDm, type DiscordSay } from "./bridge";
+import { handleDiscordInbound, type DiscordAsk, type DiscordDm, type DiscordSay } from "./bridge";
 import type { DiscordInbound } from "./map";
 import { mapInbound } from "./map";
 import { executeDiscordWebhook } from "./webhook";
-import { askCardPayload, decideAskClick } from "./ask";
+import { askCardPayload, decideAskClick, type AskClick } from "./ask";
 import type { DiscordConnect } from "./live";
 import type { FetchFn } from "./rest";
 import { createDiscordQueue, type DiscordQueue } from "./queue";
@@ -19,7 +19,8 @@ export async function attachDiscord(input: {
   connect?: DiscordConnect;
   fetchFn?: FetchFn;
   queue?: DiscordQueue;
-  onAskDecision?: (decision: "allow" | "deny" | "always") => void;
+  /** False when that request is no longer waiting. */
+  onAskDecision?: (click: AskClick) => boolean;
 }): Promise<{ started: boolean; reason?: string }> {
   const cfg = loadDiscordConfig(input.cwd);
   if (!cfg) return { started: false, reason: "no discord.json" };
@@ -39,10 +40,10 @@ export async function attachDiscord(input: {
     const mapped = mapInbound(cfg, msg);
     const hook = mapped.crewChannelId ? cfg.webhooks[mapped.crewChannelId] : undefined;
     if (msg.channelId && msg.authorId) pendingAuthor.set(msg.channelId, msg.authorId);
-    const onAsk = (botId: string, tool: string, args: Record<string, unknown>) => {
+    const onAsk: DiscordAsk = (botId, tool, args, askId) => {
       queue.enqueue(`channel:${msg.channelId}`, () =>
         import("./rest").then(({ postDiscordMessage }) =>
-          postDiscordMessage(token, msg.channelId, askCardPayload(botId, tool, args), fetchFn),
+          postDiscordMessage(token, msg.channelId, askCardPayload(botId, tool, args, askId), fetchFn),
         ),
       );
     };
@@ -80,13 +81,13 @@ export async function attachDiscord(input: {
     customId: string;
     channelId: string;
   }) => {
-    const decision = decideAskClick({
+    const click = decideAskClick({
       customId: row.customId,
       clickerId: row.userId,
       authorId: pendingAuthor.get(row.channelId) ?? "",
     });
     const { respondDiscordInteraction } = await import("./rest");
-    if (!decision) {
+    if (!click) {
       await respondDiscordInteraction(
         row.id,
         row.token,
@@ -95,11 +96,12 @@ export async function attachDiscord(input: {
       );
       return;
     }
-    input.onAskDecision?.(decision);
+    const settled = input.onAskDecision?.(click) ?? true;
+    const content = settled ? `Crew: ${click.decision}.` : "Crew: that request is no longer waiting.";
     await respondDiscordInteraction(
       row.id,
       row.token,
-      { type: 7, data: { content: `Crew: ${decision}.`, components: [] } },
+      { type: 7, data: { content, components: [] } },
       fetchFn,
     );
   };

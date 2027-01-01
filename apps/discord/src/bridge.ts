@@ -5,6 +5,7 @@ export type DiscordAsk = (
   botId: string,
   tool: string,
   args: Record<string, unknown>,
+  askId: string,
 ) => void;
 
 export type DiscordSay = (

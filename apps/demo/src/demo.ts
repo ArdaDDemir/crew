@@ -122,9 +122,9 @@ function seed(cwd: string): void {
   });
   saveFloor(cwd, "landing", {
     furniture: [
-      { id: "f1", kind: "plant", x: 16, y: 40 },
-      { id: "f2", kind: "shelf", x: 24, y: 24 },
-      { id: "f3", kind: "lamp", x: 120, y: 56 },
+      { id: "f1", kind: "plant", x: 0, y: 64 },
+      { id: "f2", kind: "sofa", x: 8, y: 40 },
+      { id: "f3", kind: "lamp", x: 96, y: 24 },
     ],
   });
 }
@@ -137,6 +137,7 @@ export function startDemo(opts: { port?: number; delayMs?: number } = {}) {
     home: cwd, // never read the real user's key or settings
     port: opts.port,
     provider: new DemoProvider(opts.delayMs ?? 700),
+    asksHuman: true,
   });
   host.cfg.autoUpdate = false;
   return { server, url, cwd };
