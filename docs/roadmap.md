@@ -29,8 +29,9 @@ Every test uses a scripted model. That proves the engine, not the prompts. A sma
 
 ## Housekeeping
 
+- Crew.exe keeps painting the floor while it is minimized: WebView2 has to be told that it is hidden (`SetIsVisible`), and the page is not. Notifications and a running job have to survive that.
 - `apps/web/src/capture-shots.ts` and `scripts/capture-floor-shots.ts` predate the demo and overlap with `apps/demo/src/screenshot.ts`.
-- Only `hero.png` in `docs/assets` is used.
+- Only `hero.png` and `night.png` in `docs/assets` are used.
 
 ## Not planned
 
