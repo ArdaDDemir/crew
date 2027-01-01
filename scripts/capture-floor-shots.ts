@@ -4,13 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const port = process.argv[2] || "7901";
-const assets = "C:/Users/Arda/Desktop/Projects/aibuildingapp/docs/assets";
+const root = join(import.meta.dir, "..");
+const assets = join(root, "docs", "assets");
 const cwd = mkdtempSync(join(tmpdir(), "crew-shots-"));
 mkdirSync(join(cwd, ".crew"), { recursive: true });
 writeFileSync(join(cwd, ".crew", "config.json"), JSON.stringify({ apiKey: "sk-test", autoUpdate: false }));
 const proc = Bun.spawn(
-  ["bun", "C:/Users/Arda/Desktop/Projects/aibuildingapp/apps/web/src/server.ts", "--port", port, "--cwd", cwd],
-  { stdout: "ignore", stderr: "ignore", cwd: "C:/Users/Arda/Desktop/Projects/aibuildingapp" },
+  [process.execPath, join(root, "apps", "web", "src", "server.ts"), "--port", port, "--cwd", cwd],
+  { stdout: "ignore", stderr: "ignore", cwd: root },
 );
 const t0 = Date.now();
 while (Date.now() - t0 < 15000) {
@@ -19,7 +20,7 @@ while (Date.now() - t0 < 15000) {
   } catch {}
   await Bun.sleep(150);
 }
-const post = (path, body) =>
+const post = (path: string, body: unknown) =>
   fetch(`http://127.0.0.1:${port}${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -53,7 +54,7 @@ await post("/api/floor", {
 const browser = await chromium.launch({ headless: true });
 const page = await browser.newPage({ viewport: { width: 1400, height: 950 } });
 await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: "domcontentloaded" });
-await page.waitForFunction(() => !!window.__floorGame, null, { timeout: 20000 });
+await page.waitForFunction(() => "__floorGame" in window, null, { timeout: 20000 });
 await page.evaluate(`window.__pump = setInterval(() => window.__floorGame.debugTick(performance.now()), 16);`);
 await Bun.sleep(1500);
 // liveliness: a bot is typing + one just posted

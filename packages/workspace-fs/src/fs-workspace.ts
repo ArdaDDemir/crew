@@ -17,6 +17,7 @@ import {
   type BotRecord,
   type ChannelPatch,
   type ChannelRecord,
+  mergeDefined,
   type PermissionMode,
   type Workspace,
 } from "@crew/core";
@@ -42,14 +43,6 @@ type BotFile = {
   harnessModel?: string | null;
   effort?: string;
 };
-
-function applyDefined<T extends object>(base: T, patch: Partial<T>): T {
-  const next = { ...base };
-  for (const [key, value] of Object.entries(patch) as [keyof T, T[keyof T] | undefined][]) {
-    if (value !== undefined) next[key] = value;
-  }
-  return next;
-}
 
 export class FsWorkspace implements Workspace {
   constructor(private readonly root: string) {}
@@ -138,9 +131,6 @@ export class FsWorkspace implements Workspace {
   }
 
   setChannelMode(id: string, mode: PermissionMode): void {
-    const channel = this.getChannel(id);
-    if (!channel) throw new Error(`unknown channel: ${id}`);
-    const path = join(this.root, "channels", id, "channel.json");
     this.updateChannel(id, { permissionMode: mode });
   }
 
@@ -148,7 +138,7 @@ export class FsWorkspace implements Workspace {
     const bot = this.getBot(id);
     if (!bot) throw new Error(`unknown bot: ${id}`);
     const dir = join(this.root, "bots", id);
-    const next: BotRecord = applyDefined(bot, patch);
+    const next: BotRecord = mergeDefined(bot, patch);
     const file: BotFile = {
       id: next.id,
       name: next.name,
@@ -237,7 +227,7 @@ export class FsWorkspace implements Workspace {
   updateChannel(id: string, patch: ChannelPatch): ChannelRecord {
     const channel = this.getChannel(id);
     if (!channel) throw new Error(`unknown channel: ${id}`);
-    const next: ChannelRecord = applyDefined(channel, patch);
+    const next: ChannelRecord = mergeDefined(channel, patch);
     if (next.memberBotIds) {
       for (const botId of next.memberBotIds) {
         if (!this.getBot(botId)) throw new Error(`unknown bot: ${botId}`);

@@ -106,7 +106,7 @@ test("http MCP initialize tools/list", async () => {
     },
   });
   try {
-    const rpc = httpMcpRpc(server.url);
+    const rpc = httpMcpRpc(server.url.href);
     const session = await openMcpSession("h", rpc);
     expect(session.tools.map((t) => t.name)).toEqual(["mcp_h_ping"]);
     await session.close();

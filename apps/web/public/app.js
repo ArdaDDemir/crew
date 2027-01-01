@@ -2426,7 +2426,7 @@ function paintFace(el, glyph, id) {
   el.style.color = face.fg;
 }
 
-const ICONS = ["λ","◆","✦","※","▣","●","▲","■","★","⚙","✎","⌂","⚑","◎","◇","△","▶","⌘","∞","#","@","Σ","Ω","μ","Ã€","◉"];
+const ICONS = ["λ","◆","✦","※","▣","●","▲","■","★","⚙","✎","⌂","⚑","◎","◇","△","▶","⌘","∞","#","@","Σ","Ω","μ","π","◉"];
 const iconPickers = {};
 
 function bindIconPicker(kind, fallback) {

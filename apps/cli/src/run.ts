@@ -104,7 +104,7 @@ function parseFlags(args: string[]): {
   const flags: Record<string, string> = {};
   const positional: string[] = [];
   for (let i = 0; i < args.length; i += 1) {
-    const token = args[i];
+    const token = args[i]!;
     if (token.startsWith("--")) {
       flags[token.slice(2)] = args[i + 1] ?? "";
       i += 1;

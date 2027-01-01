@@ -5,6 +5,7 @@ import { mapInbound } from "./map";
 import { executeDiscordWebhook } from "./webhook";
 import { askCardPayload, decideAskClick } from "./ask";
 import type { DiscordConnect } from "./live";
+import type { FetchFn } from "./rest";
 import { createDiscordQueue, type DiscordQueue } from "./queue";
 
 export type { DiscordConnect };
@@ -16,7 +17,7 @@ export async function attachDiscord(input: {
   dm?: DiscordDm;
   botName: (botId: string) => string;
   connect?: DiscordConnect;
-  fetchFn?: typeof fetch;
+  fetchFn?: FetchFn;
   queue?: DiscordQueue;
   onAskDecision?: (decision: "allow" | "deny" | "always") => void;
 }): Promise<{ started: boolean; reason?: string }> {

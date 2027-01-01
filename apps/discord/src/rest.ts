@@ -1,8 +1,11 @@
+/** The slice of fetch we use, so a test can pass a plain function. */
+export type FetchFn = (url: string, init?: RequestInit) => Promise<Response>;
+
 export async function postDiscordMessage(
   token: string,
   channelId: string,
   body: Record<string, unknown>,
-  fetchFn: typeof fetch = fetch,
+  fetchFn: FetchFn = fetch,
 ): Promise<Response | undefined> {
   const id = String(channelId ?? "").trim();
   if (!id) return;
@@ -20,7 +23,7 @@ export async function respondDiscordInteraction(
   id: string,
   interactionToken: string,
   body: Record<string, unknown>,
-  fetchFn: typeof fetch = fetch,
+  fetchFn: FetchFn = fetch,
 ): Promise<void> {
   await fetchFn(`https://discord.com/api/v10/interactions/${id}/${interactionToken}/callback`, {
     method: "POST",
@@ -33,7 +36,7 @@ export async function sendDiscordUserDm(
   token: string,
   recipientId: string,
   content: string,
-  fetchFn: typeof fetch = fetch,
+  fetchFn: FetchFn = fetch,
 ): Promise<Response | undefined> {
   const text = String(content ?? "").trim().slice(0, 2000);
   const user = String(recipientId ?? "").trim();

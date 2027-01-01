@@ -25,6 +25,7 @@ export {
 export { MemoryEventStore, type EventStore } from "./store";
 export {
   MemoryWorkspace,
+  mergeDefined,
   type BotPatch,
   type BotRecord,
   type ChannelPatch,

@@ -16,7 +16,7 @@ test("iso projection and inverse pick roundtrip on tile centers", () => {
     [0, 0],
     [5, 3],
     [12, 8],
-  ]) {
+  ] as const) {
     const s = iso(x, y);
     const t = screenToTile(s.x + 0, s.y + 8); // +half tile height = tile center
     expect(t.x).toBe(x);
@@ -45,7 +45,7 @@ test("table slots stay inside the glass bay and do not collide with desks", () =
   const desks = new Set();
   for (let i = 0; i < 10; i++) desks.add(`${deskSlot(i).x},${deskSlot(i).y}`);
   for (let i = 0; i < 5; i++) {
-    const s = tableSlot(i);
+    const s = tableSlot(i)!;
     expect(desks.has(`${s.x},${s.y}`)).toBe(false);
     expect(s.x).toBeGreaterThan(6);
   }
@@ -66,7 +66,7 @@ test("findPath walks around desks to reach the goal", () => {
   const members = assignDesks(["a", "b", "c"]).map((row) => ({ ...row }));
   const blocked = buildBlocked({ members: members.map((m) => ({ desk: m.desk })) });
   const path = findPath({ x: 5, y: 1 }, { x: 1, y: 6 }, blocked);
-  expect(Array.isArray(path)).toBe(true);
+  if (!path) throw new Error("no path");
   expect(path[0]).toEqual({ x: 5, y: 1 });
   expect(path.at(-1)).toEqual({ x: 1, y: 6 });
   for (const step of path) {

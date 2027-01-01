@@ -583,7 +583,7 @@ test("after tools, next model call is nudged to give an account", async () => {
     hasReviewer: false,
   });
   expect(seen[1]).toContain("user:");
-  expect(seen[1].toLowerCase()).toContain("give an account");
+  expect(seen[1]?.toLowerCase()).toContain("give an account");
 });
 
 test("bot_create tool persists a new bot on the workspace", async () => {

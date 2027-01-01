@@ -75,8 +75,8 @@ test("customModels persist and prepend the harness catalog", async () => {
   const loaded = loadProviders(cwd);
   expect(loaded.claude.customModels).toEqual(["claude-opus-4-7", "sonnet"]);
   const catalog = await listAllProviderModels(cwd, []);
-  expect(catalog.claude[0]?.id).toBe("claude-opus-4-7");
-  expect(catalog.claude.map((m) => m.id)).toContain("sonnet");
+  expect(catalog.claude?.[0]?.id).toBe("claude-opus-4-7");
+  expect(catalog.claude?.map((m) => m.id)).toContain("sonnet");
 });
 
 test("parseCodexModelCache keeps listed models and skips hidden", () => {

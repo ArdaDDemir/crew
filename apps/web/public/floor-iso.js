@@ -57,6 +57,7 @@ export function doorSlots(count) {
   return out;
 }
 
+/** @param {{ members: any[], furniture?: any[], doors?: any[] }} room */
 export function buildBlocked({ members, furniture, doors }) {
   const blocked = new Set();
   for (const m of members) {

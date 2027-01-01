@@ -88,7 +88,9 @@ function handle(msg: { id?: unknown; method?: string; params?: { name?: string; 
   if (msg.id !== undefined) send({ jsonrpc: "2.0", id: msg.id, result: {} });
 }
 
-for await (const chunk of Bun.stdin.stream()) {
+export {};
+
+for await (const chunk of process.stdin) {
   buf = Buffer.concat([buf, Buffer.from(chunk)]);
   while (true) {
     const idx = buf.indexOf(Buffer.from("\r\n\r\n"));

@@ -1,4 +1,4 @@
-﻿#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod last_project;
 mod listen_url;
@@ -243,7 +243,7 @@ fn show_main(app: &AppHandle) {
 
 fn install_tray(app: &AppHandle) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, "show", "Show Crew", true, None::<&str>)?;
-    let open = MenuItem::with_id(app, "open", "Open projectâ€¦", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", "Open project…", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show, &open, &quit])?;
     let mut builder = TrayIconBuilder::new()

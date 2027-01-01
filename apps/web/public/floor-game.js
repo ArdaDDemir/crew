@@ -1,4 +1,4 @@
-﻿// Crew office floor â€” a warm isometric canvas diorama (meeting-room edition).
+// Crew office floor — a warm isometric canvas diorama (meeting-room edition).
 // Rendering + input only. Pure math lives in floor-iso.js.
 
 import {
@@ -1106,7 +1106,7 @@ export function createFloor(canvas, handlers = {}) {
           dir: seat.dir,
           pose: m.pose || "idle",
           activityShort:
-            (m.activity || "").length > 30 ? `${m.activity.slice(0, 28)}â€¦` : m.activity || "",
+            (m.activity || "").length > 30 ? `${m.activity.slice(0, 28)}…` : m.activity || "",
         };
       });
       S.doors = (next.doors ?? []).map((d, i) => ({ ...d, slot: doorSlots(next.doors.length)[i] }));

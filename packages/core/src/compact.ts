@@ -1,6 +1,6 @@
 import type { CrewEvent, ThreadRef } from "./events";
 import type { Clock } from "./post";
-import type { ChatEvent, Provider } from "./provider";
+import type { Provider } from "./provider";
 import type { EventStore } from "./store";
 
 export const HISTORY_KEEP = 80;
@@ -59,13 +59,6 @@ export function summarizeTranscript(events: CrewEvent[]): string {
   return `[previous summary]\n${String(prev.payload.text ?? "")}\n\n${posted}`;
 }
 
-function eventText(event: ChatEvent): string {
-  if (event.type === "text-delta") return event.text;
-  const row = event as ChatEvent & { type: string; text?: string };
-  if (row.type === "text" && typeof row.text === "string") return row.text;
-  return "";
-}
-
 export async function summarizeThread(input: {
   store: EventStore;
   thread: ThreadRef;
@@ -95,7 +88,7 @@ export async function summarizeThread(input: {
   let text = "";
   for await (const event of stream) {
     if (event.type === "error") throw new Error(event.message);
-    text += eventText(event);
+    if (event.type === "text-delta") text += event.text;
   }
   text = text.trim();
   if (!text) throw new Error("empty summary");

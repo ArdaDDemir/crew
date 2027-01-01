@@ -1,7 +1,9 @@
+import type { FetchFn } from "./rest";
+
 export async function executeDiscordWebhook(
   url: string,
   row: { username: string; content: string },
-  fetchFn: typeof fetch = fetch,
+  fetchFn: FetchFn = fetch,
 ): Promise<Response | undefined> {
   const target = String(url ?? "").trim();
   if (!target) return;

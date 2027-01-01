@@ -1,7 +1,11 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { changelogNotesForVersion, writeUpdaterManifest } from "../apps/web/src/update";
+import {
+  changelogNotesForVersion,
+  writeReleaseManifest,
+  writeUpdaterManifest,
+} from "../apps/web/src/update";
 import { CREW_VERSION } from "../apps/web/src/version";
 
 const root = join(import.meta.dir, "..");

@@ -34,7 +34,7 @@ test("invite stores sha256 hex, never the raw token; revoke clears the hash", as
     createHash("sha256").update(invited.token, "utf8").digest("hex"),
   );
   expect(invited.file.humans[0]?.inviteHash).not.toBe(invited.token);
-  expect(hashInvite(invited.token)).toBe(invited.file.humans[0]?.inviteHash);
+  expect(invited.file.humans[0]?.inviteHash).toBe(hashInvite(invited.token));
   saveHumans(cwd, invited.file);
   const disk = readFileSync(join(cwd, ".crew", "humans.json"), "utf8");
   expect(disk).toContain("arda");

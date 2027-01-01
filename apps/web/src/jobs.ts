@@ -2,7 +2,6 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   RESERVED_IDS,
-  type ChatEvent,
   type CrewEvent,
   type Provider,
   type ThreadRef,
@@ -14,8 +13,8 @@ export type JobKey = (typeof JOB_KEYS)[number];
 export type JobSlot = {
   model: string;
   botId: string | null;
-  harness: string | null;
-  harnessModel: string | null;
+  harness?: string | null;
+  harnessModel?: string | null;
 };
 
 export type Jobs = Record<JobKey, JobSlot>;
@@ -117,13 +116,6 @@ export function parseJobsBody(host: JobsHost, body: Record<string, unknown>): Jo
   return next;
 }
 
-function eventText(event: ChatEvent): string {
-  if (event.type === "text-delta") return event.text;
-  const row = event as ChatEvent & { type: string; text?: string };
-  if (row.type === "text" && typeof row.text === "string") return row.text;
-  return "";
-}
-
 export async function runJob(
   host: JobsHost,
   job: JobSlot,
@@ -145,7 +137,7 @@ export async function runJob(
   let text = "";
   for await (const event of stream) {
     if (event.type === "error") throw new Error(event.message);
-    text += eventText(event);
+    if (event.type === "text-delta") text += event.text;
   }
   return text.trim();
 }

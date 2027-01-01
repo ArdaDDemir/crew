@@ -82,7 +82,7 @@ test("attach webhook 429 retries without blocking the Crew say", async () => {
     },
   });
   let fetches = 0;
-  const fetchFn = (async () => {
+  const fetchFn = async () => {
     fetches += 1;
     if (fetches === 1) {
       return new Response(JSON.stringify({ retry_after: 1 }), {
@@ -91,7 +91,7 @@ test("attach webhook 429 retries without blocking the Crew say", async () => {
       });
     }
     return new Response(null, { status: 204 });
-  }) as typeof fetch;
+  };
   let onMessage: ((msg: DiscordInbound) => Promise<void>) | undefined;
   const got = await attachDiscord({
     cwd,

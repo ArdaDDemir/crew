@@ -91,7 +91,8 @@ export interface Workspace {
   removeChannel(id: string): void;
 }
 
-function applyPatch<T extends object>(base: T, patch: Partial<T>): T {
+/** Copies `patch` over `base`. An undefined field means "leave it", not "clear it". */
+export function mergeDefined<T extends object>(base: T, patch: NoInfer<Partial<T>>): T {
   const next = { ...base };
   for (const [key, value] of Object.entries(patch) as [keyof T, T[keyof T] | undefined][]) {
     if (value !== undefined) next[key] = value;
@@ -137,7 +138,7 @@ export class MemoryWorkspace implements Workspace {
   updateBot(id: string, patch: BotPatch): BotRecord {
     const bot = this.bots.get(id);
     if (!bot) throw new Error(`unknown bot: ${id}`);
-    const next = applyPatch(bot, patch);
+    const next = mergeDefined(bot, patch);
     this.bots.set(id, next);
     return next;
   }
@@ -184,7 +185,7 @@ export class MemoryWorkspace implements Workspace {
   updateChannel(id: string, patch: ChannelPatch): ChannelRecord {
     const channel = this.channels.get(id);
     if (!channel) throw new Error(`unknown channel: ${id}`);
-    const next = applyPatch(channel, patch);
+    const next = mergeDefined(channel, patch);
     this.channels.set(id, next);
     return next;
   }
