@@ -13,6 +13,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [`do
 ### Fixed
 
 - **Crew did not open without an API key**, although Settings is the place to add one. Now it opens, and says what is missing when you give the first job.
+- Links in messages did nothing in Crew.exe. They open in your browser, and show their address when you point at them.
+- Crew.exe lost its office when the engine printed a second line. Discord did that as soon as it was connected.
 
 ### Security
 
@@ -28,6 +30,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [`do
 - The settings page showed the secrets of MCP servers, and a turn of Claude Code left them in `.crew/harness-mcp.json`. Both are gone.
 - Crew puts a `.gitignore` into `.crew/`. Before, `git add -A` could publish your private chats, your key, and the sign-ins of the people's browser.
 - On Linux and macOS, a link in the place of a log could make Crew write into your `.bashrc`. Settings and logs can now be read only by your account.
+- **The office page loads nothing from elsewhere and cannot be framed.** Another page on your computer could put it into an invisible frame and let you click Allow ([ADR-0081](docs/adr/0081-the-office-shows-only-itself.md)).
+- The window of Crew.exe stays on the office, and the page may ask Crew.exe only for what it uses. Eight Rust packages with known holes are updated or gone.
 
 ## [0.18.0] - 2027-01-01
 

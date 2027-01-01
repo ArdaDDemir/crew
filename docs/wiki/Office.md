@@ -44,6 +44,8 @@ The room of the open channel, drawn on the right. Everyone in the channel sits a
 
 The link that Crew prints makes you the owner. Someone you invited pastes their invite on the locked page and is that person. You can try an invite yourself in the top-bar chip; empty it to be the owner again.
 
+Links in messages open in your own browser. Point at one to see where it goes.
+
 Settings → General: Create invite (token once). Revoke. Invited people write in the rooms, have private chats of their own, and can deny a question. They do not see your private chats or Settings, and only you can allow a question.
 
 ## Composer

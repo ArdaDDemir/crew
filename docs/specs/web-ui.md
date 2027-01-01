@@ -12,6 +12,8 @@ Routes live in `apps/web/src/routes/*`; `http.ts` handles auth, JSON, and errors
 
 Every `/api` request needs `Authorization: Bearer` with the key of this start (the owner) or an invite (that person). Without one it is 401, and only `GET /api/health` is open (`ADR-0077`). A route is for the owner only, and 403 for invited people, unless it has `access: "guest"`: GET `bootstrap`, `compact-status`, `diff`, `floor`, `looks`, `paths`, `thread`, `watch`, `who`; POST `dm`, `dm/new`, `permission`, `say`, `stop`; PUT `looks`. Someone else's private chat is 403 for them too.
 
+Every answer, also an error, has the headers of `guard.ts` (`ADR-0081`). The content security policy lets the page load only what the office serves: no script inside the HTML, no other address, no frame around it. Screenshots are `blob:` pictures, painted faces `data:`. `/api` answers are `no-store`. What the page needs beyond that has to be added there, and the browser tests fail on anything that the policy refuses.
+
 | Method | Path | What |
 |---|---|---|
 | GET | `/api/health` | `{ ok: true, version }` |
@@ -126,3 +128,5 @@ Palette in the composer (`/` + Enter). Same ids as the table. Not a CLI TUI.
 ## Out of this adapter
 
 `crew serve` / multi-human remote: `docs/todos/multi-human-remote.md`. Electron, Discord API, plugin marketplace: later. Harness spawn is `ADR-0034` / `ADR-0035`. MCP is `ADR-0036`–`0038`. Desktop window is Tauri + WebView2 (`ADR-0032`); tray + opt-in updates `ADR-0039`. Not Electron.
+
+The window of Crew.exe shows only the address of its engine. A link in a message opens in your own browser, if it is `http` or `https` (`links.rs`). What the page may ask of Crew.exe is in `capabilities/default.json` (`ADR-0081`). Crew.exe reads the first line that the engine prints and then closes the pipe, so the engine prints with `console.log`, which does not fail without a reader.

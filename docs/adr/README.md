@@ -103,3 +103,4 @@ Format: MADR-lite in `docs/adr/`. Numbers are monotonic. Never reuse a number. A
 | 0078 | A project waits for its owner | accepted; qualifies 0018, 0035, 0036, 0049, 0051 |
 | 0079 | A permission is for the real file | accepted; qualifies 0022, 0041, 0044, 0050, 0069 |
 | 0080 | Keys stay with Crew | accepted; qualifies 0036, 0037, 0050, 0073 |
+| 0081 | The office shows only itself | accepted; qualifies 0032, 0040, 0077 |

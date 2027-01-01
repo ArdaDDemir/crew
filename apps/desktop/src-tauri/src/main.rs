@@ -3,6 +3,7 @@
 #[cfg(windows)]
 mod child_job;
 mod last_project;
+mod links;
 mod listen_url;
 #[cfg(windows)]
 mod notify;
@@ -18,7 +19,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Listener, Manager};
+use tauri::webview::NewWindowResponse;
+use tauri::{AppHandle, Listener, Manager, Url};
 
 const DESKTOP_INIT: &str = r#"
 window.__CREW_DESKTOP__ = true;
@@ -27,6 +29,8 @@ window.__CREW_DESKTOP__ = true;
 struct Office {
     child: Mutex<Option<Child>>,
     cwd: Mutex<Option<PathBuf>>,
+    /// The only page that the window may show.
+    page: Mutex<Option<Url>>,
 }
 
 static STARTED: AtomicBool = AtomicBool::new(false);
@@ -215,7 +219,8 @@ fn kill_office(office: &Office) {
 
 /// The page takes the key out of the link and keeps it (office/key.js).
 fn load_window(app: &AppHandle, link: &str) -> Result<(), String> {
-    let parsed: url::Url = link.parse().map_err(|e: url::ParseError| e.to_string())?;
+    let parsed: Url = link.parse().map_err(|e: url::ParseError| e.to_string())?;
+    *app.state::<Office>().page.lock().map_err(|e| e.to_string())? = Some(parsed.clone());
     if let Some(win) = app.get_webview_window("main") {
         let _ = win.set_decorations(false);
         win.navigate(parsed).map_err(|e| e.to_string())?;
@@ -223,6 +228,7 @@ fn load_window(app: &AppHandle, link: &str) -> Result<(), String> {
         let _ = win.set_focus();
         return Ok(());
     }
+    let office = app.clone();
     tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::External(parsed))
         .title("Crew")
         .inner_size(1280.0, 800.0)
@@ -230,6 +236,23 @@ fn load_window(app: &AppHandle, link: &str) -> Result<(), String> {
         .decorations(false)
         .shadow(true)
         .initialization_script(DESKTOP_INIT)
+        .on_navigation(move |url| {
+            let stays = office
+                .state::<Office>()
+                .page
+                .lock()
+                .is_ok_and(|page| links::is_office(url, page.as_ref()));
+            if !stays {
+                log_line("kept the window on the office");
+            }
+            stays
+        })
+        .on_new_window(|url, _| {
+            if !links::open_in_browser(&url) {
+                log_line(&format!("opened no {} link", url.scheme()));
+            }
+            NewWindowResponse::Deny
+        })
         .build()
         .map_err(|e| e.to_string())?;
     Ok(())
@@ -371,6 +394,7 @@ fn main() {
         .manage(Office {
             child: Mutex::new(None),
             cwd: Mutex::new(None),
+            page: Mutex::new(None),
         })
         .setup(|app| {
             log_line("setup:start");

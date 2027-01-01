@@ -1,6 +1,7 @@
 /**
  * Loopback stops other machines. It does not stop a web page open in the
  * owner's own browser, so that is checked here, before the key (ADR-0064).
+ * What the office's own page may load is in the headers at the end (ADR-0081).
  */
 
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
@@ -30,4 +31,34 @@ export function foreignRequest(req: Request, corsOrigin?: string): string | unde
   const site = req.headers.get("sec-fetch-site");
   if (site === null || site === "same-origin" || site === "none") return undefined;
   return "cross-site request";
+}
+
+/**
+ * The page is complete in itself: no script, picture, or address from elsewhere, no script inside the HTML,
+ * and no place in a frame of another page. So a text that is shown as HTML by mistake stays a text.
+ */
+const PAGE_POLICY = [
+  "default-src 'none'",
+  "script-src 'self'",
+  "style-src 'self'",
+  "font-src 'self'",
+  "img-src 'self' blob: data:", // screenshots, and the faces that the page paints
+  "connect-src 'self' ipc: http://ipc.localhost", // the last two are Crew.exe itself
+  "base-uri 'none'",
+  "form-action 'none'",
+  "frame-ancestors 'none'",
+].join("; ");
+
+const HEADERS = {
+  "Content-Security-Policy": PAGE_POLICY,
+  "Cross-Origin-Opener-Policy": "same-origin",
+  "Cross-Origin-Resource-Policy": "same-origin",
+  "Referrer-Policy": "no-referrer",
+  "X-Content-Type-Options": "nosniff",
+};
+
+/** Every answer gets these, errors too. */
+export function closedToOthers(res: Response): Response {
+  for (const [name, value] of Object.entries(HEADERS)) res.headers.set(name, value);
+  return res;
 }

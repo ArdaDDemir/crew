@@ -2,7 +2,7 @@ import { join, resolve, sep } from "node:path";
 import { flagsFromArgv, parseServerArgv, resolvePublicDir } from "./argv";
 import { attachDiscordHost } from "./discord-attach";
 import { HOW_TO_AGREE, waiting } from "./project-trust";
-import { foreignRequest } from "./guard";
+import { closedToOthers, foreignRequest } from "./guard";
 import { createHost, type Host } from "./host";
 import { dispatch, json, messageOf, type Route } from "./http";
 import { officeLink } from "./office-key";
@@ -83,9 +83,9 @@ export function startServer(opts: ServerOpts = {}) {
   const cors = opts.cors?.trim() || undefined;
 
   const fetch = async (req: Request): Promise<Response> => {
-    if (!cors) return handleRequest(host, req, publicDir);
-    if (req.method === "OPTIONS") return withCors(new Response(null, { status: 204 }), cors);
-    return withCors(await handleRequest(host, req, publicDir, cors), cors);
+    if (cors && req.method === "OPTIONS") return withCors(new Response(null, { status: 204 }), cors);
+    const res = closedToOthers(await handleRequest(host, req, publicDir, cors));
+    return cors ? withCors(res, cors) : res;
   };
   const listen = (port: number) =>
     Bun.serve({
@@ -94,7 +94,7 @@ export function startServer(opts: ServerOpts = {}) {
       fetch,
       idleTimeout: 255,
       development: false,
-      error: (err) => json({ error: messageOf(err) }, 500),
+      error: (err) => closedToOthers(json({ error: messageOf(err) }, 500)),
     });
 
   let server: ReturnType<typeof listen>;
@@ -114,14 +114,11 @@ if (import.meta.main) {
     flags.publicDir ??
     resolvePublicDir({ execPath: process.execPath, importMetaDir: import.meta.dir });
   const { link, host } = startServer({ ...flags, publicDir });
-  // Crew.exe reads this line from stdout to find the office and its key.
-  const writer = Bun.stdout.writer();
-  writer.write(`crew ui  ${link}\n`);
-  if (waiting(host).length) writer.write(`${HOW_TO_AGREE}\n`);
-  writer.flush();
+  // Crew.exe reads this line from stdout to find the office and its key, and then closes the pipe.
+  // A later line must not end the office: console.log does not fail then, process.stdout does.
+  console.log(`crew ui  ${link}`);
+  if (waiting(host).length) console.log(HOW_TO_AGREE);
   void attachDiscordHost(host).then((got) => {
-    if (!got.started) return;
-    writer.write("crew discord  attached\n");
-    writer.flush();
+    if (got.started) console.log("crew discord  attached");
   });
 }

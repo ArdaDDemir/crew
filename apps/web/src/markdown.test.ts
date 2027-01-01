@@ -49,10 +49,10 @@ test("tables", () => {
 
 test("links open outside and only over http", () => {
   expect(md("[site](https://a.dev/x?a=1&b=2)")).toBe(
-    '<p><a href="https://a.dev/x?a=1&amp;b=2" target="_blank" rel="noopener noreferrer">site</a></p>',
+    '<p><a href="https://a.dev/x?a=1&amp;b=2" title="https://a.dev/x?a=1&amp;b=2" target="_blank" rel="noopener noreferrer">site</a></p>',
   );
   expect(md("see https://a.dev/b_c_d.")).toBe(
-    '<p>see <a href="https://a.dev/b_c_d" target="_blank" rel="noopener noreferrer">https://a.dev/b_c_d</a>.</p>',
+    '<p>see <a href="https://a.dev/b_c_d" title="https://a.dev/b_c_d" target="_blank" rel="noopener noreferrer">https://a.dev/b_c_d</a>.</p>',
   );
   expect(md("[x](javascript:alert(1))")).not.toContain("<a");
 });
