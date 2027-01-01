@@ -13,7 +13,7 @@ import { loadMcp, writeHarnessMcpConfig } from "./mcp";
 import { loadProviders, whichBinary } from "./providers";
 
 /** A turn that ends with this error. The reason belongs in the room, where the person was called. */
-function failing(message: string): Provider {
+export function failing(message: string): Provider {
   return {
     async *complete(): AsyncIterable<ChatEvent> {
       yield { type: "error", message };

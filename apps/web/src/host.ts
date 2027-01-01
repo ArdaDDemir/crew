@@ -60,7 +60,7 @@ import {
 } from "./jobs";
 import { dmModeOf, ensureDmMode, loadDmPrefs, saveDmPrefs, setDmMode } from "./dm-prefs";
 import { listAccounts, opencodeEnvs } from "./accounts";
-import { bindHarness } from "./harness";
+import { bindHarness, failing } from "./harness";
 import { maySee, OWNER, type Viewer } from "./humans";
 import { loadMcp, parseMcpBody, saveMcp, type McpFile, type McpServer } from "./mcp";
 import { collectMcpSessions, type McpRpc } from "./mcp-client";
@@ -84,6 +84,9 @@ const MODES = new Set<PermissionMode>([
   "auto",
   "full-access",
 ]);
+
+/** The office opens without a key, because its Settings are where you add one. */
+const NO_KEY = "No API key yet. Add one in Settings, under Providers.";
 
 export type Host = {
   cwd: string;
@@ -168,12 +171,7 @@ export function createHost(input: {
   const model = cfg.model ?? "z-ai/glm-5.3-flash";
   const provider =
     input.provider ??
-    (cfg.apiKey
-      ? new OpenAICompatProvider({ apiKey: cfg.apiKey, baseUrl: cfg.baseUrl })
-      : undefined);
-  if (!provider) {
-    throw new Error("no API key: set OPENROUTER_API_KEY or crew config set key");
-  }
+    (cfg.apiKey ? new OpenAICompatProvider({ apiKey: cfg.apiKey, baseUrl: cfg.baseUrl }) : failing(NO_KEY));
   return {
     cwd,
     home,

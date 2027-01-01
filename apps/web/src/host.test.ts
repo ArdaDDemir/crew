@@ -1,9 +1,11 @@
 import { expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadAlways, matchesAlways, ScriptedProvider, type Provider } from "@crew/core";
+import { OpenAICompatProvider } from "@crew/provider-openai";
+import { FsWorkspace } from "@crew/workspace-fs";
 import {
   checkHostUpdate,
   createChannel,
@@ -12,6 +14,7 @@ import {
   readThread,
   resolveAsk,
   sayChannel,
+  setApiKey,
   setMode,
   setUpdateUrl,
   snapshot,
@@ -618,4 +621,18 @@ test("auto channel with reviewerModel calls that model before a patch", async ()
   });
   await sayChannel(host, "lab", "@coder patch n.ts");
   expect(models).toContain("review/cheap");
+});
+
+test("the office opens without an API key, and says what is missing once someone should work", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "crew-nokey-"));
+  const ws = new FsWorkspace(join(cwd, ".crew"));
+  ws.addBot({ id: "lead", name: "Lead" });
+  ws.addChannel({ id: "landing", leadBotId: "lead", memberBotIds: ["lead"], permissionMode: "supervised" });
+  const host = createHost({ cwd, home: cwd, env: {} });
+  expect(snapshot(host).keySet).toBe(false);
+  const { replies } = await sayChannel(host, "landing", "hello");
+  expect(replies[0]?.error).toBe("No API key yet. Add one in Settings, under Providers.");
+  setApiKey(host, "sample-key");
+  expect(snapshot(host).keySet).toBe(true);
+  expect(host.provider).toBeInstanceOf(OpenAICompatProvider);
 });

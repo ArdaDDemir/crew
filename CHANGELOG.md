@@ -4,6 +4,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [`do
 
 ## [Unreleased]
 
+### Fixed
+
+- **Crew did not open without an API key**, although Settings is the place to add one. Now it opens, and says what is missing when you give the first job.
+
 ### Security
 
 - **Crew.exe ran code from the folder you opened.** If a project had a `bunfig.toml` that names a script, the engine ran that script as soon as you opened the folder, without a question. A `.env` there could change the address of the model. All versions so far do this, so update before you open a project that is not yours.
