@@ -87,3 +87,5 @@ Format: MADR-lite in `docs/adr/`. Numbers are monotonic. Never reuse a number. A
 | 0062 | Updates: GitHub Releases feed, assisted install, signed silent updater | accepted; amends 0039 |
 | 0063 | The floor is a canvas-rendered game scene | accepted; qualifies 0056-0060 |
 | 0064 | The loopback office rejects foreign origins | accepted; qualifies 0017/0048 |
+| 0065 | The engine writes a receipt for every turn | accepted; qualifies 0012 |
+| 0066 | Every permission ask has an id | accepted; qualifies 0018/0052 |

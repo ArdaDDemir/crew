@@ -7,20 +7,31 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [`do
 ### Security
 
 - **A web page could drive the office** (`ADR-0064`). Any site open in your browser could post to `127.0.0.1:7734`, and on `auto-accept` that reached the `shell` tool. The office now refuses foreign `Host`, `Origin`, and cross-site requests. Affects every release up to 0.12.9.
+- **An answer could approve the wrong request** (`ADR-0066`). When two people asked for permission at once, **Allow** went to the last ask, whichever card you clicked. Each ask now has its own id, in the office and in Discord.
 
 ### Added
 
+- **Turn receipts** (`ADR-0065`). Under each reply the office shows the files that turn changed, lines added and removed, and the commands it ran. They come from the engine's tool log, not from the model. Click a file to see its diff. CLI harness turns have none.
+- Replies render tables, lists, quotes, and links.
+- Messages show their time. An empty room suggests who to mention.
+- The floor can be expanded with one button. Its windows follow the time of day.
 - `bun run demo`: the real office and engine with a scripted model. No API key.
 - `bun run typecheck` (strict) and `bun run check`. CI runs both the typecheck and the tests.
+- `bun run test:browser` drives the demo in Chrome: a job, two permission cards, and the floor. CI runs it too.
 
 ### Changed
 
+- **New look.** Deep green with one brass accent. Fonts ship with the app, so the office makes no request to Google.
+- **The floor is redrawn** as an isometric room with one light direction. Everyone has their own seat. Names and speech bubbles stay readable at any zoom and do not cover each other.
+- When two people work at once, each keeps their own block in the thread instead of interleaving.
+- People show their role instead of "Online". The context counter appears only once the window is half full.
 - `shell` no longer blocks the server. Two people can run programs at once, and Stop and the stream heartbeat work while a command runs.
 - A timed-out `shell` command is killed with its child processes.
 - The web server is a route table with one dispatcher.
 
 ### Fixed
 
+- A run hung forever when two people waited for permission at the same time.
 - `apply_patch` wrote `$$`, `$&`, and `$1` as replacement patterns, which corrupted code containing them.
 - A malformed JSON body is a 400 JSON error instead of an HTML stack page.
 - `--cors` allows `PATCH`.
@@ -83,7 +94,7 @@ Harness turns run, turns survive silence, effort control, one-button composer, w
 - Channel header shows the first CONTEXT.md line, or **No About — bots will ask, not invent.** Empty CONTEXT / RULES / folders still inject `(not set)` so bots ask instead of inventing the product.
 - Channel Files store workspace-relative paths. Absolute picks are stripped to the project folder; `..` / `.env` / `.ssh` are dropped. Wiki Office documents About / Rules / Files.
 - Public GitHub: `ArdaDDemir/crew`. Windows NSIS/MSI/portable on Releases. MIT license. Wiki for install / office / Discord.
-- README credits [Grok Bot](https://x.ai/bot) and [T3 Code](https://github.com/pingdotgg/t3code); vibecoded with Grok 4.6. `docs/todos/now.md` lists remaining work (evidence in the account, person = specialist).
+- README credits [Grok Bot](https://x.ai/bot) and [T3 Code](https://github.com/pingdotgg/t3code). `docs/todos/now.md` lists remaining work (evidence in the account, person = specialist).
 
 ### Changed
 

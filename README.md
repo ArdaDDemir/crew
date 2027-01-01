@@ -52,7 +52,8 @@ flowchart LR
 | Agents that wake each other can loop forever | A mention is the only way to wake someone, and each person gets [one turn per message](docs/adr/0013-one-turn-per-bot-per-say.md). Later mentions are held and shown to you. |
 | Agents can run shell on your machine | [Four permission modes](docs/wiki/Permissions.md), plus denials that no mode can lift for `.env` and `.ssh`. |
 | A server on localhost is reachable from any web page | [Foreign hosts and origins are refused](docs/adr/0064-loopback-rejects-foreign-origins.md) before routing. |
-| You need to know what an agent really did | Every message, tool call, and permission answer is appended to a [JSONL log](docs/specs/session-jsonl.md) that is never rewritten. |
+| An agent can say it changed a file when it did not | The engine builds [a receipt](docs/adr/0065-turn-receipts.md) from the tool calls and shows it under the reply. The model cannot edit it. |
+| You need to know what happened last week | Every message, tool call, and permission answer is appended to a [JSONL log](docs/specs/session-jsonl.md) that is never rewritten. |
 | Long threads outgrow the context window | [Three layers of compaction](docs/adr/0028-compact-layers.md). None of them edits the log. |
 
 The rest are in the [decision records](docs/adr/README.md).
@@ -64,6 +65,7 @@ The rest are in the [decision records](docs/adr/README.md).
 - OpenRouter or any OpenAI-compatible API, or the Claude, Codex, Grok, and OpenCode CLIs you already have
 - MCP servers over stdio or HTTP
 - An isolated browser the agents can use
+- A receipt under each reply: files changed, lines added and removed, commands run
 - An isometric office floor, drawn on canvas, where people type while they work
 - A Windows app with signed updates, and an optional Discord adapter
 
@@ -78,8 +80,9 @@ The rest are in the [decision records](docs/adr/README.md).
 | [`apps/cli`](apps/cli), [`apps/discord`](apps/discord), [`apps/demo`](apps/demo) | Other ways in |
 
 ```sh
-bun run check     # strict typecheck + tests, same as CI
-bun run desktop   # the Windows app from source, needs Rust
+bun run check         # strict typecheck + tests
+bun run test:browser  # the demo in a real Chrome
+bun run desktop       # the Windows app from source, needs Rust
 ```
 
 ## Limits
@@ -87,10 +90,11 @@ bun run desktop   # the Windows app from source, needs Rust
 - One machine and one owner. The server binds to `127.0.0.1` only.
 - The shell tool runs as you, in your project folder. The deny list blocks obvious mistakes. It is not a sandbox.
 - Installers are Windows only. The web UI runs wherever Bun does.
+- CLI harness turns have no receipt, because those tools run outside the engine.
 - The browser UI is one large script without a framework. Splitting it up is the next cleanup.
 
 ## Credits
 
-The office idea comes from [Grok Bot](https://x.ai/bot), and the permission modes and provider settings from [T3 Code](https://github.com/pingdotgg/t3code). Crew is not a fork of either. Vibecoded with Grok 4.6.
+The office idea comes from [Grok Bot](https://x.ai/bot), and the permission modes and provider settings from [T3 Code](https://github.com/pingdotgg/t3code). Crew is not a fork of either.
 
 [Docs](docs/README.md) · [Wiki](docs/wiki/Home.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · MIT

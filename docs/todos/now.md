@@ -1,6 +1,6 @@
 # Now — what is in, what is missing
 
-Date: 2026-08-31  
+Date: 2027-01-01  
 Law: `AGENTS.md` + `docs/adr/`. This file is a snapshot, not a second spec.
 
 Current release: **0.12.9** (tagged; see `CHANGELOG.md` `[0.12.0]` + `[0.12.9]`). In those: the canvas floor game (warm meeting room, walk / DM / doors / furniture), harness turn fixes, turn-stream heartbeat, reasoning effort, composer Stop/Queue, Welcome onboarding + tour, GitHub-native auto-update with a signed silent updater, and the occlusion/webview liveness fixes.
@@ -40,10 +40,6 @@ Theo / pingdotgg. MIT. We **looked at** Settings, modes, picker — we did not v
 | Auto-accept = workspace hands | file writes **and** workspace `shell`; `mcp_*` / `browser_*` ask (`ADR-0044`, `ADR-0050`) | Their mobile app / remote relay |
 
 Window is Tauri 2 + WebView2 (`ADR-0032`), not Electron.
-
-### Built with
-
-Vibecoded with **Grok 4.6**. Public README says the same.
 
 ---
 
@@ -108,39 +104,11 @@ See `CHANGELOG.md` `[0.4.0]`.
 
 ## Next (do these; ranked)
 
-Channel-as-room is in. Floor polish is not the next lever. Two product holes remain. Research notes for *how* go under each item after the research pass.
+Channel-as-room is in. Floor polish is not the next lever. Person = specialist is next. Research notes for *how* go under each item after the research pass.
 
-### 1. Evidence in the account — do next
+### 1. Evidence in the account: shipped, unreleased
 
-**Hole.** Prompt already says “what you actually did, which files.” Files modal already shows `apply_patch` hunks (`GET /api/diff`, `/diff`). Models still write “I patched index.html” with no hunk and no test line. Humans cannot tell a lie from a receipt. Same class as Grok Build claiming a file change with `agentFilesTouched: 0` ([xai-org/grok-build-plugin-cc#33](https://github.com/xai-org/grok-build-plugin-cc/issues/33)).
-
-**Wanted.** The spoken account (or an engine line next to it) must include:
-
-- paths actually touched this turn (from tool events, not the model’s memory)
-- a short unified hunk or “no file writes”
-- if `shell` ran tests: the command + exit + last lines — or “tests not run”
-
-**Not.** Accept/Reject git UI. Not T3 checkpoints / hidden git refs / worktrees / PR buttons. Not a second LLM “verify” job.
-
-**How (research, 2026-08-30).** Industry agrees: **the spoken summary is not evidence. The tool trace is.**
-
-| Product | What they do | Steal? |
-|---|---|---|
-| [T3 Code](https://flaviocopes.com/t3-code/) | “A final agent message is a summary. The **diff is evidence**.” Per-turn diffs from provider `fileChange` events. File chips on the assistant **timeline**. Checkpoints = hidden git refs. | Steal: chips on the account row from engine events. Leave: git checkpoints, branch/working-tree panel, revert. |
-| Claude Code `/diff` | Per-turn view reconstructed from **FileEdit / FileWrite records in the conversation**, not `git diff`. Survives the human’s own edits. Native Edit tool already paints a unified hunk. Models still lie if you only read the prose ([#26066](https://github.com/anthropics/claude-code/issues/26066)). | Steal: derive from JSONL `tool.requested` / `tool.completed`, not git. Leave: Accept/Reject. |
-| Grok Bot | `SendMessage` is the only voice (same as Crew’s account). Prompt: “Show your work. Attach the file that proves it.” “Never invent screenshot paths.” “Never fabricate data.” | Steal: proof is an attachment/receipt the engine can check. Leave: cloud box, screenshots as default, “reply first” chatter. |
-
-Crew already records `tool.requested` (name + args) and `tool.completed` (output, 8k cap) per turn (`packages/core/src/turn.ts`). `GET /api/diff` already walks `apply_patch` args for the files modal. The hole is: that receipt lives in the **files chip**, not next to the **account**, and test `shell` is not in it.
-
-**Ship as:**
-
-1. Pure function `buildTurnReceipt(events, turnStartedId)` over this turn’s `tool.requested` / `tool.completed`. `apply_patch` with success → `{ path, snippet }` (reuse files-modal hunk). Failed patch → list as failed, not as a write. `shell` whose command matches `bun test` / `npm test` / `cargo test` / `go test` → `{ command, tail }` from `tool.completed.output`. Else `tests: "not run"`. No writes → `files: []`.
-2. Append-only `turn.receipt` after `message.posted` (or with `bot.turn.completed`). Never rewrite the account line. ADR (next **0061**). Spec: `docs/specs/session-jsonl.md`.
-3. Prompt (`packages/core/src/prompt.ts` WORLD step 3): “The engine posts a receipt of files you actually patched and tests you actually ran. Do not contradict it. If the receipt is empty, do not say you patched or that tests passed.”
-4. UI: under the account bubble, a receipt row (paths + collapsed hunk + test tail). Click path opens existing `/diff` modal. English: **No file writes this turn.** / **Tests not run.**
-5. Tests first (TDD): scripted provider that *says* “I patched index.html” with no `apply_patch` → receipt `files: []`. One that `apply_patch`s → path + snippet. One that `shell`s `bun test` → command + output tail. Domain only; no OpenRouter.
-
-Status line like `handoff.held` is enough if we do not want to wait for the model to confess. Do not merge the receipt into `message.posted.text` (that would look like the bot spoke engine words).
+Turn receipts (`ADR-0065`). Left open: harness turns have no receipt.
 
 ### 2. Person = specialist
 
