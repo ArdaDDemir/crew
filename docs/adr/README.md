@@ -101,3 +101,4 @@ Format: MADR-lite in `docs/adr/`. Numbers are monotonic. Never reuse a number. A
 | 0076 | The floor is drawn with light, at the resolution of the screen | accepted; qualifies 0063 |
 | 0077 | The office needs a key | accepted; qualifies 0047, 0048, 0054, 0055, 0064 |
 | 0078 | A project waits for its owner | accepted; qualifies 0018, 0035, 0036, 0049, 0051 |
+| 0079 | A permission is for the real file | accepted; qualifies 0022, 0041, 0044, 0050, 0069 |

@@ -1,3 +1,4 @@
+import { stricterMode } from "./permissions";
 import { assertBotId, assertSlug } from "./slug";
 import type { PermissionMode, Workspace } from "./workspace";
 import type { ToolSpec } from "./provider";
@@ -11,6 +12,8 @@ export type OrgCtx = {
   workspace: Workspace;
   botId: string;
   channelId?: string;
+  /** The mode of the place where the tool runs. */
+  mode: PermissionMode;
 };
 
 export const ORG_TOOL_NAMES = new Set([
@@ -86,9 +89,9 @@ export const orgToolSpecs: ToolSpec[] = [
   },
 ];
 
+/** Also for their own soul and skills: those words go with them into rooms where nothing asks (ADR-0079). */
 export function orgNeedsAsk(mode: PermissionMode, name: string): boolean {
-  if (name !== "bot_create" && name !== "channel_create") return false;
-  return mode === "supervised" || mode === "auto";
+  return ORG_TOOL_NAMES.has(name) && (mode === "supervised" || mode === "auto");
 }
 
 function findSkill(
@@ -227,7 +230,7 @@ function channelCreate(args: Record<string, unknown>, ctx: OrgCtx): string {
     title: typeof args.title === "string" && args.title.trim() ? args.title.trim() : id,
     leadBotId: lead,
     memberBotIds,
-    permissionMode: "auto-accept",
+    permissionMode: stricterMode(ctx.mode, "auto-accept"),
     context: typeof args.context === "string" ? args.context : "",
     rules: typeof args.rules === "string" ? args.rules : "",
   });

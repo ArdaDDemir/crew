@@ -226,10 +226,25 @@ test("two permission cards: the one you allow is the one that runs", async () =>
     const card = (who: string) => page.locator(".ask-card", { hasText: `${who} wants to edit` });
     await card("Designer").waitFor();
     await card("Coder").waitFor();
+    await card("Designer").getByText("Show what changes").click();
+    await card("Designer").locator(".diff-add").first().waitFor();
     await card("Coder").getByRole("button", { name: "Deny" }).click();
     await card("Designer").getByRole("button", { name: "Allow" }).click();
     await page.getByRole("button", { name: /copy\/pricing\.md/ }).waitFor();
     expect(await page.getByRole("button", { name: /web\/pricing\.html/ }).count()).toBe(0);
+  });
+});
+
+test("a question says when the file is not in the project, and what goes to a tool", async () => {
+  await office(async (page) => {
+    const label = (path: string) =>
+      page.evaluate(async (path) => {
+        const file = "/office/ask-card.js";
+        return (await import(file)).askLabel("read", { path }) as string;
+      }, path);
+    expect(await label("src/a.ts")).toBe("read src/a.ts");
+    expect(await label("C:/Users/me/a.ts")).toBe("read C:/Users/me/a.ts, outside this project");
+    expect(await label("/home/me/a.ts")).toBe("read /home/me/a.ts, outside this project");
   });
 });
 

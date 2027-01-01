@@ -4,6 +4,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [`do
 
 ## [Unreleased]
 
+### Changed
+
+- The card of a question shows what would change, and everything else that goes to the tool.
+- In `supervised` and `auto`, people ask before they change their own soul and skills.
+
 ### Fixed
 
 - **Crew did not open without an API key**, although Settings is the place to add one. Now it opens, and says what is missing when you give the first job.
@@ -14,6 +19,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [`do
 - **The office needs a key.** Crew makes one at each start and puts it in the link it prints; Crew.exe does this for you. The address alone shows a locked page. Before, any program on the computer could give jobs, and a person with `shell` could set their own room to `full-access` ([ADR-0077](docs/adr/0077-the-office-needs-a-key.md)).
 - **A project waits for your OK.** The files of a project can start programs, send your messages and your API key somewhere, allow commands, and let people in. All of that happened as soon as you opened the folder. Now Crew lists it and waits, and asks again for what a later `git pull` adds. An office that you already have asks once. In a terminal it is `crew trust` ([ADR-0078](docs/adr/0078-a-project-waits-for-its-owner.md)).
 - **Invited people are only themselves.** Without their invite they were the owner. With it they could read your private messages, write as someone else, and allow commands on your computer.
+- **A permission is for the real file.** A link in a project could lead a person out of it without a question, and `.env` could be read under its short Windows name. Crew now follows the path first, and the card shows where it ends ([ADR-0079](docs/adr/0079-a-permission-is-for-the-real-file.md)).
+- **People cannot change Crew's own settings with the file tools**, or read its keys and logs. `auto-accept` also asks before a change to files that start programs later, such as Git hooks.
+- **A private note is no way out of a supervised room.** The teammate who got one ran commands in the mode of private chats. Now the stricter of both modes counts.
+- An id with `../` in a request could read the log of another project and delete a folder.
 
 ## [0.18.0] - 2027-01-01
 

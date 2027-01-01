@@ -10,19 +10,32 @@ Mode is stored on the channel or DM. The CLI composer can change it for the curr
 
 | id | Label | Workspace file write (`apply_patch` under cwd) | `shell` and writes outside cwd |
 |---|---|---|---|
-| `supervised` | Sor | ask | ask |
-| `auto-accept` | Auto-accept | allow | allow (cwd is workspace; `.env`/`.ssh` still deny) |
-| `auto` | Auto (reviewer) | reviewer model; risky → ask | reviewer; risky → ask |
-| `full-access` | Full access | allow | allow |
+| `supervised` | Supervised | ask | ask |
+| `auto-accept` | Auto-accept | allow, see below | `shell` allow, other files ask |
+| `auto` | Auto (reviewer) | reviewer model; unsure → ask | reviewer model; unsure → ask |
+| `full-access` | Full access | allow | `shell` allow, other files ask |
 
 Default for a new channel or DM: the workspace `defaultPermissionMode` (Settings → General **New room mode**), else `auto-accept`. Existing rooms keep the mode on their channel/DM sheet.
 
+A note that a person sends from a room with `dm_send` is answered in the stricter of the room's mode and the chat's. A chat without a mode of its own has the default mode, but not `full-access`. `channel_create` gives the new room the mode of the room it was made in, and at most `auto-accept` (`ADR-0079`).
+
+## The real file
+
+`read`, `list_dir`, and `apply_patch` decide by the file that is really opened: links, junctions, and short names (`ENV~1`) are followed first (`realPlace`, `ADR-0079`). The card, the Always rule, and the access use that path. In the project it is relative. An absolute path on a card is a file outside this project, and asks in every mode. A path on another computer (`\\server\share`) is not looked at before the answer.
+
 ## Hard denials (all modes)
 
-Path jail:
+- `.env`, `.env.*`, SSH keys, and files with passwords (`.git-credentials`, `.netrc`, `.pgpass`, `*.pfx`, …)
+- everything in `.ssh`, `.aws`, `.azure`, `.gnupg`, `.kube`
+- everything in `.crew/` except Markdown
+- a second stream of a file on Windows (`name:stream`)
 
-- Refuse `.env`, `.env.*`, `**/.ssh/**`, `**/id_rsa*`, credential files we list in core
-- Refuse path escape from workspace unless mode is `full-access` **and** the human approved that specific path at least once this session (`full-access` still cannot read `~/.ssh`)
+## Asked in auto-accept
+
+- `apply_patch` on `.git/`, `.github/workflows/`, `.husky/`, `.vscode/`, `.idea/`, `.claude/`, `.cursor/`, `.opencode/`, `.codex/`, `.grok/`, `.mcp.json`, `opencode.json`, and the Markdown in `.crew/`
+- `shell` with `.crew` or `crew trust` in the command. Only a hint: a command can write these names in other ways. A changed setting then waits for the owner (`ADR-0078`).
+
+`supervised` and `auto` also ask before `bot_create`, `channel_create`, `self_update`, and `skill_acquire`.
 
 ## Ask flow
 
@@ -37,7 +50,7 @@ Always is **per-project**, not per-bot: `.crew/permissions.json` (`ADR-0018`). `
 
 MCP tools (`mcp_<server>_<tool>`, plus `mcp_<server>_resources_*` / `_prompts_*` when advertised, `ADR-0036` / `ADR-0038`) are `ToolKind` `mcp` (`ADR-0044`): supervised and auto-accept **ask**; full-access allows. Unknown other tools still map to `shell`. Harness CLI turns do not use this card (the CLI auto-approves).
 
-Browser tools (`browser_open`, `browser_snapshot`, `browser_click`, `browser_type`, `browser_screenshot`, `ADR-0050`) are `ToolKind` `browser`: supervised and auto-accept **ask**; full-access allows. Isolated profile `.crew/browser/`. Hard-denied URLs (every mode, reviewer skipped): `file://`, `chrome://`, `chrome-extension://`, `javascript:`, `about:`, `data:`, and `.env` paths. Not the operator's live mouse. `playwright` is a `packages/tools-native` dependency (`ADR-0054`); Chromium is still `bunx playwright install chromium`. Unit tests use `MemoryBrowser` and skip the browser download. Crew.exe does not compile Chromium into the sidecar; missing Chromium stays `browser unavailable`.
+Browser tools (`browser_open`, `browser_snapshot`, `browser_click`, `browser_type`, `browser_screenshot`, `ADR-0050`) are `ToolKind` `browser`: supervised and auto-accept **ask**; full-access allows. Isolated profile `.crew/browser/`. Hard-denied URLs (every mode, reviewer skipped): everything but `http` and `https`, and `.env` paths. Not the operator's live mouse. `playwright` is a `packages/tools-native` dependency (`ADR-0054`); Chromium is still `bunx playwright install chromium`. Unit tests use `MemoryBrowser` and skip the browser download. Crew.exe does not compile Chromium into the sidecar; missing Chromium stays `browser unavailable`.
 
 Hard-denied shell (every mode, reviewer skipped): command mentions `.env` or `.ssh`, `rm -rf /`, `irm`, or `curl | iex`.
 

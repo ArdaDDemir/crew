@@ -5,7 +5,7 @@ import { escapeHtml } from "./dom.js";
 import { state } from "./state.js";
 import { addMessage } from "./turns.js";
 
-function colorDiff(snippet) {
+export function colorDiff(snippet) {
   return String(snippet)
     .split("\n")
     .map((line) => {

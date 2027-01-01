@@ -13,10 +13,12 @@ import {
   type CrewEvent,
   type Provider,
   type Tool,
+  isPermissionMode,
   matchesAlways,
   parseReviewerVerdict,
   rememberAlways,
   type ReviewFn,
+  type ThreadRef,
 } from "@crew/core";
 import { JsonlEventStore } from "@crew/store-jsonl";
 import { FolderWatch } from "@crew/workspace-fs";
@@ -62,13 +64,6 @@ function powerList(powers: Power[]): string {
     .map((heading) => [heading, ...powers.filter((p) => p.heading === heading).map((p) => `  ${p.text}`)].join("\n"))
     .join("\n");
 }
-
-const MODES = new Set<PermissionMode>([
-  "supervised",
-  "auto-accept",
-  "auto",
-  "full-access",
-]);
 
 export type Io = {
   cwd: string;
@@ -328,7 +323,7 @@ export async function runCli(
   const tools =
     deps.tools ??
     nativeTools({ browser: lazyPlaywrightBrowser(join(io.cwd, ".crew", "browser")) });
-  const bindCli = (mode: CrewPermissionMode) => (botId: string) => {
+  const bindCli = (botId: string, mode: CrewPermissionMode) => {
     const bot = workspace.getBot(botId);
     return bindHarness({
       cwd: io.cwd,
@@ -363,10 +358,9 @@ export async function runCli(
     workspaceRoot: io.cwd,
     disk,
     ask,
-    permissionModeFor: (thread: { kind: "channel" | "dm"; id: string }) => {
-      if (thread.kind === "channel") return workspace.getChannel(thread.id)?.permissionMode;
-      return dmModeOf(loadDmPrefs(io.cwd), thread.id, "auto-accept");
-    },
+    providerForBot: bindCli,
+    permissionModeFor: (thread: ThreadRef) =>
+      thread.kind === "dm" ? dmModeOf(loadDmPrefs(io.cwd), thread.id, cfg.defaultPermissionMode) : undefined,
     hasReviewer: Boolean((cfg.reviewerModel ?? "").trim()),
     review: (cfg.reviewerModel ?? "").trim()
       ? (async ({ tool, args }) => {
@@ -604,7 +598,7 @@ export async function runCli(
     if (cmd === "mode") {
       const channelId = sub;
       const mode = rest[0] as PermissionMode | undefined;
-      if (!channelId || !mode || !MODES.has(mode)) {
+      if (!channelId || !isPermissionMode(mode)) {
         throw new Error(
           "usage: crew mode <channel|dmId> <supervised|auto-accept|auto|full-access>",
         );
@@ -646,7 +640,6 @@ export async function runCli(
       if (channel?.permissionMode === "auto" && !(cfg.reviewerModel ?? "").trim()) {
         io.writeErr("auto has no reviewer model; behaving as supervised\n");
       }
-      const mode = (channel?.permissionMode as CrewPermissionMode) || "auto-accept";
       const mcp = await collectMcpSessions({
         servers: loadMcp(io.cwd).servers,
         cwd: io.cwd,
@@ -656,7 +649,6 @@ export async function runCli(
       const result = await dispatchChannelPost({
         ...dispatchBase(),
         tools: [...tools, ...mcp.tools],
-        providerForBot: bindCli(mode),
         channelId,
         text,
       });
@@ -714,22 +706,13 @@ export async function runCli(
       try {
       const dmId = dmThreadId(party(a), party(b));
       const existed = store.read({ kind: "dm", id: dmId }).length > 0;
-      const prefs = loadDmPrefs(io.cwd);
-      const mode = existed
-        ? dmModeOf(prefs, dmId, "auto-accept")
-        : dmModeOf(
-            ownChange(at, () =>
-              saveDmPrefs(io.cwd, ensureDmMode(prefs, dmId, cfg.defaultPermissionMode ?? "auto-accept")),
-            ),
-            dmId,
-            "auto-accept",
-          );
+      if (!existed) {
+        const mode = cfg.defaultPermissionMode ?? "auto-accept";
+        ownChange(at, () => saveDmPrefs(io.cwd, ensureDmMode(loadDmPrefs(io.cwd), dmId, mode)));
+      }
       const result = await dispatchDm({
         ...dispatchBase(),
         tools: [...tools, ...mcp.tools],
-        providerForBot: bindCli(mode),
-        permissionModeFor: (thread) =>
-          thread.kind === "dm" ? dmModeOf(loadDmPrefs(io.cwd), thread.id, "auto-accept") : undefined,
         from: party(a),
         to: party(b),
         text,
@@ -804,7 +787,7 @@ export async function runCli(
         }
         if (trimmed.startsWith("/mode ")) {
           const mode = trimmed.slice(6).trim() as PermissionMode;
-          if (!MODES.has(mode)) {
+          if (!isPermissionMode(mode)) {
             io.writeErr("unknown mode\n");
             continue;
           }

@@ -684,6 +684,10 @@ button.team-member:is(:hover, :focus-visible) canvas { translate: 0 -5px; }
 .retry:hover { background: var(--lift-2); }
 .ask-card { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: 56px; padding: 12px 14px; border-radius: var(--r-m); background: var(--brass-wash); }
 .ask-card > span { flex: 1 1 220px; font-size: 14px; overflow-wrap: anywhere; }
+.ask-actions { display: flex; gap: 8px; }
+.ask-card > .more { flex: 1 0 100%; min-width: 0; margin: 0; }
+/* a long line must not hide its end */
+.ask-card pre.diff { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .msg.miss { display: none; }
 .msg.hit.current { outline: 2px solid var(--brass); outline-offset: 8px; border-radius: 4px; }
 

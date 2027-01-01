@@ -35,7 +35,7 @@ export {
   type Workspace,
 } from "./workspace";
 export { postToChannel, postToDm, type Clock } from "./post";
-export { assertBotId, assertSlug, RESERVED_IDS } from "./slug";
+export { assertBotId, assertSlug, isSlug, RESERVED_IDS } from "./slug";
 export {
   ScriptedProvider,
   type ChatEvent,
@@ -53,7 +53,10 @@ export {
   hardDenyUrl,
   isDeniedPath,
   isInsideWorkspace,
+  isPermissionMode,
   parseReviewerVerdict,
+  shortPath,
+  stricterMode,
   toolKind,
 } from "./permissions";
 export { runBotTurn, type AskFn, type ReviewFn, type Tool } from "./turn";

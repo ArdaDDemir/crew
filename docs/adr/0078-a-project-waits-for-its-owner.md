@@ -12,7 +12,8 @@ decision-makers: Arda
 
 - A program in `mcp.json` ran with the first message. The `binary` in `providers.json` ran when the list of models opened.
 - The `baseUrl` in `config.json` got the user's own API key.
-- Claude Code asks if you trust a folder, but not when it is started with `-p`, as Crew does. OpenCode never asks. Hooks and plugins of the project ran with them.
+
+The CLIs add to this. Claude Code asks if you trust a folder, but [not when it is started with `-p`](https://code.claude.com/docs/en/headless.md), as Crew does. OpenCode [loads plugins from the project](https://opencode.ai/en/docs/plugins). So the hooks and plugins of a project start with them. That is from their documentation. We did not run it.
 
 Claude Code had the first two kinds ([CVE-2025-59536, CVE-2026-21852](https://research.checkpoint.com/2026/rce-and-api-token-exfiltration-through-claude-code-project-files-cve-2025-59536/)). Cursor asked once and then not when the command behind the answer changed ([CVE-2025-54136](https://research.checkpoint.com/2025/cursor-vulnerability-mcpoison/)).
 

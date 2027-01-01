@@ -1,16 +1,11 @@
-import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   asSkillDoc,
   assertBotId,
   assertSlug,
+  isPermissionMode,
+  isSlug,
   parseSkillMd,
   skillSlug,
   type BotPatch,
@@ -48,39 +43,89 @@ type BotFile = {
   effort?: string;
 };
 
+const at = (path: string) => lstatSync(path, { throwIfNoEntry: false });
+
+/** Links do not count: one in `.crew` could bring any file of this computer into a prompt (ADR-0079). */
+function textIn(dir: string, name: string): string {
+  const path = join(dir, name);
+  return at(path)?.isFile() ? readFileSync(path, "utf8") : "";
+}
+
+/** In place of a link, not through it: people write their own soul and skills. */
+function put(dir: string, name: string, text: string): void {
+  const path = join(dir, name);
+  if (at(path)?.isSymbolicLink()) rmSync(path);
+  writeFileSync(path, text);
+}
+
+/** By the name in the file or the name of its folder. */
+function named(name: string) {
+  let want = name.toLowerCase();
+  try {
+    want = skillSlug(name);
+  } catch {
+    /* as written */
+  }
+  return (skill: { name: string; folder: string }) => skill.name.toLowerCase() === want || skill.folder === want;
+}
+
+function refuseLink(dir: string): void {
+  if (at(dir)?.isSymbolicLink()) throw new Error(`${dir} is a link. Crew does not follow links in .crew.`);
+}
+
 export class FsWorkspace implements Workspace {
-  constructor(private readonly root: string) {}
+  constructor(private readonly root: string) {
+    for (const kind of ["bots", "channels"]) refuseLink(join(root, kind)); // or the office would look empty
+  }
+
+  /** The folder of one person or room. An id from a request is a name, not a path to another folder. */
+  private folder(kind: "bots" | "channels", id: string): string | undefined {
+    const dir = isSlug(id) ? join(this.root, kind, id) : undefined;
+    return dir && at(dir)?.isDirectory() ? dir : undefined;
+  }
+
+  private makeFolder(...names: string[]): string {
+    let dir = this.root;
+    for (const name of names) {
+      dir = join(dir, name);
+      refuseLink(dir);
+    }
+    mkdirSync(dir, { recursive: true });
+    return dir;
+  }
 
   addBot(bot: BotRecord): void {
     assertBotId(bot.id);
     if (this.getBot(bot.id)) throw new Error(`bot exists: ${bot.id}`);
-    const dir = join(this.root, "bots", bot.id);
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(
-      join(dir, "bot.json"),
-      `${JSON.stringify({ id: bot.id, name: bot.name, model: bot.model, fallbackModel: bot.fallbackModel, titleModel: bot.titleModel, icon: bot.icon, harness: bot.harness ?? null, harnessModel: bot.harnessModel ?? null, harnessAccount: bot.harnessAccount ?? null, effort: bot.effort }, null, 2)}\n`,
-    );
-    writeFileSync(
-      join(dir, "SOUL.md"),
-      bot.soul?.trim()
-        ? bot.soul
-        : `# ${bot.name}\n\nYou are ${bot.name} (${bot.id}).\n`,
-    );
-    writeFileSync(join(dir, "AGENTS.md"), bot.standingOrders ?? "");
+    const dir = this.makeFolder("bots", bot.id);
+    const file: BotFile = {
+      id: bot.id,
+      name: bot.name,
+      model: bot.model,
+      fallbackModel: bot.fallbackModel,
+      titleModel: bot.titleModel,
+      icon: bot.icon,
+      harness: bot.harness ?? null,
+      harnessModel: bot.harnessModel ?? null,
+      harnessAccount: bot.harnessAccount ?? null,
+      effort: bot.effort,
+    };
+    put(dir, "bot.json", `${JSON.stringify(file, null, 2)}\n`);
+    put(dir, "SOUL.md", bot.soul?.trim() ? bot.soul : `# ${bot.name}\n\nYou are ${bot.name} (${bot.id}).\n`);
+    put(dir, "AGENTS.md", bot.standingOrders ?? "");
     mkdirSync(join(dir, "skills"), { recursive: true });
   }
 
   getBot(id: string): BotRecord | undefined {
-    const path = join(this.root, "bots", id, "bot.json");
-    if (!existsSync(path)) return undefined;
-    const base = JSON.parse(readFileSync(path, "utf8")) as BotRecord;
-    const soulPath = join(this.root, "bots", id, "SOUL.md");
-    const ordersPath = join(this.root, "bots", id, "AGENTS.md");
+    const dir = this.folder("bots", id);
+    const json = dir && textIn(dir, "bot.json");
+    if (!json) return undefined;
     return {
-      ...base,
-      soul: existsSync(soulPath) ? readFileSync(soulPath, "utf8") : "",
-      standingOrders: existsSync(ordersPath) ? readFileSync(ordersPath, "utf8") : "",
-      skills: this.readSkills(id),
+      ...(JSON.parse(json) as BotRecord),
+      id,
+      soul: textIn(dir, "SOUL.md"),
+      standingOrders: textIn(dir, "AGENTS.md"),
+      skills: this.skillsIn(dir).map(({ name, description }) => ({ name, description })),
     };
   }
 
@@ -101,8 +146,7 @@ export class FsWorkspace implements Workspace {
     if (channel.leadBotId && !this.getBot(channel.leadBotId)) {
       throw new Error(`unknown bot: ${channel.leadBotId}`);
     }
-    const dir = join(this.root, "channels", channel.id);
-    mkdirSync(dir, { recursive: true });
+    const dir = this.makeFolder("channels", channel.id);
     const file: ChannelFile = {
       id: channel.id,
       title: channel.title,
@@ -112,22 +156,23 @@ export class FsWorkspace implements Workspace {
       permissionMode: channel.permissionMode,
       folders: channel.folders,
     };
-    writeFileSync(join(dir, "channel.json"), `${JSON.stringify(file, null, 2)}\n`);
-    writeFileSync(join(dir, "RULES.md"), channel.rules ?? "");
-    writeFileSync(join(dir, "CONTEXT.md"), channel.context ?? "");
+    put(dir, "channel.json", `${JSON.stringify(file, null, 2)}\n`);
+    put(dir, "RULES.md", channel.rules ?? "");
+    put(dir, "CONTEXT.md", channel.context ?? "");
   }
 
   getChannel(id: string): ChannelRecord | undefined {
-    const path = join(this.root, "channels", id, "channel.json");
-    if (!existsSync(path)) return undefined;
-    const base = JSON.parse(readFileSync(path, "utf8")) as ChannelRecord;
-    const dir = join(this.root, "channels", id);
-    const rulesPath = join(dir, "RULES.md");
-    const contextPath = join(dir, "CONTEXT.md");
+    const dir = this.folder("channels", id);
+    const json = dir && textIn(dir, "channel.json");
+    if (!json) return undefined;
+    const channel = JSON.parse(json) as ChannelRecord;
+    const mode = channel.permissionMode ?? "auto-accept";
     return {
-      ...base,
-      rules: existsSync(rulesPath) ? readFileSync(rulesPath, "utf8") : "",
-      context: existsSync(contextPath) ? readFileSync(contextPath, "utf8") : "",
+      ...channel,
+      id,
+      permissionMode: isPermissionMode(mode) ? mode : "supervised", // a word we do not know allows nothing
+      rules: textIn(dir, "RULES.md"),
+      context: textIn(dir, "CONTEXT.md"),
     };
   }
 
@@ -152,13 +197,9 @@ export class FsWorkspace implements Workspace {
       harnessAccount: next.harnessAccount ?? null,
       effort: next.effort,
     };
-    writeFileSync(join(dir, "bot.json"), `${JSON.stringify(file, null, 2)}\n`);
-    if (patch.soul !== undefined) {
-      writeFileSync(join(dir, "SOUL.md"), patch.soul);
-    }
-    if (patch.standingOrders !== undefined) {
-      writeFileSync(join(dir, "AGENTS.md"), patch.standingOrders);
-    }
+    put(dir, "bot.json", `${JSON.stringify(file, null, 2)}\n`);
+    if (patch.soul !== undefined) put(dir, "SOUL.md", patch.soul);
+    if (patch.standingOrders !== undefined) put(dir, "AGENTS.md", patch.standingOrders);
     return this.getBot(id)!;
   }
 
@@ -172,58 +213,20 @@ export class FsWorkspace implements Workspace {
       description: skill.description,
       body: skill.body ?? "",
     });
-    const dir = join(this.root, "bots", botId, "skills", doc.name);
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, "SKILL.md"), doc.markdown);
+    const dir = this.makeFolder("bots", botId, "skills", doc.name);
+    put(dir, "SKILL.md", doc.markdown);
   }
 
   getSkill(botId: string, name: string) {
-    if (!this.getBot(botId)) return undefined;
-    const dir = join(this.root, "bots", botId, "skills");
-    if (!existsSync(dir)) return undefined;
-    let want = name.toLowerCase();
-    try {
-      want = skillSlug(name);
-    } catch {
-      /* keep raw */
-    }
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (!entry.isDirectory()) continue;
-      const skillMd = join(dir, entry.name, "SKILL.md");
-      if (!existsSync(skillMd)) continue;
-      const parsed = parseSkillMd(readFileSync(skillMd, "utf8"));
-      const parsedName = parsed.name || entry.name;
-      if (parsedName.toLowerCase() !== want && entry.name !== want) continue;
-      return asSkillDoc({
-        name: parsedName || entry.name,
-        description: parsed.description,
-        body: parsed.body,
-      });
-    }
-    return undefined;
+    const skill = this.skillsIn(this.folder("bots", botId)).find(named(name));
+    return skill && asSkillDoc(skill);
   }
 
   removeSkill(botId: string, name: string): void {
     if (!this.getBot(botId)) throw new Error(`unknown bot: ${botId}`);
-    const dir = join(this.root, "bots", botId, "skills");
-    if (!existsSync(dir)) throw new Error(`unknown skill: ${botId}/${name}`);
-    let want = name.toLowerCase();
-    try {
-      want = skillSlug(name);
-    } catch {
-      /* keep raw */
-    }
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (!entry.isDirectory()) continue;
-      const skillMd = join(dir, entry.name, "SKILL.md");
-      if (!existsSync(skillMd)) continue;
-      const parsed = parseSkillMd(readFileSync(skillMd, "utf8"));
-      const parsedName = parsed.name || entry.name;
-      if (parsedName.toLowerCase() !== want && entry.name !== want) continue;
-      rmSync(join(dir, entry.name), { recursive: true, force: true });
-      return;
-    }
-    throw new Error(`unknown skill: ${botId}/${name}`);
+    const skill = this.skillsIn(this.folder("bots", botId)).find(named(name));
+    if (!skill) throw new Error(`unknown skill: ${botId}/${name}`);
+    rmSync(skill.dir, { recursive: true, force: true });
   }
 
   updateChannel(id: string, patch: ChannelPatch): ChannelRecord {
@@ -245,25 +248,21 @@ export class FsWorkspace implements Workspace {
       permissionMode: next.permissionMode,
       folders: next.folders,
     };
-    writeFileSync(join(dir, "channel.json"), `${JSON.stringify(file, null, 2)}\n`);
-    if (patch.rules !== undefined) writeFileSync(join(dir, "RULES.md"), patch.rules);
-    if (patch.context !== undefined) {
-      writeFileSync(join(dir, "CONTEXT.md"), patch.context);
-    }
+    put(dir, "channel.json", `${JSON.stringify(file, null, 2)}\n`);
+    if (patch.rules !== undefined) put(dir, "RULES.md", patch.rules);
+    if (patch.context !== undefined) put(dir, "CONTEXT.md", patch.context);
     return this.getChannel(id)!;
   }
 
-  private readSkills(botId: string): BotRecord["skills"] {
-    const dir = join(this.root, "bots", botId, "skills");
-    const items: NonNullable<BotRecord["skills"]> = [];
-    for (const folder of foldersIn(dir)) {
-      const skillMd = join(dir, folder, "SKILL.md");
-      if (!existsSync(skillMd)) continue;
-      const parsed = parseSkillMd(readFileSync(skillMd, "utf8"));
-      const name = parsed.name || folder;
-      items.push({ name, description: parsed.description });
-    }
-    return items;
+  private skillsIn(bot: string | undefined) {
+    const skills = bot ? join(bot, "skills") : "";
+    return foldersIn(skills).flatMap((folder) => {
+      const dir = join(skills, folder);
+      const text = textIn(dir, "SKILL.md");
+      if (!text) return [];
+      const { name, description, body } = parseSkillMd(text);
+      return [{ dir, folder, name: name || folder, description, body }];
+    });
   }
 
   listChannels(): ChannelRecord[] {

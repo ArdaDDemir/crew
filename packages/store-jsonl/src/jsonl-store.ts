@@ -8,7 +8,9 @@ import {
 import { dirname, join } from "node:path";
 import type { CrewEvent, EventStore, ThreadRef } from "@crew/core";
 
+/** The id comes from a request. It must not lead to the log of another project. */
 function fileName(thread: ThreadRef): string {
+  if (/[\\/:\0]/.test(thread.id)) throw new Error(`invalid thread: ${thread.id}`);
   return thread.kind === "channel"
     ? `channel-${thread.id}.jsonl`
     : `dm-${thread.id}.jsonl`;

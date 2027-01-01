@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
-import { mkdtemp } from "node:fs/promises";
+import { existsSync, mkdirSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ScriptedProvider, type ChatRequest } from "@crew/core";
@@ -477,6 +477,27 @@ test("GET /api/models searches the OpenRouter catalog", async () => {
     globalThis.fetch = original;
     resetCatalogCache();
     server.stop(true);
+  }
+});
+
+test("an attached file stays in the project when inbox is a link, and brings no hidden folder", async () => {
+  const { server, url, cwd, fetch } = await setup();
+  const attach = (path: string) =>
+    fetch(`${url}/api/attach`, {
+      method: "POST",
+      body: JSON.stringify({ files: [{ path, content: Buffer.from("x").toString("base64") }] }),
+    });
+  try {
+    expect((await (await attach("repo/.git/hooks/pre-commit")).json()).paths).toEqual(["inbox/repo/_git/hooks/pre-commit"]);
+    expect((await attach("a.txt")).status).toBe(200);
+    expect((await attach("A.txt")).status).toBe(200); // the same file on Windows, and no link
+    await rm(join(cwd, "inbox"), { recursive: true });
+    const out = await mkdtemp(join(tmpdir(), "crew-out-"));
+    symlinkSync(out, join(cwd, "inbox"), "junction");
+    expect((await attach("start.bat")).status).toBe(400);
+    expect(readdirSync(out)).toEqual([]);
+  } finally {
+    server.stop();
   }
 });
 
@@ -1757,6 +1778,19 @@ test("GET/PUT /api/mcp roundtrips servers without writing config.json", async ()
     expect(readFileSync(join(cwd, ".crew", "config.json"), "utf8")).not.toContain("echo");
   } finally {
     server.stop(true);
+  }
+});
+
+test("an always rule for a file counts, however you write its path", async () => {
+  const { server, url, fetch } = await setup();
+  try {
+    const add = (path: string) =>
+      fetch(`${url}/api/permissions`, { method: "POST", body: JSON.stringify({ tool: "apply_patch", path }) });
+    await add("./src/../src/a.ts");
+    const { rules } = await (await add(process.platform === "win32" ? "src\\a.ts" : "src/a.ts")).json();
+    expect(rules).toEqual([{ tool: "apply_patch", key: 'apply_patch:{"path":"src/a.ts"}' }]);
+  } finally {
+    server.stop();
   }
 });
 

@@ -54,3 +54,13 @@ test("unknown thread reads as empty", async () => {
   const store = new JsonlEventStore(dir);
   expect(store.read({ kind: "channel", id: "missing" })).toEqual([]);
 });
+
+test("a thread id is a name, not a path to another log", async () => {
+  const dir = join(await mkdtemp(join(tmpdir(), "crew-jsonl-")), "logs");
+  const store = new JsonlEventStore(dir);
+  store.append(evt("evt_1", { kind: "dm", id: "human__coder" }, "message.posted"));
+  for (const id of ["../logs/dm-human__coder", "x/../../logs/dm-human__coder", "x\\..\\dm-human__coder", "human__coder.jsonl:x"]) {
+    expect(() => store.read({ kind: "dm", id })).toThrow("invalid thread");
+    expect(() => store.append(evt("evt_2", { kind: "channel", id }, "message.posted"))).toThrow("invalid thread");
+  }
+});

@@ -13,12 +13,15 @@ import {
   parseDmThreadId,
   humanAuthor,
   humanIdOf,
+  isDeniedPath,
   isDmOf,
+  isPermissionMode,
   loadAlways,
   matchesAlways,
   rememberAlways,
   removeAlwaysRule,
   saveAlways,
+  shortPath,
   shortenChatError,
   summarizeThread,
   writtenSoul,
@@ -41,7 +44,7 @@ import {
   type CrewPermissionMode,
   type HarnessRunner,
 } from "@crew/provider-harness";
-import { lazyPlaywrightBrowser, nativeTools } from "@crew/tools-native";
+import { lazyPlaywrightBrowser, nativeTools, realPlace } from "@crew/tools-native";
 import {
   defaultHome,
   maskKey,
@@ -79,13 +82,6 @@ import {
 import { asUpdateUrl, checkCrewUpdate, effectiveUpdateFeed, type FetchFn } from "./update";
 import { installUpdate } from "./update-install";
 import { CREW_VERSION } from "./version";
-
-const MODES = new Set<PermissionMode>([
-  "supervised",
-  "auto-accept",
-  "auto",
-  "full-access",
-]);
 
 /** The office opens without a key, because its Settings are where you add one. */
 const NO_KEY = "No API key yet. Add one in Settings, under Providers.";
@@ -463,7 +459,7 @@ export function roomView(host: Host, me: Viewer) {
             lastTs: last?.ts ?? events[events.length - 1]?.ts ?? "",
             posted: events.filter((e) => e.type === "message.posted").length,
             archived: archived.has(t.id),
-            permissionMode: dmModeOf(prefs, t.id, "auto-accept"),
+            permissionMode: dmModeOf(prefs, t.id, host.cfg.defaultPermissionMode),
           };
         })
         .sort((x, y) => String(y.lastTs).localeCompare(String(x.lastTs)));
@@ -672,13 +668,8 @@ export async function sayChannel(
       store: host.store,
       workspace: host.workspace,
       provider: host.provider,
-      providerForBot: (botId) =>
-        harnessBind(host, botId, (channel.permissionMode as CrewPermissionMode) || "auto-accept"),
-      permissionModeFor: (thread) => {
-        if (thread.kind === "channel") return channel.permissionMode as PermissionMode;
-        const existed = host.store.read(thread).length > 0;
-        return rememberDmMode(host, thread.id, !existed);
-      },
+      providerForBot: (botId, mode) => harnessBind(host, botId, mode),
+      permissionModeFor: (thread) => resolveThreadMode(host, thread.kind, thread.id),
       tools,
       model: host.model,
       fallbackModel: host.fallbackModel,
@@ -756,7 +747,7 @@ export function addAlways(host: Host, tool: string, args: Record<string, unknown
   }
   const pick =
     kind === "apply_patch"
-      ? { path: String(args.path).trim() }
+      ? { path: shortPath(host.cwd, realPlace(host.cwd, String(args.path).trim())) }
       : { command: String(args.command).trim() };
   return { rules: rememberAlways(join(host.cwd, ".crew"), kind, pick) };
 }
@@ -798,7 +789,7 @@ export function createChannel(
     leadBotId?: string;
     memberBotIds?: string[];
     icon?: string;
-    permissionMode?: string;
+    permissionMode?: PermissionMode;
     context?: string;
     rules?: string;
     folders?: string[];
@@ -809,15 +800,12 @@ export function createChannel(
   const bots = host.workspace.listBots().map((b) => b.id);
   const members = input.memberBotIds?.length ? input.memberBotIds : bots;
   const lead = input.leadBotId && members.includes(input.leadBotId) ? input.leadBotId : members[0];
-  const fallback = host.cfg.defaultPermissionMode ?? "auto-accept";
-  const raw = (input.permissionMode?.trim() || fallback) as PermissionMode;
-  const mode = MODES.has(raw) ? raw : fallback;
   host.workspace.addChannel({
     id,
     title: input.title?.trim() || id,
     leadBotId: lead,
     memberBotIds: members,
-    permissionMode: mode,
+    permissionMode: input.permissionMode ?? host.cfg.defaultPermissionMode ?? "auto-accept",
     icon: input.icon,
     context: input.context,
     rules: input.rules,
@@ -965,7 +953,7 @@ export async function sendDm(
   const toParty = party(to, to === "human" || to === "you" ? humanId : undefined);
   const tid = threadId?.trim() || dmThreadId(fromParty, toParty);
   const existed = host.store.read({ kind: "dm", id: tid }).length > 0;
-  const mode = rememberDmMode(host, tid, !existed);
+  if (!existed) rememberDmMode(host, tid);
   const ask = askIn(host, { kind: "dm", id: tid }, onAsk);
   let result: Awaited<ReturnType<typeof dispatchDm>>;
   try {
@@ -974,7 +962,7 @@ export async function sendDm(
       store: host.store,
       workspace: host.workspace,
       provider: host.provider,
-      providerForBot: (botId) => harnessBind(host, botId, mode),
+      providerForBot: (botId, mode) => harnessBind(host, botId, mode),
       tools,
       model: host.model,
       fallbackModel: host.fallbackModel,
@@ -983,8 +971,7 @@ export async function sendDm(
       ...bindReview(host),
       turnGapMs: 0,
       rateLimitGapMs: host.live ? 8000 : 0,
-      permissionModeFor: (thread) =>
-        thread.kind === "dm" ? resolveThreadMode(host, "dm", thread.id) : undefined,
+      permissionModeFor: (thread) => resolveThreadMode(host, thread.kind, thread.id),
       shouldStop: () => {
         if (host.run?.stopped) host.run.abort?.abort();
         return Boolean(host.run?.stopped);
@@ -1040,7 +1027,7 @@ export function openDmChat(host: Host, to: string, humanId?: string) {
   const conv = `t${crypto.randomUUID().replace(/-/g, "").slice(0, 8)}`;
   assertSlug(conv);
   const id = `${dmThreadId(human, { kind: "bot", botId: to })}__${conv}`;
-  rememberDmMode(host, id, true);
+  rememberDmMode(host, id);
   const { nextId, now } = clock();
   host.store.append({
     v: 1,
@@ -1057,15 +1044,13 @@ export function openDmChat(host: Host, to: string, humanId?: string) {
 }
 
 export function setMode(host: Host, channelId: string, mode: string) {
-  if (!MODES.has(mode as PermissionMode)) {
-    throw new Error("unknown mode");
-  }
+  if (!isPermissionMode(mode)) throw new Error("unknown mode");
   const id = channelId.trim();
   if (host.workspace.getChannel(id)) {
-    host.workspace.setChannelMode(id, mode as PermissionMode);
+    host.workspace.setChannelMode(id, mode);
     return { mode, kind: "channel" as const, id };
   }
-  saveDmPrefs(host.cwd, setDmMode(loadDmPrefs(host.cwd), id, mode as PermissionMode));
+  saveDmPrefs(host.cwd, setDmMode(loadDmPrefs(host.cwd), id, mode));
   return { mode, kind: "dm" as const, id };
 }
 
@@ -1073,7 +1058,7 @@ export function resolveThreadMode(host: Host, kind: "channel" | "dm", id: string
   if (kind === "channel") {
     return (host.workspace.getChannel(id)?.permissionMode as PermissionMode) || "auto-accept";
   }
-  return dmModeOf(loadDmPrefs(host.cwd), id, "auto-accept");
+  return dmModeOf(loadDmPrefs(host.cwd), id, host.cfg.defaultPermissionMode);
 }
 
 async function collectReviewText(
@@ -1114,13 +1099,10 @@ function bindReview(host: Host): { hasReviewer: boolean; review?: ReviewFn } {
   };
 }
 
-function rememberDmMode(host: Host, id: string, isNew: boolean): PermissionMode {
-  const prefs = loadDmPrefs(host.cwd);
-  if (isNew && !prefs.modes[id]) {
-    const mode = host.cfg.defaultPermissionMode ?? "auto-accept";
-    ownChange(host, () => saveDmPrefs(host.cwd, ensureDmMode(prefs, id, mode)));
-  }
-  return resolveThreadMode(host, "dm", id);
+/** A new chat keeps the mode that new chats had when it began. */
+function rememberDmMode(host: Host, id: string): void {
+  const mode = host.cfg.defaultPermissionMode ?? "auto-accept";
+  ownChange(host, () => saveDmPrefs(host.cwd, ensureDmMode(loadDmPrefs(host.cwd), id, mode)));
 }
 
 export function firstLine(context?: string): string {
@@ -1304,9 +1286,9 @@ export function setBaseUrl(host: Host, baseUrl: string) {
 }
 
 export function setDefaultPermissionMode(host: Host, mode: string) {
-  if (!MODES.has(mode as PermissionMode)) throw new Error("unknown mode");
-  host.cfg.defaultPermissionMode = mode as PermissionMode;
-  writeConfigFile(projectConfigPath(host.cwd), { defaultPermissionMode: mode as PermissionMode });
+  if (!isPermissionMode(mode)) throw new Error("unknown mode");
+  host.cfg.defaultPermissionMode = mode;
+  writeConfigFile(projectConfigPath(host.cwd), { defaultPermissionMode: mode });
   return { defaultPermissionMode: mode };
 }
 
@@ -1381,13 +1363,9 @@ function inboxRel(raw: string): string {
   if (!parts.length || parts.some((p) => p === "." || p === "..")) {
     throw new Error("bad path");
   }
-  const safe = parts.map((p) => p.replace(/[^\w.\-]+/g, "_")).filter(Boolean);
-  if (!safe.length) throw new Error("bad path");
-  const rel = join("inbox", ...safe);
-  if (/(^|[\\/])\.env($|\.)/i.test(rel) || rel.toLowerCase().includes(".ssh")) {
-    throw new Error("that path is blocked");
-  }
-  return rel.replace(/\\/g, "/");
+  const rel = ["inbox", ...parts.map((p) => p.replace(/[^\w.\-]+/g, "_"))].join("/");
+  if (isDeniedPath(`/${rel}`)) throw new Error("that path is blocked");
+  return rel.replaceAll("/.", "/_"); // a `.git` in there could start programs
 }
 
 const IMAGE_EXT = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif"]);
@@ -1404,13 +1382,11 @@ export async function attachFiles(
     const rel = inboxRel(String(f.path ?? ""));
     const buf = Buffer.from(String(f.content ?? ""), "base64");
     if (buf.length > ATTACH_MAX) throw new Error(`${rel} is too large`);
-    const abs = resolve(root, rel);
-    const inside = relative(root, abs);
-    if (!inside || inside.startsWith("..") || isAbsolute(inside)) {
-      throw new Error("bad path");
-    }
-    mkdirSync(dirname(abs), { recursive: true });
-    writeFileSync(abs, buf);
+    const place = realPlace(root, rel);
+    const name = relative(root, place).replaceAll("\\", "/");
+    if (name.toLowerCase() !== rel.toLowerCase()) throw new Error(`${rel} is a link`);
+    mkdirSync(dirname(place), { recursive: true });
+    writeFileSync(place, buf);
     paths.push(rel);
   }
   const captions: Record<string, string> = {};

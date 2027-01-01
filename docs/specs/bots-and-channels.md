@@ -51,7 +51,7 @@ A DM is a 1:1 thread: `human↔bot` or `bot↔bot`.
 - Not a channel. No extra members.
 - Has its own JSONL log.
 - The human may list and read all DMs.
-- Permission mode defaults to the workspace default (`auto-accept`) unless set on that DM.
+- Permission mode defaults to the workspace default (`auto-accept`) unless set on that DM. A note from a room is answered in the stricter of both modes (`ADR-0079`).
 
 A bot opens a DM by emitting `dm_send` (`to`, `text`) targeting another **channel member**. The engine creates the thread if missing, posts the message, then the target takes **one** DM turn (no nested `dm_send`). Human: `crew dms` / `crew dms show a b`.
 

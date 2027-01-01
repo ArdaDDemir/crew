@@ -1,8 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { PermissionMode } from "@crew/core";
-
-const MODES = new Set<PermissionMode>(["supervised", "auto-accept", "auto", "full-access"]);
+import { isPermissionMode, stricterMode, type PermissionMode } from "@crew/core";
 
 export type DmPrefs = {
   archived: string[];
@@ -37,7 +35,7 @@ function asModes(raw: unknown): Record<string, PermissionMode> {
   const out: Record<string, PermissionMode> = {};
   for (const [id, mode] of Object.entries(raw as Record<string, unknown>)) {
     const tid = id.trim();
-    if (!tid || !MODES.has(mode as PermissionMode)) continue;
+    if (!tid || !isPermissionMode(mode)) continue;
     out[tid] = mode as PermissionMode;
   }
   return out;
@@ -101,7 +99,7 @@ export function deleteDm(prefs: DmPrefs, id: string): DmPrefs {
 
 export function setDmMode(prefs: DmPrefs, id: string, mode: PermissionMode): DmPrefs {
   const tid = id.trim();
-  if (!tid || !MODES.has(mode)) return prefs;
+  if (!tid || !isPermissionMode(mode)) return prefs;
   return { ...prefs, modes: { ...prefs.modes, [tid]: mode } };
 }
 
@@ -112,6 +110,7 @@ export function ensureDmMode(prefs: DmPrefs, id: string, fallback: PermissionMod
   return setDmMode(prefs, tid, fallback);
 }
 
-export function dmModeOf(prefs: DmPrefs, id: string, fallback: PermissionMode = "auto-accept"): PermissionMode {
-  return prefs.modes[id.trim()] ?? fallback;
+/** A chat that has no mode of its own gets the one for new chats, but not full access: nobody chose it for this chat. */
+export function dmModeOf(prefs: DmPrefs, id: string, forNew: PermissionMode = "auto-accept"): PermissionMode {
+  return prefs.modes[id.trim()] ?? stricterMode(forNew, "auto-accept");
 }

@@ -13,11 +13,15 @@ Four modes on a channel or DM:
 | Mode | File writes / workspace shell | MCP / browser |
 |---|---|---|
 | **supervised** | Ask | Ask |
-| **auto-accept** (default) | Allow in workspace | Ask |
+| **auto-accept** (default) | Allow in the project. Ask for files that start programs later, such as `.git/hooks` and `.vscode` | Ask |
 | **auto** | Reviewer model; without a reviewer this becomes supervised | |
 | **full-access** | Allow (still hard-denies secrets) | Allow |
 
-Always-deny: `.env`, `~/.ssh`, `rm -rf /`, `irm`, `curl|iex`. Browser: `file://`, `chrome://`, `javascript:`, `.env` URLs.
+Always-deny: files with keys or passwords (`.env`, `~/.ssh`, `.netrc`, …), the settings and logs in `.crew`, `rm -rf /`, `irm`, `curl|iex`. The browser opens only `http` and `https`, and no `.env` URLs.
+
+Crew decides by the file that is really opened. If a folder in the project is a link to somewhere else, the card shows the other place and says that it is outside this project. That asks in every mode.
+
+These rules are for the file tools. A command runs as you and can read and write everything that you can, so use **supervised** for work that you do not trust.
 
 Always-allow fingerprints live in `.crew/permissions.json`. Settings can add or remove one row. New rooms use `defaultPermissionMode`.
 

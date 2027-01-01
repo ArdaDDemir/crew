@@ -1,4 +1,4 @@
-import type { BotPatch, ChannelPatch } from "@crew/core";
+import { isPermissionMode, type BotPatch, type ChannelPatch, type PermissionMode } from "@crew/core";
 import { sanitizeFolderHints } from "../../public/workspace-path.js";
 import {
   botDetail,
@@ -14,6 +14,12 @@ import {
 import { optionalString, orNotFound, type Body, type Route } from "../http";
 import { parseHarness } from "../providers";
 
+function modeFrom(raw: unknown): PermissionMode | undefined {
+  if (!raw) return undefined;
+  if (!isPermissionMode(raw)) throw new Error("unknown mode");
+  return raw;
+}
+
 function channelPatch(host: Host, body: Body): ChannelPatch {
   const { folders, memberBotIds } = body;
   return {
@@ -27,7 +33,7 @@ function channelPatch(host: Host, body: Body): ChannelPatch {
       typeof folders === "string" || Array.isArray(folders)
         ? sanitizeFolderHints(folders, host.cwd)
         : undefined,
-    permissionMode: optionalString(body.permissionMode) as ChannelPatch["permissionMode"],
+    permissionMode: modeFrom(body.permissionMode),
   };
 }
 

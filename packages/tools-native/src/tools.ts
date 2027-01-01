@@ -1,8 +1,10 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { placeOf, type Tool } from "@crew/core";
+import { dirname, join, resolve } from "node:path";
+import { isDeniedPath, placeOf, type Tool } from "@crew/core";
 import { browserTools, type BrowserDriver } from "./browser";
+import { realPlace } from "./place";
 import { runShell } from "./shell";
+export { realPlace } from "./place";
 export { MemoryBrowser, browserTools, type BrowserDriver, type A11yNode } from "./browser";
 export { lazyPlaywrightBrowser } from "./playwright-browser";
 
@@ -33,21 +35,13 @@ export function shellLockPath(command: string, root: string): string | undefined
   return resolve(root, rel);
 }
 
-function skipListName(name: string): boolean {
-  return (
-    name === ".crew" ||
-    name === ".git" ||
-    name === ".ssh" ||
-    name === ".env" ||
-    name.startsWith(".env.")
-  );
+function fileAt(args: Record<string, unknown>, root: string): string {
+  if (typeof args.path !== "string" || !args.path) throw new Error("path is required");
+  return realPlace(root, args.path);
 }
 
-function abs(root: string, rel: unknown): string {
-  if (typeof rel !== "string" || rel.length === 0) {
-    throw new Error("path is required");
-  }
-  return resolve(root, rel);
+function folderAt(args: Record<string, unknown>, root: string): string {
+  return realPlace(root, typeof args.path === "string" && args.path ? args.path : ".");
 }
 
 function fileExcerpt(body: string): string {
@@ -67,8 +61,9 @@ export function nativeTools(opts?: { shellTimeoutMs?: number; browser?: BrowserD
         properties: { path: { type: "string" } },
         required: ["path"],
       },
+      target: fileAt,
       async execute(args, ctx) {
-        return readFileSync(abs(ctx.workspaceRoot, args.path), "utf8");
+        return readFileSync(ctx.target ?? fileAt(args, ctx.workspaceRoot), "utf8");
       },
     },
     {
@@ -84,8 +79,9 @@ export function nativeTools(opts?: { shellTimeoutMs?: number; browser?: BrowserD
         },
         required: ["path", "old_text", "new_text"],
       },
+      target: fileAt,
       async execute(args, ctx) {
-        const path = abs(ctx.workspaceRoot, args.path);
+        const path = ctx.target ?? fileAt(args, ctx.workspaceRoot);
         return withFileLock(path, () => {
           const oldText = String(args.old_text ?? "");
           const newText = String(args.new_text ?? "");
@@ -128,10 +124,12 @@ export function nativeTools(opts?: { shellTimeoutMs?: number; browser?: BrowserD
         type: "object",
         properties: { path: { type: "string", description: "Folder relative to workspace, or empty for root" } },
       },
+      target: folderAt,
       async execute(args, ctx) {
-        const rel = typeof args.path === "string" && args.path.length ? args.path : ".";
-        const dir = abs(ctx.workspaceRoot, rel);
-        const names = readdirSync(dir).filter((name) => !skipListName(name));
+        const dir = ctx.target ?? folderAt(args, ctx.workspaceRoot);
+        const names = readdirSync(dir).filter(
+          (name) => name !== ".crew" && name !== ".git" && !isDeniedPath(join(dir, name)),
+        );
         return names.join("\n") || "(empty)";
       },
     },

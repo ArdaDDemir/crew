@@ -4,13 +4,14 @@ import type { Workspace } from "./workspace";
 import type { Provider } from "./provider";
 import { runBotTurn, type AskFn, type ReviewFn, type Tool } from "./turn";
 import type { ChatEvent } from "./provider";
+import { stricterMode } from "./permissions";
 import type { Participant } from "./router";
 import type { PermissionMode } from "./workspace";
 import type { DiskWatch } from "./disk";
 import type { TurnReceipt } from "./receipt";
 import { parseMentions } from "./mentions";
 import { RESERVED_IDS } from "./slug";
-import { humanAuthor, humanIdOf } from "./events";
+import { humanAuthor, humanIdOf, type ThreadRef } from "./events";
 
 export type BotProviderBind = {
   provider?: Provider;
@@ -22,7 +23,7 @@ export type DispatchBase = Clock & {
   store: EventStore;
   workspace: Workspace;
   provider: Provider;
-  providerForBot?: (botId: string) => BotProviderBind | undefined;
+  providerForBot?: (botId: string, mode: PermissionMode) => BotProviderBind | undefined;
   tools: Tool[];
   model: string;
   fallbackModel?: string;
@@ -40,21 +41,28 @@ export type DispatchBase = Clock & {
   onReceipt?: (row: { id: string; botId: string } & TurnReceipt) => void;
   disk?: DiskWatch;
   shouldStop?: () => boolean;
-  permissionModeFor?: (thread: { kind: "channel" | "dm"; id: string }) => PermissionMode | undefined;
+  permissionModeFor?: (thread: ThreadRef) => PermissionMode | undefined;
   humanId?: string;
   onHumanDm?: (row: { humanId: string; text: string; threadId: string }) => Promise<void>;
 };
 
-function bindTurn(input: DispatchBase, botId: string) {
-  const bind = input.providerForBot?.(botId);
+function modeIn(input: DispatchBase, thread: ThreadRef): PermissionMode {
+  const room = thread.kind === "channel" ? input.workspace.getChannel(thread.id) : undefined;
+  return input.permissionModeFor?.(thread) ?? room?.permissionMode ?? "auto-accept";
+}
+
+function bindTurn(input: DispatchBase, botId: string, permissionMode: PermissionMode) {
+  const bind = input.providerForBot?.(botId, permissionMode);
   if (!bind) {
     return {
+      permissionMode,
       provider: input.provider,
       bindModel: undefined,
       fallbackModel: input.fallbackModel,
     };
   }
   return {
+    permissionMode,
     provider: bind.provider ?? input.provider,
     bindModel: bind.model,
     fallbackModel: bind.fallbackModel,
@@ -142,9 +150,8 @@ export async function dispatchChannelPost(
       wave.map(async (botId) => {
         const turn = await runBotTurn({
           ...input,
-          ...bindTurn(input, botId),
+          ...bindTurn(input, botId, modeIn(input, { kind: "channel", id: input.channelId })),
           thread: { kind: "channel", id: input.channelId },
-          permissionMode: input.permissionModeFor?.({ kind: "channel", id: input.channelId }),
           botId,
           humanId: humanIdOf(author),
           onStatus: input.onStatus,
@@ -254,11 +261,13 @@ export async function dispatchChannelPost(
     const key = `${item.threadId}:${item.botId}`;
     if (dmSeen.has(key) || spoken.has(item.botId)) continue;
     dmSeen.add(key);
+    const thread: ThreadRef = { kind: "dm", id: item.threadId };
+    // a note is not a way out of a stricter room (ADR-0079)
+    const mode = stricterMode(modeIn(input, { kind: "channel", id: input.channelId }), modeIn(input, thread));
     const turn = await runBotTurn({
       ...input,
-      ...bindTurn(input, item.botId),
-      thread: { kind: "dm", id: item.threadId },
-      permissionMode: input.permissionModeFor?.({ kind: "dm", id: item.threadId }),
+      ...bindTurn(input, item.botId, mode),
+      thread,
       botId: item.botId,
       humanId: humanIdOf(author),
       onStatus: input.onStatus,
@@ -325,9 +334,8 @@ export async function dispatchDm(
   for (const botId of posted.woken) {
     const turn = await runBotTurn({
       ...input,
-      ...bindTurn(input, botId),
+      ...bindTurn(input, botId, modeIn(input, { kind: "dm", id: posted.threadId })),
       thread: { kind: "dm", id: posted.threadId },
-      permissionMode: input.permissionModeFor?.({ kind: "dm", id: posted.threadId }),
       botId,
       humanId: dmHuman ? humanIdOf(dmHuman) : undefined,
       onStatus: input.onStatus,

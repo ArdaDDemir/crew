@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { isPermissionMode, type PermissionMode } from "@crew/core";
 import { asUpdateUrl } from "./update";
 
 export type CrewConfig = {
@@ -9,7 +10,7 @@ export type CrewConfig = {
   fallbackModel?: string;
   allowedModels?: string[];
   baseUrl?: string;
-  defaultPermissionMode?: "supervised" | "auto-accept" | "auto" | "full-access";
+  defaultPermissionMode?: PermissionMode;
   autoCompact?: boolean;
   reviewerModel?: string;
   defaultHarness?: string | null;
@@ -60,9 +61,7 @@ export function mergeConfig(input: {
     allowedModels: project.allowedModels ?? user.allowedModels,
     baseUrl: input.env.CREW_BASE_URL || project.baseUrl || user.baseUrl,
     defaultPermissionMode:
-      asMode(project.defaultPermissionMode) ||
-      asMode(user.defaultPermissionMode) ||
-      "auto-accept",
+      [project.defaultPermissionMode, user.defaultPermissionMode].find(isPermissionMode) ?? "auto-accept",
     autoCompact: project.autoCompact ?? user.autoCompact ?? true,
     reviewerModel: (project.reviewerModel || user.reviewerModel || "").trim(),
     defaultHarness: (project.defaultHarness || user.defaultHarness || "") || null,
@@ -70,15 +69,6 @@ export function mergeConfig(input: {
     updateUrl: asUpdateUrl(input.env.CREW_UPDATE_URL) || asUpdateUrl(user.updateUrl),
     autoUpdate: project.autoUpdate ?? user.autoUpdate ?? true,
   };
-}
-
-function asMode(
-  raw: unknown,
-): "supervised" | "auto-accept" | "auto" | "full-access" | undefined {
-  if (raw === "supervised" || raw === "auto-accept" || raw === "auto" || raw === "full-access") {
-    return raw;
-  }
-  return undefined;
 }
 
 export function maskKey(key: string | undefined): string {
