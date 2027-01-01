@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { ScriptedProvider, type Provider } from "@crew/core";
 import { JsonlEventStore } from "@crew/store-jsonl";
 import { FsWorkspace } from "@crew/workspace-fs";
-import { defaultHome } from "../../web/src/config";
+import { defaultHome, userConfigPath } from "../../web/src/config";
 import { saveMcp } from "../../web/src/mcp";
 import { agreeToAll } from "../../web/src/project-trust";
 import { defaultProviders, saveProviders } from "../../web/src/providers";
@@ -226,6 +226,23 @@ test("config set model and key, show masks the key", async () => {
   expect(stdout).toContain("z-ai/glm-5.2:free");
   expect(stdout).toContain("sk-o…wxyz");
   expect(stdout).not.toContain("abcdefghijklmnopqrstuvwxyz");
+});
+
+// A terminal keeps what you type in its history, so the key does not have to be an argument.
+test("config set key asks for the key, or reads it from a pipe", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "crew-cli-"));
+  const home = await mkdtemp(join(tmpdir(), "crew-home-"));
+  const key = ["sample", "key", "0123456789"].join("-");
+  const saved = () => JSON.parse(readFileSync(userConfigPath(home), "utf8")).apiKey;
+  const command = [process.execPath, join(import.meta.dir, "main.ts"), "config", "set", "key"];
+  const run = (stdin: Buffer | "ignore") =>
+    Bun.spawnSync(command, { cwd, stdin, env: { ...process.env, HOME: home, USERPROFILE: home }, timeout: 4000 });
+
+  const empty = run("ignore");
+  expect([empty.exitCode, empty.stderr.toString()]).toEqual([1, "no key was given\n"]);
+  const { exitCode, stdout } = run(Buffer.from(`${key}\n`));
+  expect([exitCode, saved()]).toEqual([0, key]);
+  expect(stdout.toString()).not.toContain(key);
 });
 
 test("say prints provider errors to stderr", async () => {

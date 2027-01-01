@@ -1,6 +1,7 @@
 import { createInterface } from "node:readline/promises";
 import { readFileSync } from "node:fs";
 import { stdin as stdinStream, stdout as stdoutStream } from "node:process";
+import { Writable } from "node:stream";
 import { join } from "node:path";
 import {
   askText,
@@ -230,7 +231,7 @@ function resolveProvider(
   if (deps.provider) return deps.provider;
   if (!cfg.apiKey) {
     throw new Error(
-      "no API key: run  crew config set key <OPENROUTER_KEY>  or set OPENROUTER_API_KEY",
+      "no API key: run  crew config set key  or set OPENROUTER_API_KEY",
     );
   }
   return new OpenAICompatProvider({
@@ -289,8 +290,10 @@ function defaultAsk(io: Io, at: Project, yes: boolean): AskFn {
   };
 }
 
-async function defaultReadLine(): Promise<string | null> {
-  const rl = createInterface({ input: stdinStream, output: stdoutStream });
+/** With `hidden`, what you type or paste does not show. */
+async function defaultReadLine(hidden = false): Promise<string | null> {
+  const output = hidden ? new Writable({ write: (_text, _encoding, done) => done() }) : stdoutStream;
+  const rl = createInterface({ input: stdinStream, output, terminal: hidden && stdinStream.isTTY ? true : undefined });
   const ended = new Promise<null>((resolve) => rl.once("close", () => resolve(null)));
   try {
     return await Promise.race([rl.question("> "), ended]);
@@ -573,13 +576,21 @@ export async function runCli(
 
     if (cmd === "config" && sub === "set") {
       const field = rest[0];
-      const value = rest.slice(1).join(" ");
+      const isKey = field === "key" || field === "api-key";
+      let value = rest.slice(1).join(" ");
+      if (isKey && !value) {
+        // as an argument it would stay in the history of the terminal
+        io.writeOut("Paste the key and press Enter. It does not show: ");
+        value = (await (io.readLine?.() ?? defaultReadLine(true)))?.trim() ?? "";
+        io.writeOut("\n");
+        if (!value) throw new Error("no key was given");
+      }
       if (!field || !value) {
         throw new Error(
           "usage: crew config set <model|fallback|key|base-url|allowed> <value> [--global]",
         );
       }
-      const global = globalFlag || field === "key" || field === "api-key";
+      const global = globalFlag || isKey;
       const path = global ? userConfigPath(home) : projectConfigPath(io.cwd);
       const patch =
         field === "model"
@@ -588,14 +599,14 @@ export async function runCli(
             ? { fallbackModel: value }
             : field === "allowed"
               ? { allowedModels: value.split(",").map((s) => s.trim()).filter(Boolean) }
-              : field === "key" || field === "api-key"
+              : isKey
                 ? { apiKey: value }
                 : field === "base-url"
                   ? { baseUrl: value }
                   : undefined;
       if (!patch) throw new Error("unknown config field (model|fallback|key|base-url|allowed)");
       ownChange(at, () => writeConfigFile(path, patch));
-      if (field === "key" || field === "api-key") {
+      if (isKey) {
         io.writeOut(`key saved to ${path} (${maskKey(value)})\n`);
       } else {
         io.writeOut(`${field} = ${value}\n`);

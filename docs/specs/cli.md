@@ -26,7 +26,8 @@ crew dms show <a> <b>
 crew dms show <threadId>   # also human__bot__t… (`ADR-0025`)
 crew open <channel>     (/thinking /verbose /mode /stop /quit)
 crew log <channel> [--thinking] [--verbose]
-crew config set model|fallback|key|base-url|allowed <value>
+crew config set model|fallback|base-url|allowed <value>
+crew config set key     # asks for it, or reads it from a pipe
 crew config show
 crew trust [--yes]
 crew serve [--port N] [--cwd DIR] [--hostname 127.0.0.1] [--cors ORIGIN]
