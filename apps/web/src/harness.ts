@@ -1,0 +1,60 @@
+import type { BotProviderBind, ChatEvent, Provider } from "@crew/core";
+import {
+  DEFAULT_HARNESS_MODEL,
+  HARNESS_KINDS,
+  HarnessCliProvider,
+  shouldSpawnHarness,
+  type CrewPermissionMode,
+  type HarnessKind,
+  type HarnessRunner,
+} from "@crew/provider-harness";
+import { pickAccount } from "./accounts";
+import { loadMcp, writeHarnessMcpConfig } from "./mcp";
+import { loadProviders, whichBinary } from "./providers";
+
+/** A turn that ends with this error. The reason belongs in the room, where the person was called. */
+function failing(message: string): Provider {
+  return {
+    async *complete(): AsyncIterable<ChatEvent> {
+      yield { type: "error", message };
+      yield { type: "done" };
+    },
+  };
+}
+
+/** The CLI that does a person's turns, or undefined when OpenRouter does them. */
+export function bindHarness(input: {
+  cwd: string;
+  home: string;
+  harness?: string | null;
+  harnessModel?: string | null;
+  /** Nothing means the default account of this CLI. */
+  account?: string | null;
+  mode: CrewPermissionMode;
+  run?: HarnessRunner;
+  signal?: AbortSignal;
+}): BotProviderBind | undefined {
+  const { cwd, home, mode } = input;
+  const kind = HARNESS_KINDS.find((id) => id === input.harness) as HarnessKind | undefined;
+  if (!kind || !shouldSpawnHarness(mode)) return undefined;
+  const slot = loadProviders(cwd)[kind];
+  if (!slot.enabled) return undefined;
+  const model = input.harnessModel?.trim() || DEFAULT_HARNESS_MODEL[kind];
+  let account;
+  try {
+    account = pickAccount(home, kind, input.account);
+  } catch (err) {
+    return { provider: failing((err as Error).message), model, fallbackModel: undefined };
+  }
+  const provider = new HarnessCliProvider({
+    kind,
+    binary: slot.binary?.trim() || whichBinary(kind) || kind,
+    cwd,
+    account,
+    mode,
+    run: input.run,
+    signal: input.signal,
+    mcpConfigPath: writeHarnessMcpConfig(cwd, loadMcp(cwd)),
+  });
+  return { provider, model, fallbackModel: undefined };
+}

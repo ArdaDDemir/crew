@@ -26,6 +26,8 @@ export type BotRecord = {
   icon?: string;
   harness?: string | null;
   harnessModel?: string | null;
+  /** Which account of that CLI. Nothing means its default. */
+  harnessAccount?: string | null;
   effort?: string;
 };
 
@@ -50,6 +52,7 @@ export type BotPatch = Partial<
     | "icon"
     | "harness"
     | "harnessModel"
+    | "harnessAccount"
     | "effort"
   >
 >;

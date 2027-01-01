@@ -4,6 +4,7 @@ import { api, connectionLostMessage, inviteHeaders } from "./api.js";
 import { dropAsks, showAsk } from "./ask-card.js";
 import { maybeAutoCompact, renderContextChip } from "./context.js";
 import { ico, toast } from "./dom.js";
+import { floorGame } from "./floor.js";
 import { clearFloorHold } from "./floor.js";
 import { syncModeChip } from "./mode.js";
 import { hidePalette, pathPending, renderPalette } from "./palette.js";
@@ -227,6 +228,7 @@ export async function onComposerSubmit(ev) {
   state.lastPrompt = text;
   if (els.send) els.send.disabled = true;
   addMessage({ who: "you", text });
+  floorGame?.say("you", text);
   if (els.draft) {
     els.draft.value = "";
     els.draft.style.height = "auto";

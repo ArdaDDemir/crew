@@ -66,12 +66,12 @@ export function humanChatsFor(botId) {
 }
 
 const FACES = {
-  you: { glyph: "●", bg: "#2c313a", fg: "#d7dbe2" },
-  lead: { glyph: "◆", bg: "#24344f", fg: "#9bb6e3" },
-  designer: { glyph: "✦", bg: "#3f2a38", fg: "#e2b0c8" },
-  coder: { glyph: "λ", bg: "#1d3a36", fg: "#8fd0c1" },
-  tester: { glyph: "▣", bg: "#3a311c", fg: "#ddc07a" },
-  researcher: { glyph: "※", bg: "#2a382c", fg: "#a9c9a0" },
+  you: { bg: "#2c313a", fg: "#d7dbe2" },
+  lead: { bg: "#24344f", fg: "#9bb6e3" },
+  designer: { bg: "#3f2a38", fg: "#e2b0c8" },
+  coder: { bg: "#1d3a36", fg: "#8fd0c1" },
+  tester: { bg: "#3a311c", fg: "#ddc07a" },
+  researcher: { bg: "#2a382c", fg: "#a9c9a0" },
 };
 
 export function botIdFromWho(who, botId) {
@@ -85,14 +85,12 @@ export function faceFor(id) {
   let n = 0;
   for (const ch of id) n = (n * 33 + ch.charCodeAt(0)) % 360;
   const hashed = {
-    glyph: (id[0] || "?").toUpperCase(),
     bg: `hsl(${n} 18% 22%)`,
     fg: `hsl(${n} 28% 78%)`,
   };
   const stock = FACES[id] ?? hashed;
   const bot = state.bootstrap?.bots?.find((b) => b.id === id);
-  if (bot?.icon) return { ...stock, glyph: bot.icon };
-  return stock;
+  return { ...stock, icon: bot?.icon || "" };
 }
 
 export function displayName(id) {

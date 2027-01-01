@@ -95,3 +95,4 @@ Format: MADR-lite in `docs/adr/`. Numbers are monotonic. Never reuse a number. A
 | 0070 | The receipt shows tokens and cost | accepted; amends 0065 |
 | 0071 | The office keeps waiting questions, and can notify you | accepted; amends 0066 |
 | 0072 | A job can be watched again from the log | accepted; qualifies 0063 |
+| 0073 | A CLI can have several accounts, and API keys | accepted; qualifies 0035 |

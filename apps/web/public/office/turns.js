@@ -3,6 +3,7 @@
 import { api, shortenChatError } from "./api.js";
 import { foldEl, ico, setCopy, timeEl } from "./dom.js";
 import { openFilesModal } from "./files.js";
+import { paintFace } from "./faces.js";
 import { floorGame } from "./floor.js";
 import { botIdFromWho, displayName, faceFor } from "./people.js";
 import { activityLabel, paintLive, setActivity, toolLabel } from "./run.js";
@@ -26,9 +27,7 @@ function startTurn(id, kind, ts) {
 
   const avatar = document.createElement("span");
   avatar.className = "avatar";
-  avatar.textContent = face.glyph;
-  avatar.style.background = face.bg;
-  avatar.style.color = face.fg;
+  paintFace(avatar, id);
   avatar.title = isYou ? "You" : `${displayName(id)} · @${id}`;
 
   const col = document.createElement("div");

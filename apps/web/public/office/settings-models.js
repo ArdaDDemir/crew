@@ -38,7 +38,7 @@ export function fillSettingsSelects() {
     document.getElementById("app-reviewer-model"),
     state.bootstrap.reviewerModel ?? "",
     null,
-    "Off (auto → supervised)",
+    "Off, ask me instead",
   );
   const mode = document.getElementById("app-default-mode");
   if (mode) mode.value = state.bootstrap.defaultPermissionMode || "auto-accept";
@@ -74,7 +74,7 @@ export async function loadCatalog(q) {
   const box = document.getElementById("catalog");
   const query = String(q || "").trim();
   if (query.length < 2) {
-    box.textContent = "Type 2+ characters to search OpenRouter.";
+    box.textContent = "Type at least two letters.";
     return;
   }
   box.textContent = "Searching…";

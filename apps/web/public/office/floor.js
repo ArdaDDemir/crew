@@ -3,7 +3,7 @@
 import { createFloor } from "../floor-game.js";
 import { clampToRoom, youHome as isoYouHome } from "../floor-iso.js";
 import { api, inviteToken } from "./api.js";
-import { lookFor } from "./looks.js";
+import { lookFor } from "./faces.js";
 import { paneOpen } from "./panes.js";
 import { displayName } from "./people.js";
 import { els, state } from "./state.js";
@@ -37,10 +37,6 @@ function ensureFloorGame() {
   }
   window.__floorGame = floorGame;
   return floorGame;
-}
-
-function floorLookOf(id) {
-  return lookFor(id) || { skin: "mid", hair: "short", top: "tee" };
 }
 
 function toTileFurniture(items) {
@@ -204,7 +200,7 @@ export function renderFloor(hereIds, leadId) {
   const members = hereIds.map((id) => ({
     id,
     name: displayName(id),
-    look: floorLookOf(id),
+    look: lookFor(id),
     activity: state.activity[id] || "",
     pose: floorPose(id),
     lead: id === leadId,
@@ -213,6 +209,6 @@ export function renderFloor(hereIds, leadId) {
     members,
     furniture: toTileFurniture(state.floorItems),
     roomLabel: plaque?.textContent ?? "",
-    you: { look: floorLookOf("you"), home: isoYouHome(hereIds.length) },
+    you: { look: lookFor("you"), home: isoYouHome(hereIds.length) },
   });
 }

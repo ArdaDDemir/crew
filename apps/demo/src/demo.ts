@@ -101,10 +101,10 @@ export class DemoProvider implements Provider {
 
 function seed(cwd: string): void {
   const workspace = new FsWorkspace(join(cwd, ".crew"));
-  workspace.addBot({ id: "lead", name: "Lead", icon: "🧭", soul: "I split work and assign it." });
-  workspace.addBot({ id: "designer", name: "Designer", icon: "🎨", soul: "I write short copy." });
-  workspace.addBot({ id: "coder", name: "Coder", icon: "💻", soul: "I write plain HTML and CSS." });
-  workspace.addBot({ id: "tester", name: "Tester", icon: "🧪", soul: "I break things on phones." });
+  workspace.addBot({ id: "lead", name: "Lead", soul: "I split work and assign it." });
+  workspace.addBot({ id: "designer", name: "Designer", soul: "I write short copy." });
+  workspace.addBot({ id: "coder", name: "Coder", soul: "I write plain HTML and CSS." });
+  workspace.addBot({ id: "tester", name: "Tester", soul: "I break things on phones." });
   workspace.addChannel({
     id: "landing",
     title: "Landing",

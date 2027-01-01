@@ -35,11 +35,7 @@ import { JsonlEventStore } from "@crew/store-jsonl";
 import { FsWorkspace } from "@crew/workspace-fs";
 import { OpenAICompatProvider } from "@crew/provider-openai";
 import {
-  DEFAULT_HARNESS_MODEL,
-  HarnessCliProvider,
-  shouldSpawnHarness,
   type CrewPermissionMode,
-  type HarnessKind,
   type HarnessRunner,
 } from "@crew/provider-harness";
 import { lazyPlaywrightBrowser, nativeTools } from "@crew/tools-native";
@@ -60,7 +56,9 @@ import {
   VISION_PROMPT,
 } from "./jobs";
 import { dmModeOf, ensureDmMode, loadDmPrefs, saveDmPrefs, setDmMode } from "./dm-prefs";
-import { loadMcp, parseMcpBody, saveMcp, writeHarnessMcpConfig, type McpFile, type McpServer } from "./mcp";
+import { listAccounts, opencodeEnvs } from "./accounts";
+import { bindHarness } from "./harness";
+import { loadMcp, parseMcpBody, saveMcp, type McpFile, type McpServer } from "./mcp";
 import { collectMcpSessions, type McpRpc } from "./mcp-client";
 import {
   healthProviders,
@@ -70,7 +68,6 @@ import {
   parseHarness,
   parseProvidersBody,
   saveProviders,
-  whichBinary,
 } from "./providers";
 import { asUpdateUrl, checkCrewUpdate, effectiveUpdateFeed, type FetchFn } from "./update";
 import { installUpdate } from "./update-install";
@@ -350,6 +347,7 @@ export function snapshot(host: Host) {
     defaultHarnessModel: host.cfg.defaultHarnessModel ?? null,
     providers: loadProviders(host.cwd),
     providerCards: listProviderCards(host.cwd),
+    accounts: listAccounts(host.home),
     mcp: loadMcp(host.cwd),
     posted: postedCounts(host),
     asks: pendingAsks(host),
@@ -548,32 +546,18 @@ export function readThread(
 }
 
 function harnessBind(host: Host, botId: string, mode: CrewPermissionMode) {
-  if (!shouldSpawnHarness(mode)) return undefined;
   const bot = host.workspace.getBot(botId);
-  const file = loadProviders(host.cwd);
-  const kind = (bot?.harness || (!bot?.harness ? host.cfg.defaultHarness : "") || "") as string;
-  if (kind !== "grok" && kind !== "claude" && kind !== "codex" && kind !== "opencode") return undefined;
-  const slot = file[kind];
-  if (!slot.enabled) return undefined;
-  const fromBot = bot?.harness === kind;
-  const binary = (slot.binary || "").trim() || whichBinary(kind) || kind;
-  const model =
-    (fromBot ? bot?.harnessModel : host.cfg.defaultHarnessModel)?.trim() ||
-    DEFAULT_HARNESS_MODEL[kind as HarnessKind] ||
-    kind;
-  return {
-    provider: new HarnessCliProvider({
-      kind: kind as HarnessKind,
-      binary,
-      cwd: host.cwd,
-      signal: host.run?.abort?.signal,
-      run: host.harnessRun ?? host.grokRun,
-      mode,
-      mcpConfigPath: writeHarnessMcpConfig(host.cwd, loadMcp(host.cwd)),
-    }),
-    model,
-    fallbackModel: undefined,
-  };
+  const own = Boolean(bot?.harness);
+  return bindHarness({
+    cwd: host.cwd,
+    home: host.home,
+    harness: own ? bot?.harness : host.cfg.defaultHarness,
+    harnessModel: own ? bot?.harnessModel : host.cfg.defaultHarnessModel,
+    account: own ? bot?.harnessAccount : null,
+    mode,
+    run: host.harnessRun ?? host.grokRun,
+    signal: host.run?.abort?.signal,
+  });
 }
 
 function waitForHuman(
@@ -1104,6 +1088,7 @@ export function botDetail(host: Host, id: string) {
     titleModel: bot.titleModel ?? "",
     harness: bot.harness ?? null,
     harnessModel: bot.harnessModel ?? null,
+    harnessAccount: bot.harnessAccount ?? null,
     effort: bot.effort ?? "",
   };
 }
@@ -1307,7 +1292,7 @@ export async function checkProviders(host: Host) {
 }
 
 export async function listProviderModels(host: Host) {
-  return listAllProviderModels(host.cwd, allowedList(host));
+  return listAllProviderModels(host.cwd, allowedList(host), opencodeEnvs(host.home));
 }
 
 export { parseHarness };

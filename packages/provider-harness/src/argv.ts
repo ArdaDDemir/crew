@@ -7,7 +7,7 @@ export type CrewPermissionMode = "supervised" | "auto-accept" | "auto" | "full-a
 
 export const DEFAULT_HARNESS_MODEL: Record<HarnessKind, string> = {
   grok: "grok-4.6",
-  claude: "claude-sonnet-4-6",
+  claude: "sonnet",
   codex: "gpt-5.6-sol",
   opencode: "opencode/big-pickle",
 };
@@ -32,16 +32,11 @@ export function buildHarnessArgv(input: {
   return opencodeArgv(input);
 }
 
-function pushModel(argv: string[], model?: string) {
+function pushModel(argv: string[], model?: string, flag = "-m") {
   const id = model?.trim();
   if (!id) return;
   if (id === "claude" || id === "codex" || id === "grok" || id === "opencode") return;
-  argv.push("-m", id);
-}
-
-function pushMcp(argv: string[], path?: string) {
-  const p = path?.trim();
-  if (p) argv.push("--mcp-config", p);
+  argv.push(flag, id);
 }
 
 function grokDenies(): string[] {
@@ -65,7 +60,6 @@ function grokArgv(input: {
   promptFile: string;
   model?: string;
   mode?: CrewPermissionMode;
-  mcpConfigPath?: string;
 }): string[] {
   const mode = input.mode ?? "auto-accept";
   const argv = [
@@ -86,7 +80,6 @@ function grokArgv(input: {
   if (mode === "full-access") argv.push("--always-approve");
   else if (mode === "auto") argv.push("--permission-mode", "auto");
   else argv.push("--permission-mode", "acceptEdits");
-  pushMcp(argv, input.mcpConfigPath);
   pushModel(argv, input.model);
   return argv;
 }
@@ -109,6 +102,7 @@ function claudeArgv(input: {
     "--output-format",
     "stream-json",
     "--verbose",
+    ...(input.mcpConfigPath ? ["--mcp-config", input.mcpConfigPath] : []),
     "--permission-mode",
     perm,
     "--max-turns",
@@ -118,8 +112,7 @@ function claudeArgv(input: {
     "--append-system-prompt",
     "Never read or write .env or ~/.ssh or credential files.",
   ];
-  pushMcp(argv, input.mcpConfigPath);
-  pushModel(argv, input.model);
+  pushModel(argv, input.model, "--model");
   argv.push(
     `Read the Crew brief at ${input.promptFile}. Follow it. Do the desk work with your own tools. Then write a first-person English account. The Crew office posts only that account.`,
   );
@@ -131,7 +124,6 @@ function codexArgv(input: {
   cwd: string;
   promptFile: string;
   model?: string;
-  mcpConfigPath?: string;
 }): string[] {
   const argv = [
     input.binary,
@@ -142,8 +134,9 @@ function codexArgv(input: {
     "-C",
     input.cwd,
     "--ephemeral",
+    // Codex refuses a folder without git. The person already chose this one for Crew.
+    "--skip-git-repo-check",
   ];
-  pushMcp(argv, input.mcpConfigPath);
   pushModel(argv, input.model);
   argv.push(
     `Read and follow the Crew brief at ${input.promptFile}. Never read or write .env or ~/.ssh. Then write a first-person English account.`,
@@ -156,7 +149,6 @@ function opencodeArgv(input: {
   cwd: string;
   promptFile: string;
   model?: string;
-  mcpConfigPath?: string;
   effort?: string;
 }): string[] {
   const argv = [
@@ -173,7 +165,6 @@ function opencodeArgv(input: {
   ];
   const effort = input.effort?.trim();
   if (effort) argv.push("--variant", effort);
-  pushMcp(argv, input.mcpConfigPath);
   pushModel(argv, input.model);
   return argv;
 }

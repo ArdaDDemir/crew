@@ -1,7 +1,8 @@
 // The person sheet: soul, standing orders, model, rooms.
 
 import { api } from "./api.js";
-import { iconPickers, paintFace } from "./icon-picker.js";
+import { lookFor, lookPicker, paintFace, paintFigure, repaintFaces } from "./faces.js";
+import { iconPickers } from "./icon-picker.js";
 import {
   ensureProviderModels,
   fillImplPicker,
@@ -10,6 +11,7 @@ import {
 } from "./model-picker.js";
 import { paneOpen } from "./panes.js";
 import { renderRail } from "./rail.js";
+import { fillAccountSelect } from "./settings-accounts.js";
 import { clearSkillForm, renderSkills, setSkillOpenEnabled } from "./skills.js";
 import { els, state } from "./state.js";
 import { paintEmptyWorkspace, repaintBriefs } from "./thread.js";
@@ -45,6 +47,22 @@ function readBotRooms() {
   return [...document.querySelectorAll("#bot-rooms .roster-row.on")].map((r) => r.dataset.id);
 }
 
+const figure = document.getElementById("bot-figure");
+
+const botLook = lookPicker(document.getElementById("bot-look"), (look) => {
+  paintFigure(figure, look);
+  paintFace(document.getElementById("bot-face"), state.editBotId, document.getElementById("bot-icon").value, look);
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  figure.getAnimations().forEach((a) => a.cancel());
+  figure.animate([{ translate: "0 0" }, { translate: "0 -8px" }, { translate: "0 0" }], { duration: 220, easing: "ease-out" });
+});
+
+export function showLook(id) {
+  const look = lookFor(id);
+  botLook.set(look);
+  paintFigure(figure, look);
+}
+
 export async function openBotSettings(id) {
   try {
     state.editBotId = id;
@@ -62,6 +80,7 @@ export async function openBotSettings(id) {
       "workspace default",
       data.harnessModel,
     );
+    fillAccountSelect(data.harnessAccount ?? "");
     ensureProviderModels().then(() => {
       if (state.editBotId !== id) return;
       fillImplPicker(
@@ -78,18 +97,11 @@ export async function openBotSettings(id) {
     fillImplPicker(document.getElementById("bot-title-model"), data.titleModel, null, "Jobs Title default");
     const effortSel = document.getElementById("bot-effort");
     if (effortSel) effortSel.value = data.effort || "";
-    paintFace(document.getElementById("bot-face"), data.icon, id);
+    showLook(id);
     renderSkills(data.skills ?? []);
     clearSkillForm();
     setSkillOpenEnabled(true);
     fillBotRooms(id, false);
-    const look = (state.looks?.bots ?? {})[id] || { skin: "mid", hair: "short", top: "tee" };
-    const skin = document.getElementById("bot-skin");
-    const hair = document.getElementById("bot-hair");
-    const top = document.getElementById("bot-top");
-    if (skin) skin.value = look.skin;
-    if (hair) hair.value = look.hair;
-    if (top) top.value = look.top;
     document.getElementById("bot-delete").hidden = false;
     state.creating = "";
     els.botModal.showModal();
@@ -137,6 +149,7 @@ document.getElementById("bot-form").addEventListener("submit", async (ev) => {
     titleModel: document.getElementById("bot-title-model").value,
     harness: impl.harness,
     harnessModel: impl.harness ? impl.harnessModel || "" : null,
+    harnessAccount: (impl.harness && document.getElementById("bot-account").value) || null,
     effort: document.getElementById("bot-effort")?.value ?? "",
   };
   if (!impl.harness) patch.model = impl.model;
@@ -159,12 +172,11 @@ document.getElementById("bot-form").addEventListener("submit", async (ev) => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           botId: id,
-          skin: document.getElementById("bot-skin")?.value,
-          hair: document.getElementById("bot-hair")?.value,
-          top: document.getElementById("bot-top")?.value,
+          ...botLook.read(),
         }),
       })
     ).json();
+    repaintFaces();
     if (state.creating === "person") {
       const rooms = new Set(readBotRooms());
       for (const ch of state.bootstrap?.channels ?? []) {

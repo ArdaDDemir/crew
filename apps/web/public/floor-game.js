@@ -20,25 +20,7 @@ import {
   walkDuration,
   youHome,
 } from "./floor-iso.js";
-
-const SKINS = {
-  light: { base: "#f6cba0", shade: "#dba878" },
-  mid: { base: "#d19a6a", shade: "#b07a48" },
-  dark: { base: "#9a6642", shade: "#7a4c2e" },
-};
-const HAIR = {
-  short: { base: "#4a382c", shade: "#33261d" },
-  ponytail: { base: "#8a5d36", shade: "#6a4526" },
-  buzz: { base: "#3a302a", shade: "#2a221d" },
-  curly: { base: "#2c2420", shade: "#1c1613" },
-  none: null,
-};
-const TOPS = {
-  hoodie: { base: "#5b84c2", shade: "#45679b", mark: "#dfe8f5" },
-  tee: { base: "#d8e0e8", shade: "#b3bfca", mark: "#b3bfca" },
-  polo: { base: "#6aa668", shade: "#4f8350", mark: "#e8f2e4" },
-  sweater: { base: "#b5737c", shade: "#93575f", mark: "#e9c9a0" },
-};
+import { SPRITE_H, SPRITE_W, charSprite } from "./floor-people.js";
 
 // The room, lit by brass lamps. It shares its greens with the interface around it.
 const ROOM = {
@@ -67,24 +49,12 @@ const DECOR_TILES = [
   { x: 2, y: 0 },
 ];
 
-const SPRITE_W = 16;
-const SPRITE_H = 24;
-const SPRITE_PX = 4;
 /** World size of one sprite cell. */
 const CELL = 2.7;
 const HEAD_TOP = SPRITE_H * CELL - 8;
 
 const LABEL_FONT = '600 11px "IBM Plex Sans", system-ui, sans-serif';
 const BUBBLE_FONT = '500 12px "IBM Plex Sans", system-ui, sans-serif';
-
-function lookColors(look) {
-  const l = look || {};
-  return {
-    skin: SKINS[l.skin] || SKINS.mid,
-    hair: l.hair === "none" ? null : HAIR[l.hair] || HAIR.short,
-    top: TOPS[l.top] || TOPS.tee,
-  };
-}
 
 function hash01(x, y) {
   let h = (x * 374761393 + y * 668265263) >>> 0;
@@ -505,96 +475,32 @@ function drawChair(g, tile, dir) {
 
 // ---------- people ----------
 
-const sprites = new Map();
+/** How long a note is in the air. */
+const NOTE_MS = 850;
+const NOTE_GAP_MS = 160;
 
-function charSprite(look, pose, dir, frame) {
-  const key = `${look?.skin}|${look?.hair}|${look?.top}|${pose}|${dir}|${frame}`;
-  const cached = sprites.get(key);
-  if (cached) return cached;
-  const { skin, hair, top } = lookColors(look);
-  const cv = document.createElement("canvas");
-  cv.width = SPRITE_W * SPRITE_PX;
-  cv.height = SPRITE_H * SPRITE_PX;
-  const g = cv.getContext("2d");
-  const sitting = pose === "sit" || pose === "type";
-  const bob = (pose === "idle" || pose === "sit") && frame === 1 ? 1 : 0;
-  const px = (x, y, w, h, color) => {
-    g.fillStyle = color;
-    g.fillRect(x * SPRITE_PX, y * SPRITE_PX, w * SPRITE_PX, h * SPRITE_PX);
-  };
-  const up = (x, y, w, h, color) => px(x, y + bob, w, h, color);
-
-  // legs
-  if (sitting) {
-    px(4, 17, 8, 3, "#313a4d");
-  } else {
-    const step = pose === "walk" ? [0, 1, 0, -1][frame] : 0;
-    px(5, 17, 2, step > 0 ? 4 : 5, "#39435a");
-    px(9, 17, 2, step < 0 ? 4 : 5, "#313a4d");
-    px(4, 22 - Math.max(0, step), 3, 1, "#1f2530");
-    px(9, 22 - Math.max(0, -step), 3, 1, "#1f2530");
-  }
-
-  // body
-  up(4, 10, 8, 8, top.base);
-  up(4, 10, 2, 8, top.shade);
-  if (look?.top === "sweater") up(4, 13, 8, 1, top.mark);
-  if (dir !== "back") {
-    if (look?.top === "hoodie") {
-      up(7, 11, 1, 2, top.mark);
-      up(9, 11, 1, 2, top.mark);
-      up(6, 15, 5, 2, top.shade);
-    } else if (look?.top === "polo") {
-      up(6, 10, 4, 1, top.mark);
-      up(8, 11, 1, 2, top.mark);
-    }
-  }
-
-  // arms
-  if (pose === "type") {
-    up(3, 11, 1, 4, top.shade);
-    up(12, 11, 1, 4, top.shade);
-    up(4, 15 - frame, 2, 2, skin.base);
-    up(10, 14 + frame, 2, 2, skin.base);
-  } else {
-    const swing = pose === "walk" ? [0, 1, 0, -1][frame] : 0;
-    up(3, 11, 1, 4, top.shade);
-    up(12, 11, 1, 4, top.shade);
-    up(3, 15 + Math.min(0, swing), 1, 2, skin.base);
-    up(12, 15 - Math.max(0, swing), 1, 2, skin.base);
-  }
-
-  // head
-  up(4, 2, 8, 8, skin.base);
-  up(4, 9, 8, 1, skin.shade);
-  const facing = dir === "back" ? [] : dir === "front" ? [6, 9] : dir === "side-l" ? [5, 8] : [7, 10];
-  for (const x of facing) up(x, 5, 1, 2, "#22252e");
-  if (facing.length) up(facing[0] + 1, 8, 2, 1, skin.shade);
-  if (!hair) {
-    up(5, 2, 3, 1, "rgba(255,255,255,0.28)");
-  } else if (dir === "back") {
-    up(4, 1, 8, look.hair === "buzz" ? 6 : 8, hair.base);
-    up(4, 6, 8, 2, hair.shade);
-  } else if (look.hair === "buzz") {
-    up(4, 1, 8, 2, hair.base);
-    up(4, 3, 1, 2, hair.shade);
-    up(11, 3, 1, 2, hair.shade);
-  } else {
-    up(4, 0, 8, 3, hair.base);
-    up(3, 1, 1, 5, hair.base);
-    up(12, 1, 1, 5, hair.shade);
-    up(4, 3, 3, 1, hair.base);
-    up(5, 0, 4, 1, "rgba(255,255,255,0.14)");
-  }
-  if (look?.hair === "curly") {
-    for (const [x, y] of [[2, 1], [2, 4], [13, 1], [13, 4], [4, -1], [7, -1], [10, -1]]) up(x, y + 1, 2, 2, hair.shade);
-    if (dir !== "back") up(4, 1, 8, 2, hair.base);
-  } else if (look?.hair === "ponytail") {
-    if (dir === "back") up(7, 8, 2, 6, hair.shade);
-    else up(dir === "side-r" ? 2 : 13, 4, 1, 7, hair.shade);
-  }
-  sprites.set(key, cv);
-  return cv;
+/** A folded note on its way from one desk to another. `k` is how far it is, from 0 to 1. */
+function drawNote(g, a, b, k) {
+  const ease = k < 0.5 ? 2 * k * k : 1 - (2 - 2 * k) ** 2 / 2;
+  const lift = 34 + Math.sin(Math.PI * ease) * 46;
+  const x = a.x + (b.x - a.x) * ease;
+  const ground = a.y + (b.y - a.y) * ease;
+  drawShadow(g, x, ground, 6);
+  g.save();
+  g.translate(x, ground - lift);
+  g.rotate(Math.sin(k * 9) * 0.22);
+  g.fillStyle = "#f7f1de";
+  g.fillRect(-8, -5.5, 16, 11);
+  g.strokeStyle = "#b9ad8c";
+  g.lineWidth = 1.2;
+  g.beginPath();
+  g.moveTo(-8, -5.5);
+  g.lineTo(0, 1);
+  g.lineTo(8, -5.5);
+  g.stroke();
+  g.fillStyle = ROOM.brass;
+  g.fillRect(-1.5, -0.5, 3, 3);
+  g.restore();
 }
 
 function drawSprite(g, look, pose, dir, frame, p, sink = 0) {
@@ -620,6 +526,7 @@ export function createFloor(canvas, handlers = {}) {
     hover: null,
     cam: { x: 0, y: 0, z: 1 },
     bubbles: new Map(),
+    notes: [],
     dragging: null,
   };
   let lastW = -1;
@@ -756,6 +663,31 @@ export function createFloor(canvas, handlers = {}) {
     drawSprite(g, y.look, y.path ? "walk" : "idle", y.face, frame, p);
   }
 
+  function deskOf(id) {
+    return id === "you" ? S.you.at : S.members.find((m) => m.id === id)?.at;
+  }
+
+  function drawNotes(g, now) {
+    S.notes = S.notes.filter((note) => now < note.t0 + NOTE_MS);
+    for (const { from, to, t0 } of S.notes) {
+      const [a, b] = [deskOf(from), deskOf(to)];
+      if (a && b && now >= t0) drawNote(g, spot(a), spot(b), (now - t0) / NOTE_MS);
+    }
+  }
+
+  /** Work is handed over with a mention, so a mention is what flies. Not one inside code (ADR-0043). */
+  function sendNotes(from, text, sent) {
+    const named = [...text.replace(/`[^`]*`/g, " ").matchAll(/@([a-z0-9-]+)/gi)].map((m) => m[1].toLowerCase());
+    const everyone = named.includes("everyone");
+    let to = S.members.filter((m) => everyone || named.includes(m.id));
+    if (from === "you" && !named.length) to = S.members.filter((m) => m.lead || S.members.length === 1);
+    for (const { id } of to) {
+      if (id === from || sent.has(id)) continue;
+      S.notes.push({ from, to: id, t0: performance.now() + sent.size * NOTE_GAP_MS });
+      sent.add(id);
+    }
+  }
+
   // ---------- labels, in screen pixels so they stay readable at any zoom ----------
 
   function wrap(g, text, maxWidth, maxLines) {
@@ -854,7 +786,7 @@ export function createFloor(canvas, handlers = {}) {
     lastFrameAt = now;
     try {
       // People at rest move twice a second. Only walking and dragging need every frame.
-      const lively = S.you.path || S.dragging || S.dirty || S.bubbles.size;
+      const lively = S.you.path || S.dragging || S.dirty || S.bubbles.size || S.notes.length;
       if (lively || now - lastPaintAt > 90) {
         lastPaintAt = now;
         S.dirty = false;
@@ -910,6 +842,7 @@ export function createFloor(canvas, handlers = {}) {
       drawFurniture(g, { kind: S.hold, x: S.hover.x, y: S.hover.y });
       g.globalAlpha = 1;
     }
+    drawNotes(g, now);
     g.restore();
     drawLabels(g, now);
   }
@@ -1062,12 +995,15 @@ export function createFloor(canvas, handlers = {}) {
       const clean = plain(text || "").slice(0, 160);
       if (!clean) return;
       const prev = S.bubbles.get(id);
-      const t0 = prev && clean.startsWith(prev.text) ? prev.t0 : performance.now();
-      S.bubbles.set(id, { text: clean, t0, keepMs: 7000 });
+      const goesOn = prev && clean.startsWith(prev.text);
+      const sent = goesOn ? prev.sent : new Set();
+      S.bubbles.set(id, { text: clean, t0: goesOn ? prev.t0 : performance.now(), keepMs: 7000, sent });
+      if (!still) sendNotes(id, text, sent);
     },
     /** Everyone stops talking. */
     hush() {
       S.bubbles.clear();
+      S.notes = [];
       S.dirty = true;
     },
     setHold(kind) {
@@ -1084,6 +1020,7 @@ export function createFloor(canvas, handlers = {}) {
         you: { at: S.you.at, path: Boolean(S.you.path) },
         furniture: S.furniture,
         doors: S.doors,
+        notes: S.notes.map(({ from, to }) => ({ from, to })),
       };
     },
     /** The middle of a tile, in canvas pixels. */

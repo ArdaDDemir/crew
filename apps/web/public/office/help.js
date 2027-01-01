@@ -109,6 +109,7 @@ document.querySelectorAll("dialog").forEach((dlg) => {
     freezeHelp();
     closeMenu();
     const ret = show();
+    dlg.querySelector("form")?.scrollTo(0, 0);
     queueMicrotask(freezeHelp);
     setTimeout(freezeHelp, 0);
     return ret;

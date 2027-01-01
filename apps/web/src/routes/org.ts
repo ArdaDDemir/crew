@@ -42,6 +42,7 @@ function botPatch(body: Body): BotPatch {
     titleModel: optionalString(body.titleModel),
     harness: body.harness === undefined ? undefined : parseHarness(body.harness),
     harnessModel: body.harnessModel === null ? null : optionalString(body.harnessModel),
+    harnessAccount: body.harnessAccount === null ? null : optionalString(body.harnessAccount),
     effort: optionalString(body.effort),
   };
 }

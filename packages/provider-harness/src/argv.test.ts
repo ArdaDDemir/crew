@@ -23,8 +23,8 @@ test("claude argv is print + stream-json + bypass permissions", () => {
   expect(argv).toContain("bypassPermissions");
   expect(argv).toContain("--add-dir");
   expect(argv).toContain(dirname("/tmp/p.txt"));
-  expect(argv).toContain("-m");
-  expect(argv).toContain("sonnet");
+  expect(argv[argv.indexOf("--model") + 1]).toBe("sonnet");
+  expect(argv).not.toContain("-m"); // Claude Code has no short form and stops
 });
 
 test("auto-accept maps to acceptEdits / workspace-write, not bypass", () => {
@@ -59,17 +59,18 @@ test("auto-accept maps to acceptEdits / workspace-write, not bypass", () => {
   }
 });
 
-test("mcp-config path is forwarded", () => {
-  const argv = buildHarnessArgv({
-    kind: "claude",
-    binary: "claude",
-    cwd: "/p",
-    promptFile: "/tmp/p.txt",
-    mode: "auto-accept",
-    mcpConfigPath: "/tmp/mcp.json",
-  });
-  expect(argv).toContain("--mcp-config");
-  expect(argv).toContain("/tmp/mcp.json");
+test("codex also works in a folder without git", () => {
+  const argv = buildHarnessArgv({ kind: "codex", binary: "codex", cwd: "/proj", promptFile: "/tmp/p.txt" });
+  expect(argv).toContain("--skip-git-repo-check");
+});
+
+test("only Claude Code is given --mcp-config; the others stop at a flag they do not know", () => {
+  const argv = (kind: (typeof HARNESS_KINDS)[number]) =>
+    buildHarnessArgv({ kind, binary: kind, cwd: "/proj", promptFile: "/tmp/p.txt", mcpConfigPath: "/tmp/mcp.json" });
+  expect(HARNESS_KINDS.filter((kind) => argv(kind).includes("--mcp-config"))).toEqual(["claude"]);
+  // it takes every word up to the next flag, so the message must not follow it
+  const claude = argv("claude");
+  expect(claude[claude.indexOf("--mcp-config") + 2]).toStartWith("--");
 });
 
 test("codex argv is exec json workspace-write", () => {

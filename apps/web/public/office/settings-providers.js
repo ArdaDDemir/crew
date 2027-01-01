@@ -9,6 +9,7 @@ import {
   syncBotFallback,
   vendorLogo,
 } from "./model-picker.js";
+import { paintAccounts, refreshAccounts } from "./settings-accounts.js";
 import { fillJobs } from "./settings-jobs.js";
 import { fillSettingsSelects } from "./settings-models.js";
 import { state } from "./state.js";
@@ -33,17 +34,22 @@ function providerFileFromCards() {
   return body;
 }
 
+export function openCard(card, open) {
+  card.classList.toggle("open", open);
+  card.querySelector(".provider-open").setAttribute("aria-expanded", String(open));
+}
+
 export function paintProviderCards() {
+  paintAccounts();
   const cards = state.bootstrap?.providerCards ?? [];
   const file = state.bootstrap?.providers ?? {};
   const orPill = document.getElementById("prov-openrouter-pill");
   const orStatus = document.getElementById("prov-openrouter-status");
-  if (orPill) orPill.textContent = state.bootstrap?.keySet ? "Ready" : "Needs key";
-  if (orStatus) {
-    orStatus.textContent = state.bootstrap?.keySet
-      ? "Crew engine · key saved"
-      : "Crew engine · add an API key";
+  if (orPill) {
+    orPill.textContent = "Needs a key";
+    orPill.hidden = Boolean(state.bootstrap?.keySet);
   }
+  if (orStatus) orStatus.textContent = "Hundreds of models with one key";
   const orCard = document.getElementById("prov-openrouter");
   if (orCard) orCard.dataset.status = state.bootstrap?.keySet ? "ready" : "missing";
   for (const card of document.querySelectorAll("[data-harness]")) {
@@ -53,29 +59,14 @@ export function paintProviderCards() {
     const on = card.querySelector("[data-prov-on]");
     const bin = card.querySelector("[data-prov-bin]");
     const status = card.querySelector("[data-prov-status]");
-    const pill = card.querySelector("[data-prov-pill]");
-    const login = card.querySelector("[data-prov-login]");
     const enabled = Boolean(row?.enabled ?? slot.enabled);
     if (on) on.checked = enabled;
     if (bin && document.activeElement !== bin) bin.value = row?.binary || slot.binary || "";
     const st = row?.status || (enabled ? "missing" : "off");
     card.dataset.status = st;
-    if (enabled || card.classList.contains("open")) card.classList.add("open");
-    else card.classList.remove("open");
-    if (enabled) card.classList.add("open");
     if (status) {
-      if (st === "ready") {
-        status.textContent = [row?.version, row?.which].filter(Boolean).join(" · ") || "Ready";
-      } else if (st === "installed") status.textContent = row?.version ? `Installed · ${row.version}` : "Installed — enable to use";
-      else if (st === "missing") status.textContent = "Not installed";
-      else status.textContent = "Off";
-    }
-    if (pill) {
-      pill.textContent =
-        st === "ready" ? "Ready" : st === "installed" ? "Installed" : st === "missing" ? "Missing" : "Off";
-    }
-    if (login) {
-      login.textContent = row?.login ? `Log in: ${row.login}` : "";
+      const version = row?.version ? `Version ${row.version.replace(/^v/, "")}` : "Installed";
+      status.textContent = st === "missing" || st === "off" ? "Not installed on this computer" : version;
     }
     const mark = card.querySelector(".provider-mark");
     if (mark && !mark.dataset.ink) {
@@ -115,6 +106,7 @@ export async function refreshProviderHealth() {
     const data = await (await api("/api/providers/health")).json();
     if (Array.isArray(data.cards)) state.bootstrap.providerCards = data.cards;
     paintProviderCards();
+    await refreshAccounts();
     const botModel = document.getElementById("bot-model");
     if (document.getElementById("bot-modal")?.open && botModel) {
       const cur = readImplPicker(botModel);
@@ -148,14 +140,14 @@ document.querySelector("[data-settings-panel='providers']")?.addEventListener("k
   ev.target.closest("[data-harness]")?.querySelector("[data-prov-custom-add]")?.click();
 });
 document.querySelector("[data-settings-panel='providers']")?.addEventListener("change", (ev) => {
-  if (!ev.target.closest("[data-harness]")) return;
+  if (!ev.target.closest("[data-harness]") || ev.target.closest(".accounts")) return;
   if (ev.target.matches("[data-prov-custom]")) return;
   const card = ev.target.closest("[data-harness]");
-  if (ev.target.matches("[data-prov-on]") && ev.target.checked) card.classList.add("open");
+  if (ev.target.matches("[data-prov-on]") && ev.target.checked) openCard(card, true);
   persistProviders().catch((err) => toast(String(err)));
 });
 document.querySelector("[data-settings-panel='providers']")?.addEventListener("click", (ev) => {
-  const card = ev.target.closest("[data-harness]");
+  const card = ev.target.closest(".provider-card");
   if (ev.target.closest("[data-prov-custom-add]")) {
     if (!card) return;
     const input = card.querySelector("[data-prov-custom]");
@@ -176,8 +168,8 @@ document.querySelector("[data-settings-panel='providers']")?.addEventListener("c
   }
   const head = ev.target.closest(".provider-head");
   if (!card || !head) return;
-  if (ev.target.closest("input, label, button")) return;
-  card.classList.toggle("open");
+  if (ev.target.closest("input, label")) return;
+  openCard(card, !card.classList.contains("open"));
 });
 document.getElementById("prov-recheck")?.addEventListener("click", () => {
   refreshProviderHealth();

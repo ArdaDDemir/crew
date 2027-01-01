@@ -3,11 +3,13 @@
 import { resolveWorkspaceHint, workspaceRelPath } from "../workspace-path.js";
 import { api } from "./api.js";
 import { ico, randomId } from "./dom.js";
-import { iconPickers, paintFace } from "./icon-picker.js";
+import { paintFace } from "./faces.js";
+import { iconPickers } from "./icon-picker.js";
 import { fillImplPicker, fillModelSelect, syncBotFallback } from "./model-picker.js";
+import { fillAccountSelect } from "./settings-accounts.js";
 import { paneOpen } from "./panes.js";
-import { displayName, faceFor } from "./people.js";
-import { fillBotRooms } from "./person-sheet.js";
+import { displayName } from "./people.js";
+import { fillBotRooms, showLook } from "./person-sheet.js";
 import { renderRail } from "./rail.js";
 import { clearSkillForm, renderSkills, setSkillOpenEnabled } from "./skills.js";
 import { els, state } from "./state.js";
@@ -28,7 +30,6 @@ function fillRoster(memberBotIds, leadBotId) {
   roster.replaceChildren();
   for (const bot of state.bootstrap.bots) {
     const id = bot.id;
-    const face = faceFor(id);
     const row = document.createElement("div");
     row.className = "roster-row";
     row.dataset.id = id;
@@ -38,9 +39,7 @@ function fillRoster(memberBotIds, leadBotId) {
     toggle.className = "roster-toggle";
     const av = document.createElement("span");
     av.className = "avatar";
-    av.textContent = face.glyph;
-    av.style.background = face.bg;
-    av.style.color = face.fg;
+    paintFace(av, id);
     const nameWrap = document.createElement("span");
     nameWrap.className = "roster-name";
     nameWrap.append(document.createTextNode(displayName(id)));
@@ -133,7 +132,7 @@ export async function openChannelSettings() {
     chPaths = [...(data.folders ?? [])];
     renderChPaths();
     document.getElementById("ch-mode").value = data.permissionMode || "auto-accept";
-    paintFace(document.getElementById("ch-face"), icon || "#", id);
+    paintFace(document.getElementById("ch-face"), id, icon || "#");
     fillRoster(data.memberBotIds ?? [], data.leadBotId);
     document.getElementById("ch-delete").hidden = false;
     state.creating = "";
@@ -225,10 +224,11 @@ export function openCreate(kind) {
     document.getElementById("bot-orders").value = "";
     iconPickers.bot?.set("");
     fillImplPicker(document.getElementById("bot-model"), "", null, "workspace default");
+    fillAccountSelect("");
     fillModelSelect(document.getElementById("bot-fallback"), "", "workspace fallback");
     syncBotFallback();
     fillModelSelect(document.getElementById("bot-title-model"), "", "Jobs Title default");
-    paintFace(document.getElementById("bot-face"), "", id);
+    showLook(id);
     renderSkills([]);
     clearSkillForm();
     setSkillOpenEnabled(false);
@@ -240,6 +240,7 @@ export function openCreate(kind) {
     }
     document.getElementById("bot-delete").hidden = true;
     els.botModal.showModal();
+    document.getElementById("bot-name").focus();
     return;
   }
   const id = randomId("c");
@@ -251,7 +252,7 @@ export function openCreate(kind) {
   document.getElementById("ch-mode").value =
     state.bootstrap?.defaultPermissionMode || "auto-accept";
   iconPickers.ch?.set("");
-  paintFace(document.getElementById("ch-face"), "#", id);
+  paintFace(document.getElementById("ch-face"), id, "#");
   fillRoster(
     (state.bootstrap?.bots ?? []).map((b) => b.id),
     state.bootstrap?.bots?.[0]?.id,
@@ -260,6 +261,7 @@ export function openCreate(kind) {
   renderChPaths();
   document.getElementById("ch-delete").hidden = true;
   els.channelModal.showModal();
+  document.getElementById("ch-title").focus();
 }
 
 document.getElementById("add-channel").onclick = () => openCreate("channel");
