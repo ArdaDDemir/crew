@@ -97,7 +97,7 @@ test("two CLI people at once: each receipt names the other, and neither can be u
   });
   await sayChannel(host, "landing", "@coder @designer go");
   const rows = receipts().sort((a, b) => (a.botId < b.botId ? -1 : 1));
-  expect(readdirSync(cwd).filter((name) => name.endsWith(".txt"))).toEqual(["coder.txt", "designer.txt"]);
+  expect(readdirSync(cwd).filter((name) => name.endsWith(".txt")).sort()).toEqual(["coder.txt", "designer.txt"]);
   expect(rows.map((row) => [row.botId, row.disk?.alongside, row.disk?.undo])).toEqual([
     ["coder", ["designer"], false],
     ["designer", ["coder"], false],
