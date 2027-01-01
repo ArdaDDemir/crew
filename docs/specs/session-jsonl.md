@@ -32,6 +32,7 @@ For `dm`, `thread.id` is `botA__botB` (sorted) or `human__bot`. Extra human chat
 | `permission.asked` | engine |
 | `permission.resolved` | human (via adapter) |
 | `tool.completed` | engine |
+| `file.changed` | engine (`ADR-0074`; one file that differs after a CLI turn) |
 | `turn.receipt` | engine (`ADR-0065`; what the turn's tools did) |
 | `turn.undone` | human (via adapter; `ADR-0069`) |
 | `bot.turn.completed` | engine |
@@ -71,7 +72,27 @@ Author kind: `human` | `bot`. Bot authors include `botId`. Human authors may inc
 }
 ```
 
-Derived from `tool.requested` and `tool.completed`, never from the account. `usage` is what the provider reported; `cost` is US dollars, and is missing when any call had none (`ADR-0070`). Written just before `bot.turn.completed`. Harness turns have none, because their tools run outside the engine (`ADR-0065`).
+Derived from `tool.requested` and `tool.completed`, never from the account. `usage` is what the provider reported; `cost` is US dollars, and is missing when any call had none (`ADR-0070`). Written just before `bot.turn.completed`.
+
+For a harness turn the files come from comparing the disk, `failed` and `commands` are empty, and there is a `disk` field (`ADR-0074`):
+
+```json
+{ "disk": { "checked": true, "alongside": ["designer"], "undo": false, "more": 30 } }
+```
+
+`checked: false` means that the folder could not be compared. `alongside` names the bots that could write at the same time. `more` counts changed files that are not listed. A file that is gone has `deleted: true`. A file whose text was not read has `added` and `removed` 0.
+
+## `file.changed` payload
+
+```json
+{
+  "botId": "coder",
+  "path": "web/index.html",
+  "patches": [{ "oldText": "<h1>Old</h1>\n", "newText": "<h1>New</h1>\n", "existed": true, "place": { "before": "", "after": "<p>" } }]
+}
+```
+
+Patches go from top to bottom. `existed` means that the file was there before. `deleted` means that `oldText` is the whole file that is gone. Without `patches` the text was not read, or was too long for the log.
 
 ## `turn.undone` payload
 

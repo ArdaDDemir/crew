@@ -23,6 +23,8 @@ import {
 } from "@crew/core";
 import { foldersIn } from "./folders";
 
+export { FolderWatch } from "./folder-watch";
+
 type ChannelFile = {
   id: string;
   title?: string;

@@ -4,7 +4,7 @@ import type { Usage } from "./provider";
 
 export type ToolRun = { name: string; args: Record<string, unknown>; output: string };
 
-export type ReceiptFile = { path: string; created: boolean; added: number; removed: number };
+export type ReceiptFile = { path: string; created: boolean; deleted?: boolean; added: number; removed: number };
 export type ReceiptCommand = { command: string; ok: boolean; tail: string };
 
 export type TurnReceipt = {
@@ -14,6 +14,16 @@ export type TurnReceipt = {
   commands: ReceiptCommand[];
   /** Tokens and cost of the turn's model calls, as the provider reported them (ADR-0070). */
   usage?: Usage;
+  /** Set if the files come from comparing the disk, because a CLI ran its own tools (ADR-0074). */
+  disk?: {
+    /** False if the folder could not be compared. Then an empty list means nothing. */
+    checked: boolean;
+    /** People who could write at the same time. Some of the changes may be theirs. */
+    alongside: string[];
+    undo: boolean;
+    /** Files that changed but are not listed. */
+    more?: number;
+  };
 };
 
 /** A cost that is known for only some calls would read as the total, so then there is none. */

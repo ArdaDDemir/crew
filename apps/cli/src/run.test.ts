@@ -4,6 +4,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Provider } from "@crew/core";
+import { JsonlEventStore } from "@crew/store-jsonl";
 import { FsWorkspace } from "@crew/workspace-fs";
 import { defaultProviders, saveProviders } from "../../web/src/providers";
 import { runCli } from "./run";
@@ -424,4 +425,23 @@ test("say with Grok harness spawns grok not OpenRouter", async () => {
   expect(said.code).toBe(0);
   expect(said.stdout).toContain("from grok");
   expect(argvLog[0]?.includes("--prompt-file")).toBe(true);
+});
+
+test("say writes a receipt from the disk for a person on a CLI", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "crew-cli-"));
+  await setupLanding(cwd);
+  saveProviders(cwd, { ...defaultProviders(), grok: { enabled: true, binary: "grok" } });
+  new FsWorkspace(join(cwd, ".crew")).updateBot("coder", { harness: "grok" });
+  await cli(cwd, ["say", "landing", "@coder go"], {
+    harnessRun: async function* () {
+      writeFileSync(join(cwd, "real.txt"), "hi\n");
+      yield '{"type":"text","data":"I changed other.txt"}';
+      return 0;
+    },
+  });
+  const events = new JsonlEventStore(join(cwd, ".crew", "logs")).read({ kind: "channel", id: "landing" });
+  expect(events.find((e) => e.type === "turn.receipt")?.payload).toMatchObject({
+    files: [{ path: "real.txt", created: true }],
+    disk: { checked: true },
+  });
 });

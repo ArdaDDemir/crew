@@ -3,7 +3,7 @@
 Date: 2027-01-01  
 What comes next is in [`docs/roadmap.md`](../roadmap.md). Law: `AGENTS.md` + `docs/adr/`. This file is a snapshot, not a second spec.
 
-Current release: **0.16.0** (see `CHANGELOG.md` `[0.16.0]`: several accounts for a CLI, replay, faces). Before it, in 0.13: turn receipts, permission ids, origin guard, new look, installers that contain the engine. In 0.12: the canvas floor game (warm meeting room, walk / DM / doors / furniture), harness turn fixes, turn-stream heartbeat, reasoning effort, composer Stop/Queue, Welcome onboarding + tour, GitHub-native auto-update with a signed silent updater, and the occlusion/webview liveness fixes.
+Current release: **0.17.0** (see `CHANGELOG.md` `[0.17.0]`: receipts for people on a CLI). Before it, in 0.16: several accounts for a CLI, replay, faces. In 0.13: turn receipts, permission ids, origin guard, new look, installers that contain the engine. In 0.12: the canvas floor game (warm meeting room, walk / DM / doors / furniture), harness turn fixes, turn-stream heartbeat, reasoning effort, composer Stop/Queue, Welcome onboarding + tour, GitHub-native auto-update with a signed silent updater, and the occlusion/webview liveness fixes.
 
 ---
 

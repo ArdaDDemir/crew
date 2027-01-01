@@ -41,7 +41,9 @@ export async function openFilesModal(openPath = "") {
         const meta = document.createElement("span");
         meta.className = "meta";
         const verbs = { apply_patch: "edited", read: "read", shell: "used in a command" };
-        meta.textContent = [verbs[row.tool] ?? row.tool, row.botId && `by @${row.botId}`, row.undone && "then undone by you"].filter(Boolean).join(" ");
+        // what the disk shows happened in that turn, and someone else may have been at work too (ADR-0074)
+        const what = row.tool === "disk" ? [`changed during the turn of @${row.botId}`] : [verbs[row.tool] ?? row.tool, row.botId && `by @${row.botId}`];
+        meta.textContent = [...what, row.undone && "then undone by you"].filter(Boolean).join(" ");
         summary.append(path, " ", meta);
         details.append(summary);
         if (row.snippet) {

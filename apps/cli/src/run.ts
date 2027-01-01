@@ -20,7 +20,7 @@ import {
   type ReviewFn,
 } from "@crew/core";
 import { JsonlEventStore } from "@crew/store-jsonl";
-import { FsWorkspace } from "@crew/workspace-fs";
+import { FolderWatch, FsWorkspace } from "@crew/workspace-fs";
 import { OpenAICompatProvider } from "@crew/provider-openai";
 import {
   type CrewPermissionMode,
@@ -338,6 +338,7 @@ export async function runCli(
   const liveFlags = { thinking: showThinking, verbose };
 
   const halt = { stopped: false };
+  const disk = new FolderWatch(io.cwd);
   const dispatchBase = () => ({
     store,
     workspace,
@@ -345,6 +346,7 @@ export async function runCli(
     tools,
     model,
     workspaceRoot: io.cwd,
+    disk,
     ask,
     permissionModeFor: (thread: { kind: "channel" | "dm"; id: string }) => {
       if (thread.kind === "channel") return workspace.getChannel(thread.id)?.permissionMode;

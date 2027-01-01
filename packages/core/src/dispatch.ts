@@ -6,6 +6,7 @@ import { runBotTurn, type AskFn, type ReviewFn, type Tool } from "./turn";
 import type { ChatEvent } from "./provider";
 import type { Participant } from "./router";
 import type { PermissionMode } from "./workspace";
+import type { DiskWatch } from "./disk";
 import type { TurnReceipt } from "./receipt";
 import { parseMentions } from "./mentions";
 import { RESERVED_IDS } from "./slug";
@@ -37,6 +38,7 @@ export type DispatchBase = Clock & {
   onEvent?: (botId: string, event: ChatEvent) => void;
   onToolDone?: (row: { botId: string; name: string; output: string }) => void;
   onReceipt?: (row: { id: string; botId: string } & TurnReceipt) => void;
+  disk?: DiskWatch;
   shouldStop?: () => boolean;
   permissionModeFor?: (thread: { kind: "channel" | "dm"; id: string }) => PermissionMode | undefined;
   humanId?: string;
