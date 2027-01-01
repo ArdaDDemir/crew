@@ -12,9 +12,15 @@ import { chromium, type Browser, type Page } from "playwright";
 import { defaultProviders, saveProviders } from "../../web/src/providers";
 import { DEMO_PROMPT, startDemo } from "./demo";
 
+/** The tests have a home folder of their own (scripts/test-temp.ts). Chrome does not start without the real one. */
+function startChrome(args: string[] = []): Promise<Browser> {
+  const home = process.env.REAL_HOME!;
+  return chromium.launch({ channel: "chrome", args, env: { ...process.env, HOME: home, USERPROFILE: home } });
+}
+
 let browser: Browser;
 beforeAll(async () => {
-  browser = await chromium.launch({ channel: "chrome" });
+  browser = await startChrome();
 });
 afterAll(() => browser?.close());
 
@@ -522,7 +528,7 @@ test("the floor has one pixel for each pixel of the screen", async () => {
     });
 
     // Windows at 125%. This needs its own browser: with an emulated scale the page is told a wrong number.
-    const scaled = await chromium.launch({ channel: "chrome", args: ["--force-device-scale-factor=1.25"] });
+    const scaled = await startChrome(["--force-device-scale-factor=1.25"]);
     try {
       const context = await scaled.newContext({ viewport: null });
       const laptop = await context.newPage();
