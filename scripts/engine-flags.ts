@@ -7,6 +7,4 @@ export const ENGINE_FLAGS = [
   "--compile",
   "--no-compile-autoload-dotenv",
   "--no-compile-autoload-bunfig",
-  "--external",
-  "playwright",
 ];

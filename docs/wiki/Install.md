@@ -10,11 +10,11 @@
 
 Portable: **[Crew-0.18.0-windows-portable.zip](https://github.com/ArdaDDemir/crew/releases/download/v0.18.0/Crew-0.18.0-windows-portable.zip)**. Unzip so `Crew.exe`, `crew-server.exe`, and `public/` sit together. Double-click `Crew.exe`.
 
-Chromium for browser tools is **not** inside Crew.exe. If a person uses `browser_*` tools: `bunx playwright install chromium`.
+The browser tools need Playwright and its Chromium, which are **not** inside Crew.exe. When a person opens a page for the first time, Crew makes the folder `.crew\browser` in your home folder and says what to run there: `bun add playwright`, then `bunx playwright install chromium`. With npm it is `npm install playwright`, then `npx playwright install chromium`.
 
 ## From source
 
-[Bun](https://bun.sh) 1.4+. Window build also needs [Rust](https://rustup.rs) 1.77+.
+[Bun](https://bun.sh) 1.4+. Window build also needs [Rust](https://rustup.rs) 1.77+, and the browser tools need `bunx playwright install chromium` once.
 
 ```powershell
 git clone https://github.com/ArdaDDemir/crew.git

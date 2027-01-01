@@ -10,6 +10,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [`do
 - On Discord only your own account can press Allow and Always. Map it to `human` in `discord.json`. The person who asked can press Deny.
 - A job from an invited person asks you before it changes a file or runs a command, in every room. The question says whose job it is.
 - In a command on Windows, a script of the project needs `.\` in front of its name, as in PowerShell.
+- The browser tools of Crew.exe take Playwright from `.crew\browser` in your home folder, and no longer from the project. The first try says what to run there.
 - In `supervised` and `auto`, people ask before they change their own soul and skills.
 - The people's browser keeps its sign-ins in your home folder. They have to sign in once more, and you can delete the old `.crew/browser` in your projects.
 
@@ -38,7 +39,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [`do
 - On Linux and macOS, a link in the place of a log could make Crew write into your `.bashrc`. Settings and logs can now be read only by your account.
 - **The office page loads nothing from elsewhere and cannot be framed.** Another page on your computer could put it into an invisible frame and let you click Allow ([ADR-0081](docs/adr/0081-the-office-shows-only-itself.md)).
 - **Only you say yes.** In a room with `auto-accept`, an invited person could have any command run on your computer, and you were not asked. On Discord, whoever wrote last could press Allow, also a stranger ([ADR-0082](docs/adr/0082-only-you-say-yes.md)).
-- **A project could bring its own `git`.** On Windows, a `git.exe` or `npx.cmd` in the folder of a project ran in place of the real one, also for an MCP server that you had agreed to. Programs now come from your PATH only ([ADR-0083](docs/adr/0083-a-program-comes-from-your-path.md)).
+- **A project could bring its own `git`.** On Windows, a `git.exe` or `npx.cmd` in the folder of a project ran in place of the real one, also for an MCP server that you had agreed to. Its own `playwright` package ran inside Crew.exe when a person opened a page. Programs now come from your PATH only, and that package from Crew's own folder ([ADR-0083](docs/adr/0083-a-program-comes-from-your-path.md)).
 - **An update has to be for its version.** Crew.exe took any installer that we had signed, so someone with access to the release page could offer an old version with known holes as the newest. The key that signs updates is also out of the reach of the compiler now: the code of 70 packages ran there and could read it. No version that we ever used is known to be malicious ([ADR-0084](docs/adr/0084-packages-and-updates-are-checked.md)).
 - Characters that hide or turn text around appear as their number in questions and in the terminal, so a command cannot look like another one.
 - The window of Crew.exe stays on the office, and the page may ask Crew.exe only for what it uses. Nine Rust packages with known holes are updated or gone.
