@@ -4,7 +4,7 @@
 
 1. Download **[Crew_0.18.0_x64-setup.exe](https://github.com/ArdaDDemir/crew/releases/download/v0.18.0/Crew_0.18.0_x64-setup.exe)** (or the [MSI](https://github.com/ArdaDDemir/crew/releases/download/v0.18.0/Crew_0.18.0_x64_en-US.msi)).
 2. The [release page](https://github.com/ArdaDDemir/crew/releases/tag/v0.18.0) also has a portable zip.
-3. Install. WebView2 is Windows 11 / current Edge.
+3. Install. WebView2 is Windows 11 / current Edge. Windows may say that it does not know the publisher, because Crew has no paid certificate. To check the file, compare what `Get-FileHash .\Crew_0.18.0_x64-setup.exe` prints with the SHA-256 on the release page.
 4. Launch Crew. Pick a **project folder**. Crew writes `.crew/` in that folder. If it has one already, Crew shows what it turns on and [waits for your OK](Permissions.md).
 5. Settings → Providers → paste an [OpenRouter](https://openrouter.ai) API key (or another OpenAI-compatible base URL).
 
@@ -21,10 +21,10 @@ git clone https://github.com/ArdaDDemir/crew.git
 cd crew
 bun install
 bun test
-$env:OPENROUTER_API_KEY="sk-or-..."
-bun run crew -- config set key $env:OPENROUTER_API_KEY
 bun run ui
 ```
+
+Paste your API key under Settings → Providers. For the CLI, `bun run crew -- config set key` asks for it. Typed as part of a command, it would stay in the history of your terminal.
 
 Office: open the link that `bun run ui` prints. It has the key of this start, so the address alone shows a locked page.  
 Window: `bun run desktop`  

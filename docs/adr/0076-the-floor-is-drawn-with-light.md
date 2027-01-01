@@ -6,7 +6,7 @@ decision-makers: Arda
 
 # The floor is drawn with light, at the resolution of the screen
 
-Qualifies [ADR-0063](0063-canvas-game-floor.md), which left day and night out.
+Qualifies [ADR-0063](0063-floor-canvas-game.md), which left day and night out.
 
 ## Context and Problem Statement
 

@@ -8,7 +8,7 @@ decision-makers: Arda
 
 ## Context and Problem Statement
 
-A request without a token was the owner ([ADR-0048](0048-crew-serve-loopback.md), [ADR-0055](0055-guest-cannot-write-office.md)). [ADR-0064](0064-loopback-rejects-foreign-origins.md) refused web pages from elsewhere. Everything else on the computer could still use the office, and we reproduced it:
+A request without a token was the owner ([ADR-0048](0048-crew-serve-loopback.md), [ADR-0055](0055-guest-office-writes.md)). [ADR-0064](0064-loopback-rejects-foreign-origins.md) refused web pages from elsewhere. Everything else on the computer could still use the office, and we reproduced it:
 
 - A person in an `auto-accept` room ran `curl` and set that room to `full-access`.
 - Any program, also one of another user of the computer, could give a job that runs `shell`, and could read the MCP settings with their secrets.

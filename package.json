@@ -13,6 +13,7 @@
     "test:browser": "bun test --timeout 30000 ./apps/demo/src/office.e2e.ts",
     "typecheck": "tsc --noEmit",
     "check": "bun run typecheck && bun run test",
+    "check:deps": "bun audit && bun run scripts/audit-rust.ts",
     "demo": "bun run apps/demo/src/demo.ts",
     "crew": "bun run apps/cli/src/main.ts",
     "ui": "bun run apps/web/src/server.ts",
@@ -21,6 +22,7 @@
     "desktop:build": "bun run scripts/build-desktop.ts",
     "desktop:smoke": "bun run apps/demo/src/smoke-desktop.ts"
   },
+  "trustedDependencies": [],
   "devDependencies": {
     "@types/bun": "^1.5.0",
     "playwright": "^1.62.1",

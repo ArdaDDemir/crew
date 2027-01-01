@@ -610,6 +610,7 @@ dependencies = [
 name = "crew-desktop"
 version = "0.18.0"
 dependencies = [
+ "base64 0.22.1",
  "rfd",
  "serde",
  "serde_json",

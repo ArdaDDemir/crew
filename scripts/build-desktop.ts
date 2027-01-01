@@ -42,49 +42,33 @@ mkdirSync(releaseDir, { recursive: true });
 mkdirSync(join(sidecar, ".."), { recursive: true });
 console.log("compile crew-server.exe");
 run([bun, "build", ...ENGINE_FLAGS, join(root, "apps", "web", "src", "server.ts"), "--outfile", sidecar], root);
+// Of the lock file. Nothing may be downloaded here, because the last step has the key that signs updates.
+const tauriExe = join(root, "apps", "desktop", "node_modules", ".bin", "tauri.exe");
+if (!existsSync(tauriExe)) throw new Error("the Tauri tool is missing. Run bun install first");
+/** With the engine and the office pages. Only here, so a debug build does not need a compiled engine. */
+const tauri = (...args: string[]) => [tauriExe, ...args, "--config", "tauri.bundle.json"];
+
 console.log("tauri build");
+// Foreign packages run code in this step, so they must not see the key (ADR-0084).
+run([...tauri("build", "--no-bundle"), "--", "--locked"], tauriDir);
+
+console.log("tauri bundle");
 const signingKey = join(homedir(), ".tauri", "crew-updater.key");
 const signingPw = join(homedir(), ".tauri", "crew-updater.pw");
-let signEnv: Record<string, string> | undefined;
-if (existsSync(signingKey)) {
-  signEnv = {
-    TAURI_SIGNING_PRIVATE_KEY: readFileSync(signingKey, "utf8"),
-    TAURI_SIGNING_PRIVATE_KEY_PASSWORD: existsSync(signingPw)
-      ? readFileSync(signingPw, "utf8").trim()
-      : "",
-  };
-  console.log("updater signing key loaded");
-} else {
-  console.log("no updater signing key (updater artifacts will fail)");
-}
-const tauriExe = join(root, "apps", "desktop", "node_modules", ".bin", "tauri.exe");
-const tauriJs = join(root, "apps", "desktop", "node_modules", "@tauri-apps", "cli", "tauri.js");
-function tauriCmd(mode: "all" | "none" | "nsis" | "msi") {
-  // The engine and the office pages. Only here, so a debug build does not need a compiled engine.
-  const flag = ["--config", "tauri.bundle.json"];
-  if (mode === "none") flag.push("--no-bundle");
-  else if (mode !== "all") flag.push("--bundles", mode);
-  if (existsSync(tauriExe)) return [tauriExe, "build", ...flag];
-  if (existsSync(tauriJs)) return [bun, tauriJs, "build", ...flag];
-  return [bun, "x", "@tauri-apps/cli", "build", ...flag];
-}
-// tauri resolves --config against the working directory
-const desktopDir = tauriDir;
-function tryTauri(mode: "all" | "none" | "nsis" | "msi"): boolean {
+const signEnv = existsSync(signingKey)
+  ? {
+      TAURI_SIGNING_PRIVATE_KEY: readFileSync(signingKey, "utf8"),
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: existsSync(signingPw) ? readFileSync(signingPw, "utf8").trim() : "",
+    }
+  : undefined;
+if (!signEnv) console.log("no key to sign updates with: these installers cannot be served as an update");
+// The bundler marks Crew.exe with each kind, and the portable folder gets the last mark: nsis, as the updates are.
+for (const kind of ["msi", "nsis"]) {
   try {
-    run(tauriCmd(mode), desktopDir, signEnv);
-    return true;
+    run([...tauri("bundle", "--bundles", kind), ...(signEnv ? [] : ["--no-sign"])], tauriDir, signEnv);
   } catch {
-    return false;
+    console.log(`the ${kind} installer failed`);
   }
-}
-if (!tryTauri("all")) {
-  console.log("combined NSIS+MSI bundle failed; trying each installer, then portable");
-  const nsisOk = tryTauri("nsis");
-  if (!nsisOk) console.log("NSIS bundle failed (install NSIS for the .exe installer)");
-  const msiOk = tryTauri("msi");
-  if (!msiOk) console.log("MSI bundle failed (install WiX for the .msi)");
-  if (!nsisOk && !msiOk && !tryTauri("none")) throw new Error("tauri portable build failed");
 }
 
 const built = ["Crew.exe", "crew-desktop.exe"]

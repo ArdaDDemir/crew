@@ -1,0 +1,22 @@
+name: desktop
+
+# Only when the Rust side changes, because it compiles about 300 packages.
+on:
+  pull_request:
+    paths:
+      - apps/desktop/src-tauri/**
+      - .github/workflows/desktop.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cargo test --locked
+        working-directory: apps/desktop/src-tauri

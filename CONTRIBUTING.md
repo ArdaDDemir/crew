@@ -26,6 +26,7 @@ TDD: failing test first, then minimal production code. Domain tests do not call 
 
 ```
 bun run check   # typecheck + tests, same as CI
+bun run check:deps   # known holes in the packages
 bun run demo    # the office without an API key
 bun run ui
 ```

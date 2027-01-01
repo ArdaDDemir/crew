@@ -38,8 +38,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [`do
 - **The office page loads nothing from elsewhere and cannot be framed.** Another page on your computer could put it into an invisible frame and let you click Allow ([ADR-0081](docs/adr/0081-the-office-shows-only-itself.md)).
 - **Only you say yes.** In a room with `auto-accept`, an invited person could have any command run on your computer, and you were not asked. On Discord, whoever wrote last could press Allow, also a stranger ([ADR-0082](docs/adr/0082-only-you-say-yes.md)).
 - **A project could bring its own `git`.** On Windows, a `git.exe` or `npx.cmd` in the folder of a project ran in place of the real one, also for an MCP server that you had agreed to. Programs now come from your PATH only ([ADR-0083](docs/adr/0083-a-program-comes-from-your-path.md)).
+- **An update has to be for its version.** Crew.exe took any installer that we had signed, so someone with access to the release page could offer an old version with known holes as the newest. The key that signs updates is also out of the reach of the compiler now: the code of 70 packages ran there and could read it. No version that we ever used is known to be malicious ([ADR-0084](docs/adr/0084-packages-and-updates-are-checked.md)).
 - Characters that hide or turn text around appear as their number in questions and in the terminal, so a command cannot look like another one.
-- The window of Crew.exe stays on the office, and the page may ask Crew.exe only for what it uses. Eight Rust packages with known holes are updated or gone.
+- The window of Crew.exe stays on the office, and the page may ask Crew.exe only for what it uses. Nine Rust packages with known holes are updated or gone.
+- `crew config set key` asks for your key and does not show it. As part of the command, it stays in the history of your terminal.
+- New: [`SECURITY.md`](SECURITY.md) says what protects you, what does not, and how to report a problem.
 
 ## [0.18.0] - 2027-01-01
 

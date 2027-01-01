@@ -36,7 +36,7 @@ Conventional Commits on squash to `main`:
 1. Move `[Unreleased]` in `CHANGELOG.md` to `[0.N.0] - YYYY-MM-DD`
 2. Bump the version in `package.json`, `apps/desktop/src-tauri/tauri.conf.json`, `Cargo.toml`, and `Cargo.lock`, and the links in `docs/wiki`
 3. Commit `chore: release 0.N.0`
-4. `bun run desktop:build`. It fails if the installer lacks the engine
+4. `bun run check:deps`, then `bun run desktop:build`. It fails if the installer lacks the engine, or if foreign code could see the key that signs updates
 5. `bun run desktop:smoke`, then again on a copy installed from the setup.exe: `bun run desktop:smoke <folder>\Crew.exe`
 6. Merge, tag `v0.N.0`, and attach the setup.exe, the MSI, both `.sig` files, the portable zip, and `dist/latest.json`
 7. Install the previous version in a spare folder and let it update itself. Nothing else tests the live feed

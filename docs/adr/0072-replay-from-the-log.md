@@ -8,7 +8,7 @@ decision-makers: Arda
 
 ## Context and Problem Statement
 
-The log keeps every step of a run, but the room shows only the result. What happened in which order, who waited, and who worked at the same time was visible once, live. [ADR-0063](0063-canvas-floor-game-scene.md) gave us a floor that acts work out. It had nothing to act out afterwards.
+The log keeps every step of a run, but the room shows only the result. What happened in which order, who waited, and who worked at the same time was visible once, live. [ADR-0063](0063-floor-canvas-game.md) gave us a floor that acts work out. It had nothing to act out afterwards.
 
 ## Decision Outcome
 

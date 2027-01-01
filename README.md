@@ -21,11 +21,10 @@ bun run demo
 
 Open the printed link, go to `#landing`, and send `Ship the pricing section. Two plans, keep the copy short.` Only the model is scripted. Routing, permissions, file writes, and the event log are the real code.
 
-With a real model:
+With a real model, open the link that this prints, and paste an [OpenRouter](https://openrouter.ai) key under Settings → Providers:
 
 ```sh
-bun run crew -- config set key <your OpenRouter key>
-bun run ui        # prints the link to your office
+bun run ui
 ```
 
 On Windows you can also [download the installer](https://github.com/ArdaDDemir/crew/releases/latest).
@@ -52,6 +51,7 @@ flowchart LR
 | Agents that wake each other can loop forever | A mention is the only way to wake someone, and each person gets [one turn per message](docs/adr/0013-one-turn-per-bot-per-say.md). Later mentions are held and shown to you. |
 | Agents can run shell on your machine | [Four permission modes](docs/wiki/Permissions.md), plus denials that no mode can lift for `.env` and `.ssh`. |
 | Any web page and any program can reach a server on localhost | [Foreign origins are refused](docs/adr/0064-loopback-rejects-foreign-origins.md), and every request needs [a key made at each start](docs/adr/0077-the-office-needs-a-key.md). An agent with `curl` has neither. |
+| One bad package in the build could sign an update for everyone | The compiler [never sees that key](docs/adr/0084-packages-and-updates-are-checked.md), new versions wait for a week, and CI asks for known holes. |
 | A project folder can come from someone else, with programs and addresses in its settings | [Nothing in it runs before you agree](docs/adr/0078-a-project-waits-for-its-owner.md) to the list, and a line that is added or changed asks again. |
 | An agent can say it changed a file when it did not | The engine builds [a receipt](docs/adr/0065-turn-receipts.md) from the tool calls, or from the disk if a CLI did the work, and shows it under the reply. The model cannot edit it. |
 | You can tell one person something in private that the room does not know | Their reply says [that there was a private message](docs/adr/0075-a-room-learns-of-a-private-message.md). Its text stays private. |
@@ -96,7 +96,7 @@ bun run desktop       # the Windows app from source, needs Rust
 ## Limits
 
 - One machine and one owner. The server binds to `127.0.0.1` only.
-- The shell tool runs as you, in your project folder. The deny list blocks obvious mistakes. It is not a sandbox.
+- The shell tool runs as you, in your project folder. The deny list blocks obvious mistakes. It is not a sandbox. [What protects you, and what does not](SECURITY.md).
 - Installers are Windows only. The web UI runs wherever Bun does.
 - People on a CLI get a receipt from [comparing the folder](docs/adr/0074-cli-receipts-from-the-disk.md) before and after. It has no commands or cost, and it cannot tell your own edits during the turn from theirs.
 - The browser UI is plain JavaScript modules, without a framework or a build step.
@@ -105,4 +105,4 @@ bun run desktop       # the Windows app from source, needs Rust
 
 The office idea comes from [Grok Bot](https://x.ai/bot), and the permission modes and provider settings from [T3 Code](https://github.com/pingdotgg/t3code). Crew is not a fork of either.
 
-[Docs](docs/README.md) · [Roadmap](docs/roadmap.md) · [Wiki](docs/wiki/Home.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · MIT
+[Docs](docs/README.md) · [Roadmap](docs/roadmap.md) · [Wiki](docs/wiki/Home.md) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) · MIT

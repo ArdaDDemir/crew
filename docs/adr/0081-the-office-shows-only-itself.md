@@ -14,7 +14,7 @@ The office page is the place where you allow a command, and it has your key (007
 - One text that we forget to escape would have been a program with your key.
 - Crew.exe has no address bar. You could not tell another page in its window from the office. And a link in a message did nothing at all.
 - The page could use every window command of Tauri. It needs five.
-- Eight Rust packages of Crew.exe had known holes, three of them in the code that checks the server of an update.
+- Nine Rust packages of Crew.exe had known holes, three of them in the code that checks the server of an update.
 
 ## Decision Outcome
 

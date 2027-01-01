@@ -7,6 +7,7 @@ mod links;
 mod listen_url;
 #[cfg(windows)]
 mod notify;
+mod update;
 
 use last_project::{last_project_file, load_last_project, save_last_project};
 use listen_url::{parse_office_link, without_key};
@@ -382,7 +383,11 @@ fn main() {
         format!("{extra} --disable-features=CalculateNativeWinOcclusion --disable-backgrounding-occluded-windows --disable-renderer-backgrounding"),
     );
     let built = tauri::Builder::default()
-        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(
+            tauri_plugin_updater::Builder::new()
+                .default_version_comparator(|current, release| release.version > current && update::is_signed_for_its_version(&release))
+                .build(),
+        )
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(win) = app.get_webview_window("main") {
