@@ -4,6 +4,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [`do
 
 ## [Unreleased]
 
+## [0.15.0] - 2027-01-01
+
 ### Added
 
 - **Undo** on a receipt puts the files of that turn back. If you changed one of them in the same spot since, nothing is touched and the file is named. Commands are not undone ([ADR-0069](docs/adr/0069-undo-a-turn.md)).
