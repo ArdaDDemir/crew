@@ -5,8 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ScriptedProvider, type ChatRequest } from "@crew/core";
 import { FsWorkspace } from "@crew/workspace-fs";
+import { defaultHome } from "./config";
 import { ownerFetch } from "./office-key";
 import { pageSource } from "./page-scripts";
+import { agreeToAll } from "./project-trust";
 import { ndjsonStream, startServer } from "./server";
 
 test("ndjsonStream pings during silence so idle timeouts cannot cut a turn", async () => {
@@ -35,6 +37,7 @@ async function setup() {
     join(cwd, ".crew", "config.json"),
     `${JSON.stringify({ apiKey: "sk-test", autoUpdate: true })}\n`,
   );
+  agreeToAll({ cwd, home: defaultHome() });
   const provider = new ScriptedProvider([
     [{ type: "text-delta", text: "ack from lead" }, { type: "done" }],
   ]);
@@ -832,6 +835,7 @@ test("say verbose stream includes a screenshot after the tool completes", async 
   ]);
   const publicDir = join(import.meta.dir, "..", "public");
   const { server, url, host } = startServer({ cwd, provider, publicDir, port: 0 });
+  agreeToAll(host);
   const fetch = ownerFetch(host.key);
   host.tools = nativeTools({ browser });
   try {
@@ -1360,6 +1364,7 @@ test("POST /api/compact appends thread.summary and GET compact-status", async ()
   ]);
   const publicDir = join(import.meta.dir, "..", "public");
   const { server, url, host } = startServer({ cwd, provider, publicDir, port: 0 });
+  agreeToAll(host);
   const fetch = ownerFetch(host.key);
   try {
     const thread = { kind: "channel" as const, id: "landing" };
@@ -1420,6 +1425,7 @@ test("POST /api/compact returns 400 on empty summary", async () => {
   const provider = new ScriptedProvider([[{ type: "text-delta", text: "" }, { type: "done" }]]);
   const publicDir = join(import.meta.dir, "..", "public");
   const { server, url, host } = startServer({ cwd, provider, publicDir, port: 0 });
+  agreeToAll(host);
   const fetch = ownerFetch(host.key);
   try {
     host.store.append({
@@ -1541,6 +1547,7 @@ test("POST /api/dm human first message appends thread.titled", async () => {
   ]);
   const publicDir = join(import.meta.dir, "..", "public");
   const { server, url, host } = startServer({ cwd, provider, publicDir, port: 0 });
+  agreeToAll(host);
   const fetch = ownerFetch(host.key);
   try {
     const res = await fetch(`${url}/api/dm`, {
@@ -1598,6 +1605,7 @@ test("POST /api/attach captions images when vision model is set", async () => {
   ]);
   const publicDir = join(import.meta.dir, "..", "public");
   const { server, url, host } = startServer({ cwd, provider, publicDir, port: 0 });
+  agreeToAll(host);
   const fetch = ownerFetch(host.key);
   try {
     const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).toString("base64");
@@ -1637,6 +1645,7 @@ test("POST /api/attach captions when vision job is an agent with empty model slo
   };
   const publicDir = join(import.meta.dir, "..", "public");
   const { server, url, host } = startServer({ cwd, provider, publicDir, port: 0 });
+  agreeToAll(host);
   const fetch = ownerFetch(host.key);
   try {
     const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).toString("base64");
@@ -1866,6 +1875,7 @@ test("onboarding seed: bots then channel from an empty workspace", async () => {
     publicDir: join(import.meta.dir, "..", "public"),
     port: 0,
   });
+  agreeToAll(host);
   const fetch = ownerFetch(host.key);
   try {
     const boot0 = await (await fetch(`${url}/api/bootstrap`)).json();

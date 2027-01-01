@@ -1,5 +1,5 @@
 import { loadFloor, saveFloor } from "../floor";
-import { listPaths, roomView, shotFile, snapshot, type Host } from "../host";
+import { agreeTo, listPaths, roomView, shotFile, snapshot, type Host } from "../host";
 import {
   HttpError,
   optionalString,
@@ -45,6 +45,11 @@ export const officeRoutes: Route[] = [
     path: "/api/bootstrap",
     access: "guest",
     handler: ({ host, me }) => (me.owner ? snapshot(host) : roomView(host, me)),
+  },
+  {
+    method: "POST",
+    path: "/api/trust",
+    handler: ({ host, body }) => agreeTo(host, Array.isArray(body.ids) ? body.ids.map(String) : []),
   },
   {
     method: "GET",

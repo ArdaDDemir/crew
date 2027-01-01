@@ -1,6 +1,7 @@
 import { join, resolve, sep } from "node:path";
 import { flagsFromArgv, parseServerArgv, resolvePublicDir } from "./argv";
 import { attachDiscordHost } from "./discord-attach";
+import { HOW_TO_AGREE, waiting } from "./project-trust";
 import { foreignRequest } from "./guard";
 import { createHost, type Host } from "./host";
 import { dispatch, json, messageOf, type Route } from "./http";
@@ -114,6 +115,7 @@ if (import.meta.main) {
   // Crew.exe reads this line from stdout to find the office and its key.
   const writer = Bun.stdout.writer();
   writer.write(`crew ui  ${link}\n`);
+  if (waiting(host).length) writer.write(`${HOW_TO_AGREE}\n`);
   writer.flush();
   void attachDiscordHost(host).then((got) => {
     if (!got.started) return;

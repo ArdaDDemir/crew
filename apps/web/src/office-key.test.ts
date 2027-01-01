@@ -6,6 +6,7 @@ import { ScriptedProvider, type ChatEvent, type PermissionMode, type Provider } 
 import { FsWorkspace } from "@crew/workspace-fs";
 import type { Route } from "./http";
 import { newOfficeKey } from "./office-key";
+import { agreeToAll } from "./project-trust";
 import { routes, startServer } from "./server";
 
 let stop = () => {};
@@ -23,6 +24,7 @@ function office(provider: Provider = new ScriptedProvider([]), permissionMode: P
   workspace.addBot({ id: "coder", name: "Coder" });
   workspace.addChannel({ id: "landing", leadBotId: "lead", memberBotIds: ["lead", "coder"], permissionMode });
   const { server, url, link, host } = startServer({ cwd, home: cwd, port: 0, provider });
+  agreeToAll(host);
   stop = () => server.stop(true);
   const as = (credential: string): Call => (method, path, body) =>
     fetch(url + path, {

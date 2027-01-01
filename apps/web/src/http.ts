@@ -1,6 +1,7 @@
 import type { Host } from "./host";
 import { humanForToken, loadHumans, OWNER, type Viewer } from "./humans";
 import { isKey } from "./office-key";
+import { ownChange } from "./project-trust";
 
 export type Body = Record<string, unknown>;
 
@@ -148,14 +149,10 @@ export async function dispatch(routes: Route[], host: Host, req: Request): Promi
     if (!hit) throw new HttpError(404, "not found");
     const body = isRead ? {} : await readBody(req);
 
-    const result = await hit.route.handler({
-      host,
-      req,
-      query: url.searchParams,
-      params: hit.params,
-      body,
-      me,
-    });
+    const { route, params } = hit;
+    const handle = () => route.handler({ host, req, query: url.searchParams, params, body, me });
+    // a handler writes its settings before it waits for anything, so nobody else's change is in between
+    const result = await (me.owner && !isRead ? ownChange(host, handle) : handle());
     return result instanceof Response ? result : json(result);
   } catch (err) {
     return json({ error: messageOf(err) }, err instanceof HttpError ? err.status : 400);

@@ -4,6 +4,7 @@ import {
   attachFiles,
   compactStatus,
   compactThread,
+  mustBeAgreed,
   openDmChat,
   readThread,
   regenerateTitle,
@@ -68,6 +69,7 @@ function say(ctx: RouteContext): Response {
   const text = String(body.text ?? "").trim();
   const threadId = String(body.channelId ?? body.id ?? "");
   if (threadId) threadOf(ctx, body.kind, threadId);
+  mustBeAgreed(host);
   return ndjsonStream(async (push) => {
     if (!threadId || !text) {
       push({ type: "error", message: "channelId and text required" });

@@ -1065,6 +1065,16 @@ dialog.modal:not([open]) { display: none; }
 .model-list button.on { background: var(--lift-2); color: var(--text); font-weight: 500; }
 
 /* The way in, when the page has no key. Behind it is nothing to see. */
+/* What a project turns on, before anyone works in it. */
+#trust-open { background: var(--brass-wash); color: var(--brass-soft); }
+#trust-open:hover { background: var(--brass); color: var(--brass-text); }
+#trust .modal-title { font-size: var(--t-xl); }
+#trust-why { max-width: 60ch; margin: 6px 0 24px; color: var(--muted); font-size: 14px; line-height: 1.55; }
+#trust section { margin-bottom: 22px; }
+#trust h2 { margin: 0 0 6px; font-size: var(--t-s); font-weight: 600; color: var(--brass-soft); }
+#trust ul { margin: 0; padding: 0; list-style: none; }
+#trust li { padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+
 #lock { width: min(400px, calc(100vw - 32px)); padding: 32px; }
 #lock::backdrop { background: var(--rail); }
 #lock form { display: grid; }

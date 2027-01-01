@@ -13,6 +13,7 @@ import { FsWorkspace } from "@crew/workspace-fs";
 import { saveFloor } from "../../web/src/floor";
 import { saveLooks } from "../../web/src/looks";
 import { ownerFetch } from "../../web/src/office-key";
+import { agreeToAll } from "../../web/src/project-trust";
 import { startServer } from "../../web/src/server";
 
 export const DEMO_PROMPT = "Ship the pricing section. Two plans, keep the copy short.";
@@ -144,6 +145,7 @@ function seed(cwd: string): void {
 export function startDemo(opts: { port?: number; delayMs?: number } = {}) {
   const cwd = mkdtempSync(join(tmpdir(), "crew-demo-"));
   seed(cwd);
+  agreeToAll({ cwd, home: cwd });
   const { server, url, link, host } = startServer({
     cwd,
     home: cwd, // never read the real user's key or settings

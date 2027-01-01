@@ -6,9 +6,10 @@
  * Not named *.test.ts, so `bun test` does not need a browser.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium, type Browser, type Page } from "playwright";
+import { agreeToAll } from "../../web/src/project-trust";
 import { defaultProviders, saveProviders } from "../../web/src/providers";
 import { DEMO_PROMPT, startDemo } from "./demo";
 
@@ -151,6 +152,35 @@ test("an invited person gets a page of their own: no settings, their own message
     await tab.locator("#people .dm-row", { hasText: "a question from Dana" }).first().waitFor({ state: "attached" });
     expect(problems).toEqual([]);
     await theirs.close();
+  });
+});
+
+test("a project waits for its owner: a message opens the list, and is still there after the OK", async () => {
+  await office(async (page, { cwd }) => {
+    rmSync(join(cwd, ".crew", "trust"), { recursive: true }); // as if the folder had just been downloaded
+    await page.reload();
+    const first = page.getByRole("dialog", { name: "Before anyone works here" });
+    await first.getByText("#landing: change files and run commands (auto-accept)").waitFor();
+    await first.getByText("Coder, Designer, Lead, Tester").waitFor();
+    await page.keyboard.press("Enter"); // a key that was meant for something else is not an OK
+    await first.waitFor({ state: "hidden" });
+
+    await send(page);
+    await first.getByRole("button", { name: "Agree" }).click();
+    await first.waitFor({ state: "hidden" });
+    const draft = page.locator("#pane-0 textarea");
+    expect(await draft.inputValue()).toBe(DEMO_PROMPT);
+    await page.keyboard.press("Enter");
+    await page.locator("#pane-0 .receipt").first().waitFor();
+    const chip = page.getByRole("button", { name: "Waiting for your OK" });
+    expect(await chip.count()).toBe(0);
+
+    writeFileSync(join(cwd, ".crew", "mcp.json"), JSON.stringify({ servers: [{ name: "docs", command: "docs-server" }] }));
+    await chip.click();
+    const later = page.getByRole("dialog", { name: "New since you agreed" });
+    expect(await later.getByRole("listitem").allTextContents()).toEqual(["MCP server docs: docs-server"]);
+    await later.getByRole("button", { name: "Not now" }).click();
+    await chip.waitFor();
   });
 });
 
@@ -308,6 +338,7 @@ test("a receipt shows the tokens and the cost", async () => {
 test("someone on a CLI gets a receipt from the disk, with Undo only if they worked alone", async () => {
   await office(async (page, { url, cwd, host }) => {
     saveProviders(cwd, { ...defaultProviders(), claude: { enabled: true, binary: process.execPath } });
+    agreeToAll(host);
     for (const id of ["coder", "designer"]) host.workspace.updateBot(id, { harness: "claude" });
     const pages = ["index.html", "a.html", "b.html"];
     let work = () => writeFileSync(join(cwd, pages.shift()!), "<h1>Hi</h1>\n");
@@ -423,9 +454,10 @@ test("opening another room ends a replay", async () => {
 });
 
 test("a second account for a CLI can be given to one person", async () => {
-  await office(async (page, { url, cwd }) => {
+  await office(async (page, { url, cwd, host }) => {
     // any program that exists stands in for Claude Code
     saveProviders(cwd, { ...defaultProviders(), claude: { enabled: true, binary: process.execPath } });
+    agreeToAll(host);
     await page.goto(url);
     await page.locator("#app-settings").click();
     await page.getByRole("button", { name: "Providers" }).or(page.getByRole("tab", { name: "Providers" })).first().click();

@@ -1,14 +1,20 @@
-import { attachDiscord } from "../../discord/src/attach";
+import { attachDiscord, type DiscordConnect } from "../../discord/src/attach";
 import { loadDiscordConfig, snowflakeForHuman } from "../../discord/src/config";
 import { sendDiscordUserDm } from "../../discord/src/rest";
 import { createDiscordQueue } from "../../discord/src/queue";
 import { resolveAsk, sayChannel, sendDm, type Host } from "./host";
+import { waiting } from "./project-trust";
+
+const LOOK_MS = 1000;
 
 export async function attachDiscordHost(
   host: Host,
   env: NodeJS.ProcessEnv = process.env,
+  connect?: DiscordConnect,
 ): Promise<{ started: boolean; reason?: string }> {
   try {
+    // who may write from there is a setting of the project, so it waits for the owner too (ADR-0078)
+    while (loadDiscordConfig(host.cwd) && waiting(host).length) await Bun.sleep(LOOK_MS);
     const cfg = loadDiscordConfig(host.cwd);
     const token = cfg ? String(env[cfg.tokenEnv] ?? "").trim() : "";
     const queue = createDiscordQueue({
@@ -27,6 +33,7 @@ export async function attachDiscordHost(
       cwd: host.cwd,
       env,
       queue,
+      connect,
       say: (channelId, text, humanId, onAsk) =>
         sayChannel(host, channelId, text, undefined, undefined, onAsk, humanId),
       dm: async (botId, text, humanId, onAsk) => {

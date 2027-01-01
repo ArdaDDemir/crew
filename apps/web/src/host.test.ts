@@ -23,8 +23,9 @@ import {
 } from "./host";
 import { fakeMcpRpc } from "./mcp-client";
 import { saveMcp } from "./mcp";
-import { writeConfigFile, projectConfigPath } from "./config";
+import { defaultHome, writeConfigFile, projectConfigPath } from "./config";
 import { loadJobs, resolveJobModel, saveJobs } from "./jobs";
+import { agreeToAll } from "./project-trust";
 import { defaultProviders, loadProviders, saveProviders } from "./providers";
 
 test("resolveAsk always persists the fingerprint of the ask itself", async () => {
@@ -333,6 +334,7 @@ test("Grok harness person turn spawns grok, not OpenRouter", async () => {
     model: "z-ai/glm-5.3-flash",
   });
   createChannel(host, { id: "landing", memberBotIds: ["coder"], leadBotId: "coder" });
+  agreeToAll(host);
   const result = await sayChannel(host, "landing", "@coder list files");
   expect(result.replies.map((r) => `${r.botId}:${r.text}`)).toEqual(["coder:I listed the files."]);
   expect(result.replies[0]?.error).toBeUndefined();
@@ -388,6 +390,7 @@ test("Claude Codex OpenCode harness turns spawn those CLIs", async () => {
       model: "z-ai/glm-5.3-flash",
     });
     createChannel(host, { id: "landing", memberBotIds: ["coder"], leadBotId: "coder" });
+    agreeToAll(host);
     const result = await sayChannel(host, "landing", "@coder go");
     expect(result.replies[0]?.text).toBe(`${row.kind} account`);
     expect(result.replies[0]?.error).toBeUndefined();
@@ -423,6 +426,7 @@ test("Crew-native turn can call an MCP echo tool", async () => {
   });
   host.workspace.addBot({ id: "coder", name: "Coder" });
   createChannel(host, { id: "landing", memberBotIds: ["coder"], leadBotId: "coder" });
+  agreeToAll(host);
   const result = await sayChannel(host, "landing", "@coder ping");
   expect(result.replies[0]?.text).toBe("I used echo.");
   expect(result.replies[0]?.error).toBeUndefined();
@@ -451,6 +455,7 @@ test("supervised channel does not spawn Grok", async () => {
     leadBotId: "coder",
     permissionMode: "supervised",
   });
+  agreeToAll(host);
   const result = await sayChannel(host, "landing", "@coder hi");
   expect(grokCalls).toBe(0);
   expect(result.replies[0]?.text).toBe("crew asked");
@@ -470,6 +475,7 @@ test("Grok harness off stays on OpenRouter", async () => {
   });
   host.workspace.addBot({ id: "coder", name: "Coder", harness: "grok", harnessModel: "grok-4.6" });
   createChannel(host, { id: "landing", memberBotIds: ["coder"], leadBotId: "coder" });
+  agreeToAll(host);
   const result = await sayChannel(host, "landing", "@coder hi");
   expect(grokCalls).toBe(0);
   expect(result.replies[0]?.text).toBe("openrouter account");
@@ -478,9 +484,11 @@ test("Grok harness off stays on OpenRouter", async () => {
 test("createChannel uses workspace defaultPermissionMode when mode is omitted", async () => {
   const cwd = await mkdtemp(join(tmpdir(), "crew-host-"));
   writeConfigFile(projectConfigPath(cwd), { apiKey: "sk-test", defaultPermissionMode: "supervised" });
+  agreeToAll({ cwd, home: defaultHome() });
   const host = createHost({ cwd, provider: new ScriptedProvider([]) });
   host.workspace.addBot({ id: "lead", name: "Lead" });
   createChannel(host, { id: "lab" });
+  agreeToAll(host);
   expect(host.workspace.getChannel("lab")?.permissionMode).toBe("supervised");
 });
 
@@ -572,6 +580,7 @@ test("checkHostUpdate uses injected fetch and does not hit the network", async (
 test("new DM stores workspace defaultPermissionMode; setMode updates it", async () => {
   const cwd = await mkdtemp(join(tmpdir(), "crew-host-"));
   writeConfigFile(projectConfigPath(cwd), { apiKey: "sk-test", defaultPermissionMode: "supervised" });
+  agreeToAll({ cwd, home: defaultHome() });
   const host = createHost({ cwd, provider: new ScriptedProvider([[{ type: "text-delta", text: "hi" }, { type: "done" }]]) });
   host.workspace.addBot({ id: "coder", name: "Coder" });
   const opened = openDmChat(host, "coder");
@@ -586,6 +595,7 @@ test("auto channel with reviewerModel calls that model before a patch", async ()
     apiKey: "sk-test",
     reviewerModel: "review/cheap",
   });
+  agreeToAll({ cwd, home: defaultHome() });
   const models: string[] = [];
   let round = 0;
   const provider: Provider = {
@@ -619,6 +629,7 @@ test("auto channel with reviewerModel calls that model before a patch", async ()
     leadBotId: "coder",
     permissionMode: "auto",
   });
+  agreeToAll(host);
   await sayChannel(host, "lab", "@coder patch n.ts");
   expect(models).toContain("review/cheap");
 });
@@ -628,6 +639,7 @@ test("the office opens without an API key, and says what is missing once someone
   const ws = new FsWorkspace(join(cwd, ".crew"));
   ws.addBot({ id: "lead", name: "Lead" });
   ws.addChannel({ id: "landing", leadBotId: "lead", memberBotIds: ["lead"], permissionMode: "supervised" });
+  agreeToAll({ cwd, home: cwd });
   const host = createHost({ cwd, home: cwd, env: {} });
   expect(snapshot(host).keySet).toBe(false);
   const { replies } = await sayChannel(host, "landing", "hello");

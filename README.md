@@ -52,6 +52,7 @@ flowchart LR
 | Agents that wake each other can loop forever | A mention is the only way to wake someone, and each person gets [one turn per message](docs/adr/0013-one-turn-per-bot-per-say.md). Later mentions are held and shown to you. |
 | Agents can run shell on your machine | [Four permission modes](docs/wiki/Permissions.md), plus denials that no mode can lift for `.env` and `.ssh`. |
 | Any web page and any program can reach a server on localhost | [Foreign origins are refused](docs/adr/0064-loopback-rejects-foreign-origins.md), and every request needs [a key made at each start](docs/adr/0077-the-office-needs-a-key.md). An agent with `curl` has neither. |
+| A project folder can come from someone else, with programs and addresses in its settings | [Nothing in it runs before you agree](docs/adr/0078-a-project-waits-for-its-owner.md) to the list, and a line that is added or changed asks again. |
 | An agent can say it changed a file when it did not | The engine builds [a receipt](docs/adr/0065-turn-receipts.md) from the tool calls, or from the disk if a CLI did the work, and shows it under the reply. The model cannot edit it. |
 | You can tell one person something in private that the room does not know | Their reply says [that there was a private message](docs/adr/0075-a-room-learns-of-a-private-message.md). Its text stays private. |
 | You need to know what happened last week | Every message, tool call, and permission answer is appended to a [JSONL log](docs/specs/session-jsonl.md) that is never rewritten. |

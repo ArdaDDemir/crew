@@ -1,6 +1,6 @@
 // Writing and sending a message, and reading the run back.
 
-import { api, call, connectionLostMessage } from "./api.js";
+import { api, connectionLostMessage } from "./api.js";
 import { dropAsks, showAsk } from "./ask-card.js";
 import { maybeAutoCompact, renderContextChip } from "./context.js";
 import { ico, toast } from "./dom.js";
@@ -23,6 +23,7 @@ import {
   state,
 } from "./state.js";
 import { paneLoads } from "./thread.js";
+import { askTrust } from "./trust.js";
 import {
   addMessage,
   appendAccount,
@@ -203,6 +204,7 @@ export async function onComposerSubmit(ev) {
   }
   const pending = [...(paneAttach[idx] ?? [])];
   if (state.kind === "dm" && isWatchingDm(state.id)) return;
+  if (askTrust()) return; // the draft stays
   hidePalette();
   try {
     const attached = await attachFiles(pending.filter((a) => a.file));
@@ -244,7 +246,7 @@ export async function onComposerSubmit(ev) {
   try {
       setRunning(true);
       workingEl = addWorkingChip("Working…");
-      const res = await call("/api/say", {
+      const res = await api("/api/say", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(

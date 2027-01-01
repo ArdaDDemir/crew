@@ -11,7 +11,7 @@ Optional adapter. **Core has no Discord.** Real Discord is `apps/discord`.
 - Supervised / MCP / browser asks: Allow / Always / Deny buttons. Only the waking Discord user can click.
 - A Crew `dm_send` to a mapped human also REST-DMs them on Discord.
 
-Fail-closed: missing map or token → ignore. Token from `DISCORD_BOT_TOKEN` (or the env name in `discord.json`).
+Crew connects after you agreed to the map. Fail-closed: missing map or token → ignore. Token from `DISCORD_BOT_TOKEN` (or the env name in `discord.json`).
 
 ## Not this
 

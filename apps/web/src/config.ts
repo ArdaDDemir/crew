@@ -29,7 +29,7 @@ export function projectConfigPath(cwd: string): string {
 export function readConfigFile(path: string): CrewConfig {
   if (!existsSync(path)) return {};
   try {
-    return JSON.parse(readFileSync(path, "utf8")) as CrewConfig;
+    return (JSON.parse(readFileSync(path, "utf8")) as CrewConfig | null) ?? {};
   } catch {
     return {};
   }
@@ -39,9 +39,14 @@ export function mergeConfig(input: {
   cwd: string;
   home: string;
   env: NodeJS.ProcessEnv;
+  /** False leaves out what a project may not decide before the owner agreed: where messages go, and the mode (ADR-0078). */
+  agreed: boolean;
 }): CrewConfig {
   const user = readConfigFile(userConfigPath(input.home));
   const project = readConfigFile(projectConfigPath(input.cwd));
+  if (!input.agreed) {
+    for (const field of ["baseUrl", "apiKey", "defaultPermissionMode"] as const) delete project[field];
+  }
   return {
     ...user,
     ...project,

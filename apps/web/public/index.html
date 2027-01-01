@@ -36,6 +36,7 @@
       <p class="app-brand">Crew</p>
       <p class="app-cwd" id="app-cwd" title="Project folder"></p>
       <div class="app-top-actions">
+        <button type="button" class="chip" id="trust-open" hidden>Waiting for your OK</button>
         <label class="who-chip" id="who-chip" title="Paste an invite token to post as that person. Empty is the owner.">
           <span id="who-label">owner</span>
           <input id="who-token" type="password" placeholder="invite token" autocomplete="off" spellcheck="false" />
@@ -717,6 +718,17 @@
       <button type="button" class="ghost" id="tour-back" hidden>Back</button>
       <button type="button" class="primary" id="tour-next">Next</button>
     </div>
+  </dialog>
+  <dialog id="trust" class="modal sheet" aria-labelledby="trust-title" aria-describedby="trust-why">
+    <form id="trust-form">
+      <h1 class="modal-title" id="trust-title"></h1>
+      <p id="trust-why"></p>
+      <div id="trust-list"></div>
+      <div class="modal-actions">
+        <button type="button" class="ghost" data-close>Not now</button>
+        <button type="submit" class="primary">Agree</button>
+      </div>
+    </form>
   </dialog>
   <dialog id="lock" class="modal" aria-labelledby="lock-title" closedby="none">
     <form id="lock-form">

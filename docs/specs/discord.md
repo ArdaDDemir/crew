@@ -21,7 +21,7 @@
 
 Fail-closed: unknown guild, channel, or author is ignored. Webhook and receptionist messages are ignored (no loop). Missing file: office runs without Discord.
 
-Token: env named by `tokenEnv` (default `DISCORD_BOT_TOKEN`). `crew serve` / `bun run ui` attach when the file and token exist. Stdout: `crew discord  attached`.
+Token: env named by `tokenEnv` (default `DISCORD_BOT_TOKEN`). `crew serve` / `bun run ui` attach when the file and token exist. Stdout: `crew discord  attached`. Both wait until the owner agreed to this file (`ADR-0078`).
 
 ## In / out
 

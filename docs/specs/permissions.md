@@ -1,5 +1,9 @@
 # Permission modes
 
+## Before anyone works
+
+The files of a project can turn things on: programs (`mcp.json`, `providers.json`, and hooks or plugins that Claude Code and OpenCode find), addresses (`baseUrl`, `apiKey`, MCP URLs), modes other than `supervised`, Always rules, the reviewer model, invites, Discord, people. While one of them waits for the owner's OK, nobody works and none of it starts (`ADR-0078`). The OK is for each line by its content, kept in `~/.crew/trust/`. A change made in the office or with `crew` needs no OK. A change made any other way does, also during a run.
+
 Mode is stored on the channel or DM. The CLI composer can change it for the current thread.
 
 ## Modes

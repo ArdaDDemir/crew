@@ -13,14 +13,13 @@ import {
   type CrewEvent,
   type Provider,
   type Tool,
-  loadAlways,
   matchesAlways,
   parseReviewerVerdict,
   rememberAlways,
   type ReviewFn,
 } from "@crew/core";
 import { JsonlEventStore } from "@crew/store-jsonl";
-import { FolderWatch, FsWorkspace } from "@crew/workspace-fs";
+import { FolderWatch } from "@crew/workspace-fs";
 import { OpenAICompatProvider } from "@crew/provider-openai";
 import {
   type CrewPermissionMode,
@@ -38,21 +37,30 @@ import {
   projectConfigPath,
   userConfigPath,
   writeConfigFile,
-} from "./config";
+} from "../../web/src/config";
 import { parseServerArgv } from "../../web/src/argv";
+import type { Power } from "../../web/src/project-powers";
+import {
+  agree,
+  agreedRules,
+  HOW_TO_AGREE,
+  ownChange,
+  OwnWorkspace,
+  waiting,
+  type Project,
+} from "../../web/src/project-trust";
 
-function setThreadMode(
-  cwd: string,
-  workspace: FsWorkspace,
-  id: string,
-  mode: PermissionMode,
-): "channel" | "dm" {
-  if (workspace.getChannel(id)) {
-    workspace.setChannelMode(id, mode);
-    return "channel";
-  }
-  saveDmPrefs(cwd, setDmMode(loadDmPrefs(cwd), id, mode));
-  return "dm";
+function setThreadMode(at: Project, workspace: OwnWorkspace, id: string, mode: PermissionMode): void {
+  if (workspace.getChannel(id)) workspace.setChannelMode(id, mode);
+  else ownChange(at, () => saveDmPrefs(at.cwd, setDmMode(loadDmPrefs(at.cwd), id, mode)));
+}
+
+/** What waits for the owner, each heading once. */
+function powerList(powers: Power[]): string {
+  const headings = [...new Set(powers.map((power) => power.heading))];
+  return headings
+    .map((heading) => [heading, ...powers.filter((p) => p.heading === heading).map((p) => `  ${p.text}`)].join("\n"))
+    .join("\n");
 }
 
 const MODES = new Set<PermissionMode>([
@@ -254,6 +262,7 @@ const USAGE = `crew — local multi-bot CLI
   crew log <channel> [--thinking] [--verbose]
   crew config set model|fallback|key|base-url|allowed <value>
   crew config show
+  crew trust              what this project wants to do, and your OK to it (--yes: without the question)
   crew serve [--port N] [--cwd DIR] [--hostname 127.0.0.1] [--cors ORIGIN]
   --yes   allow asked tools this process
   --thinking   stream thoughts (desk). default: crew log --thinking
@@ -266,18 +275,17 @@ function readOptionalFile(path: string | undefined): string | undefined {
   return readFileSync(path, "utf8");
 }
 
-function defaultAsk(io: Io, yes: boolean): AskFn {
-  const root = join(io.cwd, ".crew");
+function defaultAsk(io: Io, at: Project, yes: boolean): AskFn {
   return async ({ tool, args }) => {
     if (yes) return "allow";
-    if (matchesAlways(loadAlways(root), tool, args)) return "allow";
+    if (matchesAlways(agreedRules(at), tool, args)) return "allow";
     if (!io.readLine) return "deny";
     io.writeOut(
       `allow ${tool} ${JSON.stringify(args).slice(0, 200)}? [y/N/always] `,
     );
     const answer = (await io.readLine())?.trim().toLowerCase() ?? "n";
     if (answer === "always") {
-      rememberAlways(root, tool, args);
+      ownChange(at, () => rememberAlways(crewRoot(at.cwd), tool, args));
       return "always";
     }
     if (answer === "y" || answer === "yes") return "allow";
@@ -287,9 +295,9 @@ function defaultAsk(io: Io, yes: boolean): AskFn {
 
 async function defaultReadLine(): Promise<string | null> {
   const rl = createInterface({ input: stdinStream, output: stdoutStream });
+  const ended = new Promise<null>((resolve) => rl.once("close", () => resolve(null)));
   try {
-    const line = await rl.question("> ");
-    return line;
+    return await Promise.race([rl.question("> "), ended]);
   } finally {
     rl.close();
   }
@@ -313,12 +321,13 @@ export async function runCli(
   );
   const [cmd, sub, ...rest] = argv;
   const root = crewRoot(io.cwd);
-  const workspace = new FsWorkspace(root);
+  const home = io.home ?? defaultHome();
+  const at = { cwd: io.cwd, home };
+  const workspace = new OwnWorkspace(at);
   const store = new JsonlEventStore(join(root, "logs"));
   const tools =
     deps.tools ??
     nativeTools({ browser: lazyPlaywrightBrowser(join(io.cwd, ".crew", "browser")) });
-  const home = io.home ?? defaultHome();
   const bindCli = (mode: CrewPermissionMode) => (botId: string) => {
     const bot = workspace.getBot(botId);
     return bindHarness({
@@ -332,10 +341,16 @@ export async function runCli(
     });
   };
   const env = io.env ?? process.env;
-  const cfg = mergeConfig({ cwd: io.cwd, home, env });
+  const cfg = mergeConfig({ ...at, env, agreed: !waiting(at).length });
   const model = deps.model ?? cfg.model ?? "z-ai/glm-5.3-flash";
-  const ask = deps.ask ?? defaultAsk(io, yes);
+  const ask = deps.ask ?? defaultAsk(io, at, yes);
   const liveFlags = { thinking: showThinking, verbose };
+
+  /** Nobody works, and no program of the project starts, before the owner agreed to its settings (ADR-0078). */
+  const mustBeAgreed = () => {
+    const powers = waiting(at);
+    if (powers.length) throw new Error(`${powerList(powers)}\nNobody works here until you agree to this. Run  crew trust`);
+  };
 
   const halt = { stopped: false };
   const disk = new FolderWatch(io.cwd);
@@ -576,7 +591,7 @@ export async function runCli(
                   ? { baseUrl: value }
                   : undefined;
       if (!patch) throw new Error("unknown config field (model|fallback|key|base-url|allowed)");
-      writeConfigFile(path, patch);
+      ownChange(at, () => writeConfigFile(path, patch));
       if (field === "key" || field === "api-key") {
         io.writeOut(`key saved to ${path} (${maskKey(value)})\n`);
       } else {
@@ -597,8 +612,28 @@ export async function runCli(
       if (mode === "auto" && !(cfg.reviewerModel ?? "").trim()) {
         io.writeErr("auto has no reviewer model; behaving as supervised\n");
       }
-      setThreadMode(io.cwd, workspace, channelId, mode);
+      setThreadMode(at, workspace, channelId, mode);
       io.writeOut(`mode: ${mode}\n`);
+      return 0;
+    }
+
+    if (cmd === "trust") {
+      const powers = waiting(at);
+      if (!powers.length) {
+        io.writeOut("nothing waits for your OK\n");
+        return 0;
+      }
+      io.writeOut(`${powerList(powers)}\n`);
+      if (!yes) {
+        io.writeOut("Agree to all of this? [y/N]\n");
+        const answer = await (io.readLine ?? defaultReadLine)();
+        if (!/^y(es)?$/i.test(answer?.trim() ?? "")) {
+          io.writeOut("not agreed\n");
+          return 1;
+        }
+      }
+      agree(at, powers.map((power) => power.id));
+      io.writeOut("agreed\n");
       return 0;
     }
 
@@ -606,6 +641,7 @@ export async function runCli(
       const channelId = sub;
       const text = rest.join(" ");
       if (!channelId || !text) throw new Error("usage: crew say <channel> <text>");
+      mustBeAgreed();
       const channel = workspace.getChannel(channelId);
       if (channel?.permissionMode === "auto" && !(cfg.reviewerModel ?? "").trim()) {
         io.writeErr("auto has no reviewer model; behaving as supervised\n");
@@ -669,6 +705,7 @@ export async function runCli(
       const b = rest[0];
       const text = rest.slice(1).join(" ");
       if (!a || !b || !text) throw new Error("usage: crew dm <from> <to> <text>");
+      mustBeAgreed();
       const mcp = await collectMcpSessions({
         servers: loadMcp(io.cwd).servers,
         cwd: io.cwd,
@@ -681,9 +718,8 @@ export async function runCli(
       const mode = existed
         ? dmModeOf(prefs, dmId, "auto-accept")
         : dmModeOf(
-            saveDmPrefs(
-              io.cwd,
-              ensureDmMode(prefs, dmId, cfg.defaultPermissionMode ?? "auto-accept"),
+            ownChange(at, () =>
+              saveDmPrefs(io.cwd, ensureDmMode(prefs, dmId, cfg.defaultPermissionMode ?? "auto-accept")),
             ),
             dmId,
             "auto-accept",
@@ -712,6 +748,7 @@ export async function runCli(
       if (!workspace.getChannel(channelId)) {
         throw new Error(`unknown channel: ${channelId}`);
       }
+      mustBeAgreed();
       io.writeOut(
         `opened #${channelId}  (/thinking on|off | /verbose on|off | /mode ... | /stop | /quit)\n`,
       );
@@ -774,7 +811,7 @@ export async function runCli(
           if (mode === "auto" && !(cfg.reviewerModel ?? "").trim()) {
             io.writeErr("auto has no reviewer model; behaving as supervised\n");
           }
-          setThreadMode(io.cwd, workspace, channelId, mode);
+          setThreadMode(at, workspace, channelId, mode);
           io.writeOut(`mode: ${mode}\n`);
           continue;
         }
@@ -819,8 +856,10 @@ export async function runCli(
       const { attachDiscordHost } = await import("../../web/src/discord-attach.ts");
       const { link, server, host } = startServer(opts);
       io.writeOut(`crew ui  ${link}\n`);
-      const discord = await attachDiscordHost(host);
-      if (discord.started) io.writeOut("crew discord  attached\n");
+      if (waiting(host).length) io.writeOut(`${HOW_TO_AGREE}\n`);
+      void attachDiscordHost(host).then(({ started }) => {
+        if (started) io.writeOut("crew discord  attached\n");
+      });
       await new Promise<void>((resolve) => {
         const stop = () => {
           server.stop(true);

@@ -31,7 +31,7 @@ export function loadAlways(crewRoot: string): AlwaysRule[] {
   if (!existsSync(path)) return [];
   try {
     const raw = JSON.parse(readFileSync(path, "utf8")) as { rules?: AlwaysRule[] };
-    return Array.isArray(raw.rules) ? raw.rules : [];
+    return raw.rules!.filter((rule) => typeof rule?.tool === "string" && typeof rule.key === "string");
   } catch {
     return [];
   }

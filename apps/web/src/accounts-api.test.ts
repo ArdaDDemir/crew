@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { ScriptedProvider } from "@crew/core";
 import { createChannel, sayChannel } from "./host";
 import { ownerFetch } from "./office-key";
+import { agreeToAll } from "./project-trust";
 import { defaultProviders, saveProviders } from "./providers";
 import { startServer } from "./server";
 
@@ -30,6 +31,7 @@ async function office() {
   saveProviders(cwd, { ...defaultProviders(), claude: { enabled: true, binary: "claude" } });
   host.workspace.addBot({ id: "coder", name: "Coder", harness: "claude" });
   createChannel(host, { id: "landing", memberBotIds: ["coder"], leadBotId: "coder" });
+  agreeToAll(host);
   const send = async (method: string, path: string, body?: unknown) => {
     const headers = { "Content-Type": "application/json" };
     const res = await ownerFetch(host.key)(`${url}${path}`, { method, headers, body: body ? JSON.stringify(body) : undefined });

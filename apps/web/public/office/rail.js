@@ -17,6 +17,7 @@ import {
 import { deleteBot, openBotSettings } from "./person-sheet.js";
 import { renderPresence } from "./presence.js";
 import { els, paneShows, state } from "./state.js";
+import { paintTrust } from "./trust.js";
 import { addMessage } from "./turns.js";
 import { roomBadge } from "./unread.js";
 
@@ -46,6 +47,7 @@ export function renderRail() {
   renderPeople();
   renderDirect();
   renderPresence();
+  paintTrust();
 }
 
 export async function openPersonDm(botId) {

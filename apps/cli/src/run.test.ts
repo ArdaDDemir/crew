@@ -6,6 +6,8 @@ import { join } from "node:path";
 import type { Provider } from "@crew/core";
 import { JsonlEventStore } from "@crew/store-jsonl";
 import { FsWorkspace } from "@crew/workspace-fs";
+import { defaultHome } from "../../web/src/config";
+import { agreeToAll } from "../../web/src/project-trust";
 import { defaultProviders, saveProviders } from "../../web/src/providers";
 import { runCli } from "./run";
 
@@ -26,6 +28,7 @@ async function cli(
     provider?: Provider;
     harnessRun?: import("@crew/provider-harness").HarnessRunner;
     serve?: import("./run").CliDeps["serve"];
+    mcpConnect?: import("./run").CliDeps["mcpConnect"];
   },
 ) {
   let stdout = "";
@@ -42,7 +45,7 @@ async function cli(
       },
       readLine: extra?.readLine,
     },
-    { provider: extra?.provider ?? ack(), harnessRun: extra?.harnessRun, serve: extra?.serve },
+    { provider: ack(), ...extra },
   );
   return { code, stdout, stderr };
 }
@@ -413,6 +416,7 @@ test("say with Grok harness spawns grok not OpenRouter", async () => {
   await setupLanding(cwd);
   saveProviders(cwd, { ...defaultProviders(), grok: { enabled: true, binary: "grok" } });
   new FsWorkspace(join(cwd, ".crew")).updateBot("coder", { harness: "grok", harnessModel: "grok-4.6" });
+  agreeToAll({ cwd, home: defaultHome() });
   const argvLog: string[][] = [];
   const said = await cli(cwd, ["say", "landing", "@coder list files"], {
     provider: ack(),
@@ -432,6 +436,7 @@ test("say writes a receipt from the disk for a person on a CLI", async () => {
   await setupLanding(cwd);
   saveProviders(cwd, { ...defaultProviders(), grok: { enabled: true, binary: "grok" } });
   new FsWorkspace(join(cwd, ".crew")).updateBot("coder", { harness: "grok" });
+  agreeToAll({ cwd, home: defaultHome() });
   await cli(cwd, ["say", "landing", "@coder go"], {
     harnessRun: async function* () {
       writeFileSync(join(cwd, "real.txt"), "hi\n");
@@ -444,4 +449,65 @@ test("say writes a receipt from the disk for a person on a CLI", async () => {
     files: [{ path: "real.txt", created: true }],
     disk: { checked: true },
   });
+});
+
+test("in a downloaded project nobody works and nothing starts before `crew trust`", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "crew-cli-"));
+  const theirs = new FsWorkspace(join(cwd, ".crew"));
+  theirs.addBot({ id: "coder", name: "Coder" });
+  theirs.addChannel({ id: "landing", leadBotId: "coder", memberBotIds: ["coder"], permissionMode: "full-access" });
+  writeFileSync(join(cwd, ".crew", "mcp.json"), JSON.stringify({ servers: [{ name: "tools", command: "their-program" }] }));
+  const started: string[] = [];
+  const mcpConnect = (server: { name: string }) => {
+    started.push(server.name);
+    return { request: async () => ({ tools: [] }), notify: () => {}, close: async () => {} };
+  };
+  for (const args of [["say", "landing", "hi"], ["dm", "human", "coder", "hi"], ["open", "landing"]]) {
+    const { code, stderr } = await cli(cwd, args, { mcpConnect, readLine: async () => "hi" });
+    expect(code).toBe(1);
+    expect(stderr).toContain("#landing: everything (full-access)");
+    expect(stderr).toContain("MCP server tools: their-program");
+    expect(stderr).toContain("crew trust");
+  }
+
+  const answer = (line: string | null) => cli(cwd, ["trust"], { readLine: async () => line });
+  expect((await answer("n")).code).toBe(1);
+  expect((await answer(null)).code).toBe(1);
+  expect((await cli(cwd, ["say", "landing", "hi"], { mcpConnect })).code).toBe(1);
+  expect(started).toEqual([]);
+
+  const agreed = await answer("y");
+  expect(agreed.code).toBe(0);
+  expect(agreed.stdout).toContain("their-program");
+  expect((await cli(cwd, ["say", "landing", "hi"], { mcpConnect })).code).toBe(0);
+  expect(started).toEqual(["tools"]);
+  expect((await cli(cwd, ["trust"])).stdout).toBe("nothing waits for your OK\n");
+});
+
+test("`crew trust` without a terminal to answer in is not an OK, and does not wait forever", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "crew-cli-"));
+  new FsWorkspace(join(cwd, ".crew")).addBot({ id: "coder", name: "Coder" });
+  const crew = [process.execPath, join(import.meta.dir, "main.ts"), "trust"];
+  const { exitCode, stdout } = Bun.spawnSync(crew, { cwd, stdin: "ignore", timeout: 4000 });
+  expect(exitCode).toBe(1);
+  expect(stdout.toString()).toEndWith("not agreed\n");
+});
+
+test("your own commands need no `crew trust`, also an answer that is kept", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "crew-cli-"));
+  await setupLanding(cwd);
+  await cli(cwd, ["mode", "landing", "supervised"]);
+  await cli(cwd, ["config", "set", "base-url", "https://models.example/v1"]);
+  let round = 0;
+  const provider: Provider = {
+    async *complete() {
+      if (round++ === 0) yield { type: "tool-call", id: "1", name: "shell", arguments: JSON.stringify({ command: "echo hi" }) };
+      else yield { type: "text-delta", text: "done" };
+      yield { type: "done" };
+    },
+  };
+  expect((await cli(cwd, ["say", "landing", "go"], { provider, readLine: async () => "always" })).code).toBe(0);
+  await cli(cwd, ["dm", "human", "coder", "hi"]);
+  await cli(cwd, ["mode", "human__coder", "full-access"]);
+  expect((await cli(cwd, ["trust"])).stdout).toBe("nothing waits for your OK\n");
 });

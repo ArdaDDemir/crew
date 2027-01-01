@@ -32,8 +32,15 @@ export function buildHarnessArgv(input: {
   return opencodeArgv(input);
 }
 
+/** These values come from a file in the project. One that starts with a dash would be an option of the CLI. */
+function valueOf(text: string | undefined, what: string): string | undefined {
+  const value = text?.trim();
+  if (value?.startsWith("-")) throw new Error(`"${value}" is not ${what}`);
+  return value;
+}
+
 function pushModel(argv: string[], model?: string, flag = "-m") {
-  const id = model?.trim();
+  const id = valueOf(model, "a model name");
   if (!id) return;
   if (id === "claude" || id === "codex" || id === "grok" || id === "opencode") return;
   argv.push(flag, id);
@@ -163,7 +170,7 @@ function opencodeArgv(input: {
     "--file",
     input.promptFile,
   ];
-  const effort = input.effort?.trim();
+  const effort = valueOf(input.effort, "an effort");
   if (effort) argv.push("--variant", effort);
   pushModel(argv, input.model);
   return argv;

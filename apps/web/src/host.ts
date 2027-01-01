@@ -35,7 +35,7 @@ import {
   type ChangedFile,
 } from "@crew/core";
 import { JsonlEventStore } from "@crew/store-jsonl";
-import { FolderWatch, FsWorkspace } from "@crew/workspace-fs";
+import { FolderWatch, type FsWorkspace } from "@crew/workspace-fs";
 import { OpenAICompatProvider } from "@crew/provider-openai";
 import {
   type CrewPermissionMode,
@@ -61,10 +61,12 @@ import {
 import { dmModeOf, ensureDmMode, loadDmPrefs, saveDmPrefs, setDmMode } from "./dm-prefs";
 import { listAccounts, opencodeEnvs } from "./accounts";
 import { bindHarness, failing } from "./harness";
+import { HttpError } from "./http";
 import { maySee, OWNER, type Viewer } from "./humans";
 import { loadMcp, parseMcpBody, saveMcp, type McpFile, type McpServer } from "./mcp";
 import { collectMcpSessions, type McpRpc } from "./mcp-client";
 import { newOfficeKey } from "./office-key";
+import { agree, agreedBefore, agreedRules, NOT_AGREED, ownChange, OwnWorkspace, waiting } from "./project-trust";
 import {
   healthProviders,
   listAllProviderModels,
@@ -91,6 +93,7 @@ const NO_KEY = "No API key yet. Add one in Settings, under Providers.";
 export type Host = {
   cwd: string;
   home: string;
+  env: NodeJS.ProcessEnv;
   /** Opens this office over HTTP. New at each start (ADR-0077). */
   key: string;
   workspace: FsWorkspace;
@@ -148,6 +151,10 @@ type PendingAsk = {
   resolve: (decision: AskDecision) => void;
 };
 
+function providerFor({ apiKey, baseUrl }: Host["cfg"]): Provider {
+  return apiKey ? new OpenAICompatProvider({ apiKey, baseUrl }) : failing(NO_KEY);
+}
+
 export function createHost(input: {
   cwd: string;
   home?: string;
@@ -162,19 +169,18 @@ export function createHost(input: {
   const cwd = input.cwd;
   const home = input.home ?? defaultHome();
   const env = input.env ?? process.env;
-  const cfg = mergeConfig({ cwd, home, env });
-  const workspace = new FsWorkspace(join(cwd, ".crew"));
+  const cfg = mergeConfig({ cwd, home, env, agreed: !waiting({ cwd, home }).length });
+  const workspace = new OwnWorkspace({ cwd, home });
   const store = new JsonlEventStore(join(cwd, ".crew", "logs"));
   const tools =
     input.tools ??
     nativeTools({ browser: lazyPlaywrightBrowser(join(cwd, ".crew", "browser")) });
   const model = cfg.model ?? "z-ai/glm-5.3-flash";
-  const provider =
-    input.provider ??
-    (cfg.apiKey ? new OpenAICompatProvider({ apiKey: cfg.apiKey, baseUrl: cfg.baseUrl }) : failing(NO_KEY));
+  const provider = input.provider ?? providerFor(cfg);
   return {
     cwd,
     home,
+    env,
     key: newOfficeKey(),
     workspace,
     store,
@@ -191,6 +197,27 @@ export function createHost(input: {
     harnessRun: input.harnessRun ?? input.grokRun,
     mcpConnect: input.mcpConnect,
   };
+}
+
+/** What a project decides only once the owner agreed. Read again, because the OK can come from a terminal. */
+function takeAgreedConfig(host: Host): void {
+  const { baseUrl, apiKey, defaultPermissionMode } = mergeConfig({ ...host, agreed: true });
+  Object.assign(host.cfg, { baseUrl, apiKey, defaultPermissionMode });
+  if (host.live) host.provider = providerFor(host.cfg);
+}
+
+/** Throws while the project asks for something that the owner has not agreed to (ADR-0078). */
+export function mustBeAgreed(host: Host): void {
+  if (waiting(host).length) throw new HttpError(403, NOT_AGREED);
+  takeAgreedConfig(host);
+}
+
+/** What the owner has just read and agreed to. */
+export function agreeTo(host: Host, ids: string[]) {
+  agree(host, ids);
+  const powers = waiting(host);
+  if (!powers.length) takeAgreedConfig(host);
+  return { powers };
 }
 
 async function withMcpTools<T>(host: Host, fn: (tools: Tool[]) => Promise<T>): Promise<T> {
@@ -216,6 +243,7 @@ export function putMcp(host: Host, body: unknown): McpFile {
 }
 
 export async function listMcpTools(host: Host) {
+  mustBeAgreed(host);
   const mcp = await collectMcpSessions({
     servers: loadMcp(host.cwd).servers,
     cwd: host.cwd,
@@ -299,6 +327,7 @@ function pendingAsks(host: Host, sees: (thread: ThreadRef) => boolean) {
 export function watchPayload(host: Host, me: Viewer = OWNER) {
   const snap = roomView(host, me);
   return {
+    ...(me.owner ? { powers: waiting(host).map((power) => power.id) } : {}),
     posted: snap.posted,
     asks: snap.asks.map((ask) => ask.id),
     dms: snap.dms.map((d) => ({ id: d.id, posted: d.posted, lastTs: d.lastTs })),
@@ -349,6 +378,8 @@ export function compactStatus(host: Host, kind: "channel" | "dm", id: string) {
 export function snapshot(host: Host) {
   return {
     ...roomView(host, OWNER),
+    powers: waiting(host),
+    agreedBefore: agreedBefore(host),
     updateUrl: host.cfg.updateUrl ?? "",
     autoUpdate: host.cfg.autoUpdate !== false,
     model: host.model,
@@ -610,6 +641,15 @@ function waitForHuman(
   });
 }
 
+function askIn(host: Host, thread: ThreadRef, onAsk?: OnAsk): AskFn {
+  return async ({ tool, args, botId }) => {
+    if (host.run?.stopped) return "deny";
+    if (!host.asksHuman) return "allow";
+    if (matchesAlways(agreedRules(host), tool, args)) return "allow";
+    return await waitForHuman(host, thread, botId ?? "", tool, args, onAsk);
+  };
+}
+
 export async function sayChannel(
   host: Host,
   channelId: string,
@@ -623,14 +663,9 @@ export async function sayChannel(
 ) {
   const channel = host.workspace.getChannel(channelId);
   if (!channel) throw new Error(`unknown channel: ${channelId}`);
+  mustBeAgreed(host);
   host.run = { stopped: false, abort: new AbortController(), humanId };
-  const crewDir = join(host.cwd, ".crew");
-  const ask: AskFn = async ({ tool, args, botId }) => {
-    if (host.run?.stopped) return "deny";
-    if (!host.asksHuman) return "allow";
-    if (matchesAlways(loadAlways(crewDir), tool, args)) return "allow";
-    return await waitForHuman(host, { kind: "channel", id: channelId }, botId ?? "", tool, args, onAsk);
-  };
+  const ask = askIn(host, { kind: "channel", id: channelId }, onAsk);
   try {
     return await withMcpTools(host, (tools) =>
       dispatchChannelPost({
@@ -923,6 +958,7 @@ export async function sendDm(
   onToolDone?: (row: { botId: string; name: string; output: string }) => void,
   onReceipt?: (row: { id: string; botId: string } & TurnReceipt) => void,
 ) {
+  mustBeAgreed(host);
   const previous = host.run;
   host.run = { stopped: false, abort: new AbortController(), humanId };
   const fromParty = party(from, from === "human" || from === "you" ? humanId : undefined);
@@ -930,13 +966,7 @@ export async function sendDm(
   const tid = threadId?.trim() || dmThreadId(fromParty, toParty);
   const existed = host.store.read({ kind: "dm", id: tid }).length > 0;
   const mode = rememberDmMode(host, tid, !existed);
-  const crewDir = join(host.cwd, ".crew");
-  const ask: AskFn = async ({ tool, args, botId }) => {
-    if (host.run?.stopped) return "deny";
-    if (!host.asksHuman) return "allow";
-    if (matchesAlways(loadAlways(crewDir), tool, args)) return "allow";
-    return await waitForHuman(host, { kind: "dm", id: tid }, botId ?? "", tool, args, onAsk);
-  };
+  const ask = askIn(host, { kind: "dm", id: tid }, onAsk);
   let result: Awaited<ReturnType<typeof dispatchDm>>;
   try {
     result = await withMcpTools(host, (tools) =>
@@ -1086,11 +1116,11 @@ function bindReview(host: Host): { hasReviewer: boolean; review?: ReviewFn } {
 
 function rememberDmMode(host: Host, id: string, isNew: boolean): PermissionMode {
   const prefs = loadDmPrefs(host.cwd);
-  if (prefs.modes[id]) return prefs.modes[id]!;
-  if (!isNew) return "auto-accept";
-  const next = ensureDmMode(prefs, id, host.cfg.defaultPermissionMode ?? "auto-accept");
-  saveDmPrefs(host.cwd, next);
-  return dmModeOf(next, id, "auto-accept");
+  if (isNew && !prefs.modes[id]) {
+    const mode = host.cfg.defaultPermissionMode ?? "auto-accept";
+    ownChange(host, () => saveDmPrefs(host.cwd, ensureDmMode(prefs, id, mode)));
+  }
+  return resolveThreadMode(host, "dm", id);
 }
 
 export function firstLine(context?: string): string {
@@ -1213,9 +1243,7 @@ export function setApiKey(host: Host, key: string) {
   if (!id) throw new Error("key required");
   host.cfg.apiKey = id;
   writeConfigFile(userConfigPath(host.home), { apiKey: id });
-  if (host.live) {
-    host.provider = new OpenAICompatProvider({ apiKey: id, baseUrl: host.cfg.baseUrl });
-  }
+  if (host.live) host.provider = providerFor(host.cfg);
   catalogCache = { at: 0, models: [] };
   return { key: maskKey(id), keySet: true };
 }
@@ -1270,9 +1298,7 @@ export function setBaseUrl(host: Host, baseUrl: string) {
   const id = baseUrl.trim();
   host.cfg.baseUrl = id || undefined;
   writeConfigFile(projectConfigPath(host.cwd), { baseUrl: id || undefined });
-  if (host.live && host.cfg.apiKey) {
-    host.provider = new OpenAICompatProvider({ apiKey: host.cfg.apiKey, baseUrl: host.cfg.baseUrl });
-  }
+  if (host.live) host.provider = providerFor(host.cfg);
   catalogCache = { at: 0, models: [] };
   return { baseUrl: host.cfg.baseUrl ?? "" };
 }
@@ -1334,10 +1360,12 @@ export function putProviders(host: Host, body: Record<string, unknown>) {
 }
 
 export async function checkProviders(host: Host) {
+  mustBeAgreed(host);
   return { cards: await healthProviders(host.cwd) };
 }
 
 export async function listProviderModels(host: Host) {
+  mustBeAgreed(host);
   return listAllProviderModels(host.cwd, allowedList(host), opencodeEnvs(host.home));
 }
 

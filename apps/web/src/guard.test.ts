@@ -7,6 +7,7 @@ import { ScriptedProvider } from "@crew/core";
 import { FsWorkspace } from "@crew/workspace-fs";
 import { foreignRequest } from "./guard";
 import { ownerFetch } from "./office-key";
+import { agreeToAll } from "./project-trust";
 import { startServer } from "./server";
 
 function req(path: string, headers: Record<string, string>, method = "POST") {
@@ -84,6 +85,7 @@ test("a hostile page cannot drive a bot's shell through the office", async () =>
     [{ type: "text-delta", text: "ok" }, { type: "done" }],
   ]);
   const { server, url, host } = startServer({ cwd, provider, port: 0 });
+  agreeToAll(host);
   const fetch = ownerFetch(host.key); // even with the key
   try {
     const say = (headers: Record<string, string>) =>

@@ -5,7 +5,7 @@
 1. Download **[Crew_0.18.0_x64-setup.exe](https://github.com/ArdaDDemir/crew/releases/download/v0.18.0/Crew_0.18.0_x64-setup.exe)** (or the [MSI](https://github.com/ArdaDDemir/crew/releases/download/v0.18.0/Crew_0.18.0_x64_en-US.msi)).
 2. The [release page](https://github.com/ArdaDDemir/crew/releases/tag/v0.18.0) also has a portable zip.
 3. Install. WebView2 is Windows 11 / current Edge.
-4. Launch Crew. Pick a **project folder**. Crew writes `.crew/` in that folder.
+4. Launch Crew. Pick a **project folder**. Crew writes `.crew/` in that folder. If it has one already, Crew shows what it turns on and [waits for your OK](Permissions.md).
 5. Settings → Providers → paste an [OpenRouter](https://openrouter.ai) API key (or another OpenAI-compatible base URL).
 
 Portable: **[Crew-0.18.0-windows-portable.zip](https://github.com/ArdaDDemir/crew/releases/download/v0.18.0/Crew-0.18.0-windows-portable.zip)**. Unzip so `Crew.exe`, `crew-server.exe`, and `public/` sit together. Double-click `Crew.exe`.

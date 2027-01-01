@@ -33,7 +33,7 @@ export type ProviderCard = {
   login: string | null;
 };
 
-const LABELS: Record<ProviderCard["id"], string> = {
+export const LABELS: Record<ProviderCard["id"], string> = {
   openrouter: "OpenRouter",
   claude: "Claude",
   codex: "Codex",

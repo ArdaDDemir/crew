@@ -1,5 +1,13 @@
 # Permissions
 
+## Your OK to a project
+
+A project folder can come from someone else, and its files can start programs, send your messages somewhere, or let people in. When you open one, Crew lists all of that in plain words. Until you agree, nobody works and none of it starts. If a later `git pull` adds something, Crew asks for that line. What you change in Crew yourself needs no OK.
+
+In a terminal: `crew trust`.
+
+## Modes
+
 Four modes on a channel or DM:
 
 | Mode | File writes / workspace shell | MCP / browser |

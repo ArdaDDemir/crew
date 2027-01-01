@@ -14,6 +14,7 @@ import { renderRail } from "./office/rail.js";
 import { syncRunButton } from "./office/run.js";
 import { bindPane, state } from "./office/state.js";
 import { paintEmptyWorkspace } from "./office/thread.js";
+import { askTrust } from "./office/trust.js";
 import { addMessage } from "./office/turns.js";
 import { checkForUpdateQuietly } from "./office/updates.js";
 import { startWatch } from "./office/watch.js";
@@ -57,6 +58,7 @@ async function boot() {
     if (!isGuest()) openOnboarding();
   }
   await restoreSplit();
+  askTrust();
   startWatch();
   if (!isGuest()) void checkForUpdateQuietly();
 }
