@@ -66,6 +66,7 @@ The rest are in the [decision records](docs/adr/README.md).
 - MCP servers over stdio or HTTP
 - An isolated browser the agents can use
 - A receipt under each reply: files changed, lines added and removed, commands run
+- Undo on a receipt: the files of that turn go back, and your later edits stay
 - An isometric office floor, drawn on canvas, where people type while they work
 - A Windows app with signed updates, and an optional Discord adapter
 
@@ -90,7 +91,7 @@ bun run desktop       # the Windows app from source, needs Rust
 - One machine and one owner. The server binds to `127.0.0.1` only.
 - The shell tool runs as you, in your project folder. The deny list blocks obvious mistakes. It is not a sandbox.
 - Installers are Windows only. The web UI runs wherever Bun does.
-- CLI harness turns have no receipt, because those tools run outside the engine.
+- CLI harness turns have no receipt and no undo, because those tools run outside the engine.
 - The browser UI is one large script without a framework. Splitting it up is the next cleanup.
 
 ## Credits

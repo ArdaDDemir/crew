@@ -36,7 +36,7 @@ export type DispatchBase = Clock & {
   onWoken?: (woken: string[]) => void;
   onEvent?: (botId: string, event: ChatEvent) => void;
   onToolDone?: (row: { botId: string; name: string; output: string }) => void;
-  onReceipt?: (row: { botId: string } & TurnReceipt) => void;
+  onReceipt?: (row: { id: string; botId: string } & TurnReceipt) => void;
   shouldStop?: () => boolean;
   permissionModeFor?: (thread: { kind: "channel" | "dm"; id: string }) => PermissionMode | undefined;
   humanId?: string;

@@ -93,7 +93,7 @@ async function turn(provider: Provider) {
     permissionMode: "auto-accept",
   });
   const thread = { kind: "channel" as const, id: "landing" };
-  const live: TurnReceipt[] = [];
+  const live: (TurnReceipt & { id: string })[] = [];
   let n = 0;
   await runBotTurn({
     store,
@@ -120,7 +120,7 @@ test("a bot that only claims a patch gets an empty receipt", async () => {
   const { live, logged } = await turn(new ScriptedProvider([[CLAIM]]));
   expect(logged.length).toBe(1);
   expect(logged[0]?.payload).toEqual({ botId: "coder", files: [], failed: [], commands: [] });
-  expect(live).toEqual([{ files: [], failed: [], commands: [] }]);
+  expect(live).toEqual([{ id: logged[0]!.id, files: [], failed: [], commands: [] }]);
 });
 
 test("files written before the model failed are still on the receipt", async () => {

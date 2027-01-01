@@ -218,7 +218,7 @@ export async function listMcpTools(host: Host) {
   }
 }
 
-function clock() {
+export function clock() {
   return {
     nextId: () => `evt_${crypto.randomUUID()}`,
     now: () => new Date().toISOString(),
@@ -410,6 +410,7 @@ export function readThread(
   flags: { thinking: boolean; verbose: boolean },
 ) {
   const events = host.store.read({ kind, id });
+  const undone = new Set(events.filter((e) => e.type === "turn.undone").map((e) => e.payload.receiptId));
   return events
     .map((event) => {
       if (event.type === "message.posted") {
@@ -456,7 +457,16 @@ export function readThread(
       }
       if (event.type === "turn.receipt") {
         const { botId, files, failed, commands } = event.payload as { botId: string } & TurnReceipt;
-        return { type: "receipt" as const, ts: event.ts, botId, files, failed, commands };
+        return {
+          type: "receipt" as const,
+          id: event.id,
+          ts: event.ts,
+          botId,
+          files,
+          failed,
+          commands,
+          undone: undone.has(event.id),
+        };
       }
       if (event.type === "error") {
         return {
@@ -546,7 +556,7 @@ export async function sayChannel(
   onAsk?: OnAsk,
   humanId?: string,
   onToolDone?: (row: { botId: string; name: string; output: string }) => void,
-  onReceipt?: (row: { botId: string } & TurnReceipt) => void,
+  onReceipt?: (row: { id: string; botId: string } & TurnReceipt) => void,
 ) {
   const channel = host.workspace.getChannel(channelId);
   if (!channel) throw new Error(`unknown channel: ${channelId}`);
@@ -748,6 +758,8 @@ export type DiffRow = {
   ts: string;
   tool: string;
   snippet?: string;
+  /** The human took this change back (ADR-0069). */
+  undone?: true;
 };
 
 export function patchSnippet(path: string, oldText: string, newText: string): string | undefined {
@@ -777,7 +789,19 @@ export function threadDiff(host: Host, kind: "channel" | "dm", id: string): Diff
   const events = host.store.read({ kind, id });
   const out: DiffRow[] = [];
   const index = new Map<string, number>();
+  /** The receipt of the turn that made each row, once the turn is over. */
+  const turnOf = new Map<DiffRow, string>();
   for (const event of events) {
+    if (event.type === "turn.receipt") {
+      for (const row of out) {
+        if (row.botId === event.payload.botId && !turnOf.has(row)) turnOf.set(row, event.id);
+      }
+    }
+    if (event.type === "turn.undone") {
+      for (const row of out) {
+        if (row.tool === "apply_patch" && turnOf.get(row) === event.payload.receiptId) row.undone = true;
+      }
+    }
     if (event.type !== "tool.requested") continue;
     const tool = String(event.payload.name ?? "");
     const args = (event.payload.args ?? {}) as Record<string, unknown>;
@@ -792,6 +816,8 @@ export function threadDiff(host: Host, kind: "channel" | "dm", id: string): Diff
       row.botId = String(event.payload.botId ?? "");
       row.ts = event.ts;
       row.snippet = snippet;
+      delete row.undone;
+      turnOf.delete(row);
       continue;
     }
     index.set(path, out.length);
@@ -818,7 +844,7 @@ export async function sendDm(
   onAsk?: OnAsk,
   humanId?: string,
   onToolDone?: (row: { botId: string; name: string; output: string }) => void,
-  onReceipt?: (row: { botId: string } & TurnReceipt) => void,
+  onReceipt?: (row: { id: string; botId: string } & TurnReceipt) => void,
 ) {
   const previous = host.run;
   host.run = { stopped: false, abort: new AbortController() };

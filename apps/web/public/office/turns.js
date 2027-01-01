@@ -1,6 +1,6 @@
 // Messages, tool calls, and receipts in the log.
 
-import { shortenChatError } from "./api.js";
+import { api, shortenChatError } from "./api.js";
 import { foldEl, ico, setCopy, timeEl } from "./dom.js";
 import { openFilesModal } from "./files.js";
 import { floorGame } from "./floor.js";
@@ -154,6 +154,40 @@ export function appendTool(botId, name, args, output, shot) {
 }
 
 /** What the engine saw this turn: patched files and commands (ADR-0065). Not the bot's words. */
+/** Takes the files of one turn back to how they were before it (ADR-0069). */
+function undoControl(row, box) {
+  const { kind, id } = state;
+  const count = row.files.length === 1 ? row.files[0].path : `${row.files.length} files`;
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "receipt-undo";
+  btn.append(ico("undo"), "Undo");
+  btn.title = `Put ${count} back to how it was before this turn`;
+  const note = document.createElement("span");
+  note.className = "receipt-note";
+  note.setAttribute("role", "status");
+  const settle = () => {
+    box.classList.add("undone");
+    btn.remove();
+    note.classList.remove("failed");
+    note.textContent = "Undone";
+  };
+  btn.onclick = async () => {
+    if (!confirm(`Undo what @${row.botId} changed in ${count}? Commands it ran are not undone.`)) return;
+    btn.disabled = true;
+    try {
+      await api("/api/undo", { method: "POST", body: JSON.stringify({ kind, id, receiptId: row.id }) });
+      settle();
+    } catch (err) {
+      btn.disabled = false;
+      note.classList.add("failed");
+      note.textContent = String(err?.message ?? err);
+    }
+  };
+  box.append(btn, note);
+  if (row.undone) settle();
+}
+
 export function appendReceipt(row) {
   const { files = [], failed = [], commands = [] } = row;
   const nothing = !files.length && !failed.length && !commands.length;
@@ -201,6 +235,7 @@ export function appendReceipt(row) {
     fold.append(summary, tail);
     box.append(fold);
   }
+  if (files.length && row.id) undoControl(row, box);
   turn.copy.after(box);
   pinBottom();
 }

@@ -6,6 +6,8 @@
  * Not named *.test.ts, so `bun test` does not need a browser.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { chromium, type Browser, type Page } from "playwright";
 import { DEMO_PROMPT, startDemo } from "./demo";
 
@@ -22,9 +24,15 @@ type FloorWindow = {
   };
 };
 
-/** Opens the demo, runs the check, then fails on any page error or request that left this machine. */
-async function office(run: (page: Page, url: string) => Promise<void>): Promise<void> {
-  const { server, url } = startDemo({ port: 0, delayMs: 20 });
+/**
+ * Opens the demo, runs the check, then fails on any page error or request that left this machine.
+ * `refusal` is the console line of a request that the check expects the office to turn down.
+ */
+async function office(
+  run: (page: Page, url: string, cwd: string) => Promise<void>,
+  refusal?: RegExp,
+): Promise<void> {
+  const { server, url, cwd } = startDemo({ port: 0, delayMs: 20 });
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   page.setDefaultTimeout(8000);
   const problems: string[] = [];
@@ -36,7 +44,8 @@ async function office(run: (page: Page, url: string) => Promise<void>): Promise<
   try {
     await page.goto(url);
     await page.waitForFunction(() => "__floorGame" in window);
-    await run(page, url);
+    await run(page, url, cwd);
+    if (refusal) expect(problems.splice(problems.findIndex((p) => refusal.test(p)), 1)[0]).toMatch(refusal);
     expect(problems).toEqual([]);
   } finally {
     await page.close();
@@ -61,6 +70,28 @@ test("a job runs: one block per person, and a receipt opens its diff", async () 
     await page.getByRole("button", { name: /web\/pricing\.html/ }).click();
     await page.locator("dialog[open] .diff-add", { hasText: "<section" }).first().waitFor();
   });
+});
+
+test("undo takes one person's work back, and a file you edited since is left alone", async () => {
+  await office(async (page, _url, cwd) => {
+    page.on("dialog", (dialog) => void dialog.accept());
+    await send(page);
+    await page.getByText("will wait for your next message").waitFor();
+    const receipt = (path: string) => page.locator("#pane-0 .receipt", { hasText: path });
+
+    await receipt("web/pricing.html").getByRole("button", { name: "Undo" }).click();
+    await receipt("web/pricing.html").getByText("Undone").waitFor();
+    expect(existsSync(join(cwd, "web/pricing.html"))).toBe(false);
+
+    writeFileSync(join(cwd, "copy/pricing.md"), "mine now\n");
+    await receipt("copy/pricing.md").getByRole("button", { name: "Undo" }).click();
+    await receipt("copy/pricing.md").getByText("changed after this turn").waitFor();
+    expect(readFileSync(join(cwd, "copy/pricing.md"), "utf8")).toBe("mine now\n");
+
+    await page.reload();
+    await receipt("web/pricing.html").getByText("Undone").waitFor();
+    expect(await receipt("web/pricing.html").getByRole("button", { name: "Undo" }).count()).toBe(0);
+  }, /Failed to load resource/);
 });
 
 test("two permission cards: the one you allow is the one that runs", async () => {

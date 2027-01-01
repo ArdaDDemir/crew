@@ -19,7 +19,7 @@ function refused(output: string): boolean {
   return /^(permission denied for|unknown tool:)/.test(output);
 }
 
-function errored(output: string): boolean {
+export function errored(output: string): boolean {
   return refused(output) || output.startsWith("tool error (");
 }
 
@@ -40,7 +40,7 @@ function changedLines(oldText: string, newText: string): { added: number; remove
   return { added: after.length - head - tail, removed: before.length - head - tail };
 }
 
-function cleanPath(raw: unknown): string {
+export function cleanPath(raw: unknown): string {
   return String(raw ?? "").trim().replaceAll("\\", "/").replace(/^\.\//, "");
 }
 

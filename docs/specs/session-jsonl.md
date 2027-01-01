@@ -33,6 +33,7 @@ For `dm`, `thread.id` is `botA__botB` (sorted) or `human__bot`. Extra human chat
 | `permission.resolved` | human (via adapter) |
 | `tool.completed` | engine |
 | `turn.receipt` | engine (`ADR-0065`; what the turn's tools did) |
+| `turn.undone` | human (via adapter; `ADR-0069`) |
 | `bot.turn.completed` | engine |
 | `dm.opened` | engine |
 | `error` | engine |
@@ -70,6 +71,14 @@ Author kind: `human` | `bot`. Bot authors include `botId`. Human authors may inc
 ```
 
 Derived from `tool.requested` and `tool.completed`, never from the account. Written just before `bot.turn.completed`. Harness turns have none, because their tools run outside the engine (`ADR-0065`).
+
+## `turn.undone` payload
+
+```json
+{ "botId": "coder", "receiptId": "evt_...", "files": ["web/pricing.html"] }
+```
+
+`receiptId` is the `turn.receipt` whose patches were taken back. `tool.completed` of an `apply_patch` may carry `place` `{ before, after }`: up to 80 characters on each side of the patch (`ADR-0069`).
 
 ## `thread.compacted` payload
 

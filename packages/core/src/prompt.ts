@@ -183,7 +183,18 @@ export function buildHistory(
       content: `[identity] You are @${selfId}. Do not answer as another bot.`,
     });
   }
-  for (const event of windowed) {
+  const shown = new Set(windowed);
+  const from = windowed.length ? events.indexOf(windowed[0]!) : events.length;
+  for (const event of events.slice(from)) {
+    if (event.type === "turn.undone") {
+      const files = (event.payload.files as string[] | undefined) ?? [];
+      messages.push({
+        role: "user",
+        content: `[engine] The human undid @${event.payload.botId}'s changes to ${files.join(", ")}. Those files are as they were before that turn.`,
+      });
+      continue;
+    }
+    if (!shown.has(event)) continue;
     const text = String(event.payload.text ?? "");
     const author = event.payload.author as { kind?: string; botId?: string };
     if (author?.kind === "human") {
