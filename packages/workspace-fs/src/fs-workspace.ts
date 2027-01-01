@@ -21,6 +21,7 @@ import {
   type PermissionMode,
   type Workspace,
 } from "@crew/core";
+import { foldersIn } from "./folders";
 
 type ChannelFile = {
   id: string;
@@ -81,11 +82,8 @@ export class FsWorkspace implements Workspace {
   }
 
   listBots(): BotRecord[] {
-    const dir = join(this.root, "bots");
-    if (!existsSync(dir)) return [];
-    return readdirSync(dir, { withFileTypes: true })
-      .filter((d) => d.isDirectory())
-      .map((d) => this.getBot(d.name))
+    return foldersIn(join(this.root, "bots"))
+      .map((id) => this.getBot(id))
       .filter((b): b is BotRecord => b !== undefined);
   }
 
@@ -253,25 +251,20 @@ export class FsWorkspace implements Workspace {
 
   private readSkills(botId: string): BotRecord["skills"] {
     const dir = join(this.root, "bots", botId, "skills");
-    if (!existsSync(dir)) return [];
     const items: NonNullable<BotRecord["skills"]> = [];
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (!entry.isDirectory()) continue;
-      const skillMd = join(dir, entry.name, "SKILL.md");
+    for (const folder of foldersIn(dir)) {
+      const skillMd = join(dir, folder, "SKILL.md");
       if (!existsSync(skillMd)) continue;
       const parsed = parseSkillMd(readFileSync(skillMd, "utf8"));
-      const name = parsed.name || entry.name;
+      const name = parsed.name || folder;
       items.push({ name, description: parsed.description });
     }
     return items;
   }
 
   listChannels(): ChannelRecord[] {
-    const dir = join(this.root, "channels");
-    if (!existsSync(dir)) return [];
-    return readdirSync(dir, { withFileTypes: true })
-      .filter((d) => d.isDirectory())
-      .map((d) => this.getChannel(d.name))
+    return foldersIn(join(this.root, "channels"))
+      .map((id) => this.getChannel(id))
       .filter((c): c is ChannelRecord => c !== undefined);
   }
 
