@@ -107,6 +107,7 @@ const dist = join(root, "dist", "crew-windows");
 mkdirSync(dist, { recursive: true });
 cpSync(built, join(dist, "Crew.exe"));
 if (existsSync(sidecar)) cpSync(sidecar, join(dist, "crew-server.exe"));
+rmSync(join(dist, "public"), { recursive: true, force: true }); // no pages left over from an older build
 cpSync(publicSrc, join(dist, "public"), { recursive: true });
 console.log(`portable folder  ${dist}`);
 const nsisDir = join(tauriDir, "target", "release", "bundle", "nsis");
