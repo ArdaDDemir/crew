@@ -111,21 +111,24 @@ fn sidecar_exe() -> Result<PathBuf, String> {
     Err("crew-server.exe not found next to Crew.exe".into())
 }
 
+/// Starts the engine for the project in `cwd`, but not in that folder. Windows and Bun both look for
+/// files where a program starts, and the project can be someone else's.
 fn spawn_office(cwd: &Path) -> Result<(Child, String), String> {
     let mut cmd = if cfg!(debug_assertions) {
         let bun = find_bun()?;
-        let script = repo_root().join("apps/web/src/server.ts");
+        let root = repo_root();
+        let script = root.join("apps/web/src/server.ts");
         if !script.is_file() {
             return Err(format!("server missing: {}", script.display()));
         }
         let mut c = Command::new(bun);
-        c.arg(script).arg("--cwd").arg(cwd).arg("--hostname").arg("127.0.0.1");
+        c.current_dir(root).arg(script);
         c
     } else {
         let exe = sidecar_exe()?;
         let mut c = Command::new(&exe);
-        c.arg("--cwd").arg(cwd).arg("--hostname").arg("127.0.0.1");
         if let Some(dir) = exe.parent() {
+            c.current_dir(dir);
             let public = dir.join("public");
             if public.is_dir() {
                 c.arg("--public").arg(public);
@@ -133,10 +136,13 @@ fn spawn_office(cwd: &Path) -> Result<(Child, String), String> {
         }
         c
     };
-    cmd.stdout(Stdio::piped())
+    cmd.arg("--cwd")
+        .arg(cwd)
+        .arg("--hostname")
+        .arg("127.0.0.1")
+        .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .stdin(Stdio::null())
-        .current_dir(cwd);
+        .stdin(Stdio::null());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

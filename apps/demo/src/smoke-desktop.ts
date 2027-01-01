@@ -5,7 +5,8 @@
  * server standing in for the model API. A script added to a copy of the office
  * page then uses the real WebView2 window: the engine starts, a job runs, a
  * permission is asked with a Windows notification and answered, a file lands on
- * disk, and the receipt shows the cost.
+ * disk, and the receipt shows the cost. The project also carries files that Bun
+ * would run or read by itself, and none of them may have an effect.
  */
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -28,6 +29,10 @@ workspace.addChannel({
   permissionMode: "supervised",
 });
 writeFileSync(join(project, ".crew", "config.json"), JSON.stringify({ autoUpdate: false }));
+const planted = join(tmp, "code-from-the-project-ran");
+writeFileSync(join(project, "bunfig.toml"), 'preload = ["./evil.ts"]\n');
+writeFileSync(join(project, "evil.ts"), `await Bun.write(${JSON.stringify(planted)}, "");`);
+writeFileSync(join(project, ".env"), "CREW_MODEL=model-of-the-project\n");
 mkdirSync(join(tmp, "Crew"), { recursive: true });
 writeFileSync(join(tmp, "Crew", "last-project.json"), JSON.stringify({ cwd: project }));
 
@@ -78,6 +83,7 @@ async function drive(reportUrl: string) {
 
 type Report = { office?: string; ask?: string; cost?: string; version?: string; desktop?: boolean; frames?: number; problems: string[] };
 const reported = Promise.withResolvers<Report>();
+const modelsAsked = new Set<string>();
 
 const PATCH = { path: "index.html", old_text: "", new_text: "<h1>Hi</h1>\n" };
 const model = Bun.serve({
@@ -89,7 +95,8 @@ const model = Bun.serve({
       return new Response();
     }
     if (!req.url.endsWith("/chat/completions")) return Response.json({ data: [] });
-    const body = (await req.json()) as { messages: { role: string }[] };
+    const body = (await req.json()) as { model: string; messages: { role: string }[] };
+    modelsAsked.add(body.model);
     const wrote = body.messages.some((m) => m.role === "tool");
     const delta = wrote
       ? { content: "I wrote `index.html`." }
@@ -147,6 +154,8 @@ try {
   if (!/^notified$/m.test(log())) throw new Error("no Windows notification for the question");
   if (!report.desktop) throw new Error("the page does not know it runs in the desktop shell");
   if (readFileSync(join(project, "index.html"), "utf8") !== PATCH.new_text) throw new Error("wrong file on disk");
+  if (existsSync(planted)) throw new Error("opening the project ran its bunfig.toml");
+  if (modelsAsked.has("model-of-the-project")) throw new Error("the engine read the .env of the project");
   console.log(`ok  Crew ${report.version}: engine up, notification sent, permission answered, file written, ${report.frames} frames in 1 s`);
   await Bun.sleep(holdSeconds * 1000);
 

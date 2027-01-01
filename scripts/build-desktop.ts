@@ -16,6 +16,7 @@ import {
   writeUpdaterManifest,
 } from "../apps/web/src/update";
 import { CREW_VERSION } from "../apps/web/src/version";
+import { ENGINE_FLAGS } from "./engine-flags";
 
 const root = join(import.meta.dir, "..");
 const tauriDir = join(root, "apps", "desktop", "src-tauri");
@@ -40,19 +41,7 @@ function run(cmd: string[], cwd: string, env?: Record<string, string>) {
 mkdirSync(releaseDir, { recursive: true });
 mkdirSync(join(sidecar, ".."), { recursive: true });
 console.log("compile crew-server.exe");
-run(
-  [
-    bun,
-    "build",
-    "--compile",
-    "--external",
-    "playwright",
-    join(root, "apps", "web", "src", "server.ts"),
-    "--outfile",
-    sidecar,
-  ],
-  root,
-);
+run([bun, "build", ...ENGINE_FLAGS, join(root, "apps", "web", "src", "server.ts"), "--outfile", sidecar], root);
 console.log("tauri build");
 const signingKey = join(homedir(), ".tauri", "crew-updater.key");
 const signingPw = join(homedir(), ".tauri", "crew-updater.pw");
