@@ -1116,7 +1116,7 @@ test("floor hint and holding cursor are in the office", async () => {
     expect(page).toContain('id="floor-hint"');
     const js = await (await fetch(url + "/app.js")).text();
     expect(js).toContain("paintFloorHint");
-    expect(js).toContain("Click carpet to walk");
+    expect(js).toContain("Click floor to walk");
     expect(js).toContain("drag to pan, wheel to zoom");
     expect(js).toContain("Esc to cancel");
     const css = await (await fetch(url + "/app.css")).text();

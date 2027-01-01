@@ -971,6 +971,8 @@ export function createFloor(canvas, handlers = {}) {
     g.translate(cx, cy);
     g.scale(S.cam.z, S.cam.z);
     g.translate(-S.cam.x, -S.cam.y);
+    // collect all tags first for overlap resolution
+    const tags = [];
     for (const m of S.members) {
       const p = iso(m.at.x, m.at.y);
       const b = S.bubbles.get(m.id);
@@ -981,25 +983,47 @@ export function createFloor(canvas, handlers = {}) {
       } else if (m.pose !== "idle" && m.activityShort) {
         drawBubble(g, p.x, p.y - 52, m.activityShort, { typed: 1e9 });
       }
-      g.font = "bold 10px ui-monospace, monospace";
-      g.textAlign = "center";
-      const label = (m.lead ? "â˜… " : "@") + m.name;
-      const tw = g.measureText(label).width;
-      g.fillStyle = "rgba(20,14,8,0.72)";
-      roundRect(g, p.x - tw / 2 - 5, p.y + 10, tw + 10, 15, 7);
-      g.fill();
-      g.fillStyle = m.lead ? "#ffd9a0" : "#e6d9c4";
-      g.fillText(label, p.x, p.y + 21);
+      tags.push({
+        x: p.x,
+        y: p.y + 10,
+        text: (m.lead ? "★ " : "@") + m.name,
+        color: m.lead ? "#ffd9a0" : "#e6d9c4",
+      });
     }
     const yp = iso(S.you.at.x, S.you.at.y);
+    tags.push({ x: yp.x, y: yp.y + 10, text: "you", color: "#9fd1ff" });
+    // resolve overlaps: if a tag collides with an earlier one, lift it above the sprite
+    const placed = [];
     g.font = "bold 10px ui-monospace, monospace";
+    for (const t of tags) {
+      const tw = g.measureText(t.text).width;
+      const w = tw + 10;
+      const h = 15;
+      if (t.text !== (S.you ? "you" : "")) {
+        let yOff = t.y;
+        while (
+          placed.some((r) => !(t.x - w / 2 > r.x + r.w || t.x + w / 2 < r.x || yOff > r.y + r.h || yOff + h < r.y))
+        ) {
+          yOff -= h + 4; // lift above sprite
+        }
+        placed.push({ x: t.x - w / 2, y: yOff, w, h });
+        t.y = yOff;
+        t.w = w;
+      } else {
+        placed.push({ x: t.x - tw / 2, y: t.y, w: tw + 0, h });
+      }
+    }
     g.textAlign = "center";
-    const yw = g.measureText("you").width;
-    g.fillStyle = "rgba(20,14,8,0.72)";
-    roundRect(g, yp.x - yw / 2 - 5, yp.y + 10, yw + 10, 15, 7);
-    g.fill();
-    g.fillStyle = "#9fd1ff";
-    g.fillText("you", yp.x, yp.y + 21);
+    for (const t of tags) {
+      const tw = g.measureText(t.text).width;
+      const w = tw + 10;
+      const y = t.y;
+      g.fillStyle = "rgba(20,14,8,0.72)";
+      roundRect(g, t.x - w / 2, y, w, 15, 7);
+      g.fill();
+      g.fillStyle = t.color;
+      g.fillText(t.text, t.x, y + 11);
+    }
     g.restore();
   }
 

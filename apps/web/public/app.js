@@ -1915,8 +1915,8 @@ function paintFloorHint() {
     hint.textContent = hold
       ? "Click to place " + hold + " · Esc to cancel"
       : state.kind === "channel"
-        ? "Click carpet to walk · a person to DM · drag to pan, wheel to zoom"
-        : "Click carpet to walk · a door to enter";
+        ? "Click floor to walk · a person to DM · drag to pan, wheel to zoom"
+        : "Click floor to walk · a door to enter";
   }
   box?.classList.toggle("holding", Boolean(hold));
 }
