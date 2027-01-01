@@ -22,3 +22,5 @@ jobs:
       - run: bun run test
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+      # GitHub's runners ship Chrome.
+      - run: bun run test:browser

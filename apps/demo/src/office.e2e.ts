@@ -1,0 +1,109 @@
+/**
+ * bun run test:browser
+ *
+ * Drives the demo office in a real Chrome. It covers what the fetch-level tests
+ * cannot see: the page boots, turns render, and the canvas reacts to clicks.
+ * Not named *.test.ts, so `bun test` does not need a browser.
+ */
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { chromium, type Browser, type Page } from "playwright";
+import { DEMO_PROMPT, startDemo } from "./demo";
+
+let browser: Browser;
+beforeAll(async () => {
+  browser = await chromium.launch({ channel: "chrome" });
+});
+afterAll(() => browser?.close());
+
+type FloorWindow = {
+  __floorGame: {
+    debugWorldToScreen(x: number, y: number): { x: number; y: number };
+    debugState(): { you: { at: { x: number; y: number } }; doors: { id: string; slot: { x: number } }[] };
+  };
+};
+
+/** Opens the demo, runs the check, then fails on any page error or request that left this machine. */
+async function office(run: (page: Page, url: string) => Promise<void>): Promise<void> {
+  const { server, url } = startDemo({ port: 0, delayMs: 20 });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  page.setDefaultTimeout(8000);
+  const problems: string[] = [];
+  page.on("pageerror", (err) => problems.push(err.message));
+  page.on("console", (msg) => msg.type() === "error" && problems.push(msg.text()));
+  page.on("request", (req) => {
+    if (new URL(req.url()).hostname !== "127.0.0.1") problems.push(`external request: ${req.url()}`);
+  });
+  try {
+    await page.goto(url);
+    await page.waitForFunction(() => "__floorGame" in window);
+    await run(page, url);
+    expect(problems).toEqual([]);
+  } finally {
+    await page.close();
+    server.stop(true);
+  }
+}
+
+async function send(page: Page): Promise<void> {
+  const composer = page.locator("#pane-0 textarea");
+  await composer.fill(DEMO_PROMPT);
+  await composer.press("Enter");
+}
+
+test("a job runs: one block per person, and a receipt opens its diff", async () => {
+  await office(async (page) => {
+    await send(page);
+    await page.getByText("will wait for your next message").waitFor();
+    for (const name of ["Lead", "Designer", "Coder"]) {
+      const blocks = page.locator("#pane-0 .msg", { has: page.getByText(name, { exact: true }) });
+      expect(await blocks.count()).toBe(1);
+    }
+    await page.getByRole("button", { name: /web\/pricing\.html/ }).click();
+    await page.locator("dialog[open] .diff-add", { hasText: "<section" }).first().waitFor();
+  });
+});
+
+test("two permission cards: the one you allow is the one that runs", async () => {
+  await office(async (page, url) => {
+    await fetch(`${url}/api/channel/landing`, {
+      method: "PATCH",
+      body: JSON.stringify({ permissionMode: "supervised" }),
+    });
+    await send(page);
+    const card = (who: string) => page.locator(".ask-card", { hasText: `${who} wants to edit` });
+    await card("Designer").waitFor();
+    await card("Coder").waitFor();
+    await card("Coder").getByRole("button", { name: "Deny" }).click();
+    await card("Designer").getByRole("button", { name: "Allow" }).click();
+    await page.getByRole("button", { name: /copy\/pricing\.md/ }).waitFor();
+    expect(await page.getByRole("button", { name: /web\/pricing\.html/ }).count()).toBe(0);
+  });
+});
+
+test("the floor reacts: walk, expand, and enter a room through its door", async () => {
+  await office(async (page) => {
+    const canvas = page.locator(".floor-canvas");
+    const at = (x: number, y: number) =>
+      page.evaluate(([x, y]) => (window as unknown as FloorWindow).__floorGame.debugWorldToScreen(x!, y!), [x, y]);
+
+    await canvas.click({ position: await at(8, 8) });
+    await page.waitForFunction(() => {
+      const { you } = (window as unknown as FloorWindow).__floorGame.debugState();
+      return you.at.x === 8 && you.at.y === 8;
+    });
+
+    const before = (await canvas.boundingBox())!.width;
+    await page.getByRole("button", { name: "Make the floor bigger" }).click();
+    await page.waitForFunction((w) => document.querySelector(".floor-canvas")!.clientWidth > w * 1.3, before);
+    await page.getByRole("button", { name: "Make the floor smaller" }).click();
+    await page.waitForFunction((w) => document.querySelector(".floor-canvas")!.clientWidth < w * 1.1, before);
+    await page.waitForTimeout(150); // one repaint at the new size
+
+    const door = await page.evaluate(
+      () => (window as unknown as FloorWindow).__floorGame.debugState().doors[0]!.slot.x,
+    );
+    const foot = await at(door, 0);
+    await canvas.click({ position: { x: foot.x, y: foot.y - 22 } });
+    await page.getByText("Give #ops a job").waitFor();
+  });
+});

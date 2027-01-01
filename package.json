@@ -10,6 +10,7 @@
   ],
   "scripts": {
     "test": "bun test --timeout 15000",
+    "test:browser": "bun test --timeout 30000 ./apps/demo/src/office.e2e.ts",
     "typecheck": "tsc --noEmit",
     "check": "bun run typecheck && bun run test",
     "demo": "bun run apps/demo/src/demo.ts",
