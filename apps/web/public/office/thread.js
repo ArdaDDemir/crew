@@ -9,6 +9,7 @@ import { displayName, dmHeadline, dmSubline, isWatchingDm, parseDm } from "./peo
 import { renderPinStrip } from "./pins.js";
 import { renderPresence } from "./presence.js";
 import { renderRail, setRailOpen } from "./rail.js";
+import { endReplay } from "./replay.js";
 import { renderWorkChip } from "./run.js";
 import { applySearch, pinBottom } from "./scroll.js";
 import { bindPane, currentChannel, els, paneRoot, state } from "./state.js";
@@ -134,6 +135,7 @@ export function openThread(kind, id) {
 }
 
 async function loadThread(pane, kind, id, isLatest) {
+  endReplay(pane);
   setRailOpen(false);
   state.kind = kind;
   state.id = id;

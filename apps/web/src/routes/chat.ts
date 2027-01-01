@@ -134,6 +134,7 @@ export const chatRoutes: Route[] = [
       readThread(host, threadKind(query.get("kind")), requiredId(query.get("id")), {
         thinking: query.get("thinking") === "1",
         verbose: query.get("verbose") === "1",
+        replay: query.get("replay") === "1",
       }),
   },
   {

@@ -236,6 +236,25 @@ test("readThread verbose surfaces a browser screenshot path", async () => {
   expect(shot.output).toContain("shots/1.png");
 });
 
+test("a replay also gets when turns began and ended, and how a question was answered", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "crew-host-"));
+  const host = createHost({ cwd, provider: new ScriptedProvider([]) });
+  const log = (type: string, payload: Record<string, unknown>) =>
+    host.store.append({ v: 1, id: type, ts: "t", thread: { kind: "channel", id: "landing" }, type, parent: null, payload });
+  log("bot.turn.started", { botId: "coder", model: "m" });
+  log("permission.asked", { botId: "coder", name: "shell", args: { command: "bun test" } });
+  log("permission.resolved", { decision: "deny" });
+  log("bot.turn.completed", { botId: "coder" });
+
+  const flags = { thinking: true, verbose: true };
+  expect(readThread(host, "channel", "landing", flags)).toEqual([]);
+  expect(readThread(host, "channel", "landing", { ...flags, replay: true })).toEqual([
+    { type: "start", ts: "t", botId: "coder" },
+    { type: "ask", ts: "t", botId: "coder", tool: "shell", args: { command: "bun test" }, allowed: false, reviewer: false },
+    { type: "end", ts: "t", botId: "coder" },
+  ]);
+});
+
 test("readThread surfaces handoff.held as a status row", async () => {
   const cwd = await mkdtemp(join(tmpdir(), "crew-host-"));
   const host = createHost({ cwd, provider: new ScriptedProvider([]) });

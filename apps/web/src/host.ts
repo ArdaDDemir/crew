@@ -23,6 +23,7 @@ import {
   parseReviewerVerdict,
   type AskFn,
   type ChatEvent,
+  type CrewEvent,
   type PermissionMode,
   type Provider,
   type ReviewFn,
@@ -423,16 +424,39 @@ export function shotFile(cwd: string, rel: string): string | undefined {
   return resolve(cwd, ...raw.split("/"));
 }
 
+/** What only a replay needs: when a turn began and ended, and how a question was answered. */
+function replayRow(event: CrewEvent, next?: CrewEvent) {
+  const { ts, payload } = event;
+  const botId = String(payload.botId ?? "");
+  if (event.type === "bot.turn.started") return { type: "start" as const, ts, botId };
+  if (event.type === "bot.turn.completed") return { type: "end" as const, ts, botId };
+  if (event.type !== "permission.asked") return null;
+  return {
+    type: "ask" as const,
+    ts,
+    botId,
+    tool: String(payload.name ?? ""),
+    args: (payload.args ?? {}) as Record<string, unknown>,
+    // the engine writes the answer right after the question
+    allowed: next?.type === "permission.resolved" && next.payload.decision === "allow",
+    reviewer: Boolean(payload.reviewer),
+  };
+}
+
 export function readThread(
   host: Host,
   kind: "channel" | "dm",
   id: string,
-  flags: { thinking: boolean; verbose: boolean },
+  flags: { thinking: boolean; verbose: boolean; replay?: boolean },
 ) {
   const events = host.store.read({ kind, id });
   const undone = new Set(events.filter((e) => e.type === "turn.undone").map((e) => e.payload.receiptId));
   return events
-    .map((event) => {
+    .map((event, i) => {
+      if (flags.replay) {
+        const row = replayRow(event, events[i + 1]);
+        if (row) return row;
+      }
       if (event.type === "message.posted") {
         const author = event.payload.author as { kind?: string; botId?: string };
         return {

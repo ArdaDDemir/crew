@@ -70,6 +70,7 @@ The rest are in the [decision records](docs/adr/README.md).
 - Tokens and cost on the receipt, as the provider reports them
 - A Windows notification when someone needs your permission
 - An isometric office floor, drawn on canvas, where people type while they work
+- Replay: watch a finished job again on the floor, from the log
 - A Windows app with signed updates, and an optional Discord adapter
 
 ## Code map

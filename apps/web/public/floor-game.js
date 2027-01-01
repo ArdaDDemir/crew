@@ -825,7 +825,7 @@ export function createFloor(canvas, handlers = {}) {
 
     g.font = BUBBLE_FONT;
     const small = canvas.clientWidth < 520;
-    for (const { m, p } of people) {
+    for (const { m, p } of [...people, { m: { id: "you", activityShort: "" }, p: you }]) {
       const said = S.bubbles.get(m.id);
       const age = said ? now - said.t0 : Infinity;
       let text = m.activityShort;
@@ -1064,6 +1064,11 @@ export function createFloor(canvas, handlers = {}) {
       const prev = S.bubbles.get(id);
       const t0 = prev && clean.startsWith(prev.text) ? prev.t0 : performance.now();
       S.bubbles.set(id, { text: clean, t0, keepMs: 7000 });
+    },
+    /** Everyone stops talking. */
+    hush() {
+      S.bubbles.clear();
+      S.dirty = true;
     },
     setHold(kind) {
       S.hold = kind || "";

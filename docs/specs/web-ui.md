@@ -15,7 +15,7 @@ Routes live in `apps/web/src/routes/*`; `http.ts` handles auth, JSON, and errors
 | GET | `/api/health` | `{ ok: true, version }` |
 | GET | `/api/who` | `{ id, handle, owner }`. Missing token is the owner `{ id: "human", handle: "owner", owner: true }`. Valid invite is that person. Invalid is 401 (`ADR-0055`) |
 | GET | `/api/bootstrap` | `version`, `updateUrl`, channels (`brief` = first CONTEXT.md line, ≤80 chars), bots (`harness` / `harnessModel` / `effort`), DMs, posted counts, `asks` (open permission questions `{ id, kind, threadId, botId, tool, args }`, `ADR-0071`), allowed models, `providers`, `providerCards`, `defaultPermissionMode`, `autoCompact`, `reviewerModel`, `cwd` |
-| GET | `/api/thread?kind&id` | messages / thinking / tools / receipts / shortened errors. Verbose tools may include `shot` (`.crew/browser/shots/*.png`) |
+| GET | `/api/thread?kind&id` | messages / thinking / tools / receipts / shortened errors. `replay=1` adds `start`, `end`, and `ask` `{ botId, tool, args, allowed, reviewer }` rows (`ADR-0072`). Verbose tools may include `shot` (`.crew/browser/shots/*.png`) |
 | GET | `/api/shot` | `?path=.crew/browser/shots/<file>.png` only. PNG. `..` and other paths 403 |
 | POST | `/api/say` | NDJSON stream (`text`, `thinking`, `tool`, `ask`, `receipt`, `settled`, `done`). `receipt` is the `turn.receipt` payload (`ADR-0065`). The run goes on if the reader leaves (`ADR-0071`). `settled` `{ botId }` means that bot's turn is over. Channel: `{ channelId, text }`. DM: `{ kind: "dm", id, text }` (`ADR-0041`). Invite: `Authorization: Bearer` or JSON `token` (`ADR-0048`). Missing token posts as owner. Invalid token is HTTP 401. Verbose `tool` after execute may include `output` and `shot` (`ADR-0054`) |
 | GET | `/api/humans` | `.crew/humans.json` public view `{ ownerId, humans: [{ id, handle, invited }] }`. Never returns the raw token or hash |
@@ -69,6 +69,7 @@ Routes live in `apps/web/src/routes/*`; `http.ts` handles auth, JSON, and errors
 - Person/channel **Id** is a locked field. Person **Rooms** are editable only on create; after that, membership is the channel sheet.
 - Desk: a head count, the **floor**, then the people with their role (first `SOUL.md` sentence, headings skipped) or current activity. `#desk-grow` widens the desk (`localStorage crew.deskWide`). Looks and the furniture kit are in a closed `<details id="floor-decor">` under the floor.
 - Floor (`ADR-0063`, qualifies `0056`–`0060`): `floor-iso.js` is pure and tested: projection, one seat per person (`seatSlot`), doors, BFS pathing, label placement without overlap (`placeLabels`), and the window sky by hour (`skyFor`). `floor-game.js` draws the room once into an offscreen canvas, then furniture and people every frame. Names and bubbles are drawn in screen pixels, so zoom does not change their size. Laptops light up in the colour of the pose (thinking / working / writing). Click the floor to walk, a person to open their DM, a door to enter that channel; hold a kit item and click to place it. Drag pans, wheel zooms, double-click fits. An idle room redraws about 11 times a second. `prefers-reduced-motion` stops idle movement and typing. `floor.json` stays in CSS px (/8 to tiles, clamped to the room). A 32ms watchdog keeps the scene alive when WebView2 pauses rAF (`0.12.9`).
+- **Replay** in the chat header plays the last job from the log (`ADR-0072`). The player replaces the message box: previous and next job, play, position, speed (1x, 2x, 4x), close. The floor is big meanwhile. Not in the header on phones; `/replay` works there.
 - Chat header `.room-brief` is the first CONTEXT.md line for that channel, or **No About — bots will ask, not invent.** Click opens the channel sheet. Hidden on DMs.
 - Channel **Files** are workspace-relative folder hints. The office strips the project cwd, resolves a unique `/api/paths` match when you pick a file or folder, and drops `..` / `.env` / `.ssh`. PATCH `/api/channel/:id` sanitizes the same way.
 - Chat header `#work-chip` shows who is working (`2 people working`); hidden when idle. Plan-approve is a later JSONL event — no extra LLM call.
@@ -104,6 +105,7 @@ Palette in the composer (`/` + Enter). Same ids as the table. Not a CLI TUI.
 | `/model` | Settings (default model) |
 | `/status` | toast: keep window (80 or bootstrap `keep`), posted count, last compact ts from `GET /api/compact-status` or `compacted: never` |
 | `/diff` | files modal for this thread |
+| `/replay` | watch the last job of this room again |
 | `/export` | download current thread JSON |
 | `/new` | new chat when the pane is a human DM; else toast `New chat is for Direct messages.` |
 | `/retry` | resend last message |

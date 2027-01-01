@@ -14,7 +14,7 @@ import { addMessage } from "./turns.js";
 /** Answered here. The office may still list them for a moment. */
 const answered = new Set();
 
-function askLabel(tool, args) {
+export function askLabel(tool, args) {
   if (tool === "apply_patch") return `edit ${args?.path ?? "a file"}`;
   if (tool === "shell") return `run ${args?.command ?? "a command"}`;
   return `use ${toolLabel(tool, args)}`;
