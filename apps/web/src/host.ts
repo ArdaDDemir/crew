@@ -1,5 +1,4 @@
 import { lstatSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { sanitizeFolderHints } from "../public/workspace-path.js";
 import {
@@ -20,6 +19,7 @@ import {
   saveAlways,
   shortenChatError,
   summarizeThread,
+  writtenSoul,
   parseReviewerVerdict,
   type AskFn,
   type ChatEvent,
@@ -71,6 +71,7 @@ import {
   whichBinary,
 } from "./providers";
 import { asUpdateUrl, checkCrewUpdate, effectiveUpdateFeed, type FetchFn } from "./update";
+import { installUpdate } from "./update-install";
 import { CREW_VERSION } from "./version";
 
 const MODES = new Set<PermissionMode>([
@@ -349,7 +350,7 @@ export function snapshot(host: Host) {
       harness: b.harness ?? null,
       harnessModel: b.harnessModel ?? null,
       effort: b.effort ?? null,
-      role: roleLine(b),
+      role: firstLine(writtenSoul(b)),
     })),
     dms: (() => {
       const prefs = loadDmPrefs(host.cwd);
@@ -987,15 +988,6 @@ function rememberDmMode(host: Host, id: string, isNew: boolean): PermissionMode 
   return dmModeOf(next, id, "auto-accept");
 }
 
-/** What a person does, in their own words. Empty until someone writes a soul. */
-function roleLine(bot: { id: string; name: string; soul?: string }): string {
-  const untouched = `You are ${bot.name} (${bot.id}).`; // the text a new SOUL.md starts with
-  const body = (bot.soul ?? "")
-    .split(/\r?\n/)
-    .filter((line) => !/^\s*#/.test(line) && line.trim() !== untouched);
-  return firstLine(body.join("\n"));
-}
-
 export function firstLine(context?: string): string {
   const line =
     (context ?? "")
@@ -1215,43 +1207,16 @@ export function setAutoUpdate(host: Host, raw: unknown) {
   return { autoUpdate: on };
 }
 
-export async function updateInstall(
-  input: { url?: string },
-  deps?: { fetchImpl?: FetchFn; launch?: (file: string) => void },
-): Promise<{ ok: boolean; path: string; bytes: number }> {
-  const url = asUpdateUrl(String(input.url ?? ""));
-  if (!url) throw new Error("https url required");
-  const fetchImpl = deps?.fetchImpl ?? fetch;
-  const res = await fetchImpl(url);
-  if (!res.ok) throw new Error(`download failed: ${res.status}`);
-  let name = "Crew-setup.exe";
-  try {
-    const fromPath = decodeURIComponent(new URL(url).pathname.split("/").pop() || "");
-    if (/^[\w.-]+$/.test(fromPath)) name = fromPath;
-  } catch {
-    /* keep default name */
-  }
-  const dir = join(tmpdir(), "crew-update");
-  mkdirSync(dir, { recursive: true });
-  const file = join(dir, name);
-  const buf = new Uint8Array(await res.arrayBuffer());
-  writeFileSync(file, buf);
-  const launch =
-    deps?.launch ??
-    ((f: string) => {
-      const proc = Bun.spawn([f], { stdin: "ignore", stdout: "ignore", stderr: "ignore" });
-      void proc.exited;
-    });
-  launch(file);
-  return { ok: true, path: file, bytes: buf.byteLength };
-}
-
 export function checkHostUpdate(host: Host, fetchImpl: FetchFn = fetch) {
   return checkCrewUpdate({
     current: CREW_VERSION,
     updateUrl: effectiveUpdateFeed(host.cfg.autoUpdate, host.cfg.updateUrl),
     fetchImpl,
   });
+}
+
+export async function installHostUpdate(host: Host) {
+  return installUpdate(await checkHostUpdate(host));
 }
 
 export function getProviders(host: Host) {

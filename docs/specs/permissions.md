@@ -29,7 +29,7 @@ Tool executor does not read stdin.
 3. `permission.resolved`
 4. Continue or skip with a tool error result to the model
 
-Always is **per-project**, not per-bot: `.crew/permissions.json` (`ADR-0018`). Fingerprint subset: `path`, `command`, `name`, `id`. A matching later ask is allowed with no prompt and no `type:"ask"` stream row. It does not switch the channel to `full-access`.
+Always is **per-project**, not per-bot: `.crew/permissions.json` (`ADR-0018`). `apply_patch` is remembered by `path` and `shell` by `command`. Any other tool is remembered by all of its arguments (`ADR-0068`). A matching later ask is allowed with no prompt and no `type:"ask"` stream row. It does not switch the channel to `full-access`.
 
 MCP tools (`mcp_<server>_<tool>`, plus `mcp_<server>_resources_*` / `_prompts_*` when advertised, `ADR-0036` / `ADR-0038`) are `ToolKind` `mcp` (`ADR-0044`): supervised and auto-accept **ask**; full-access allows. Unknown other tools still map to `shell`. Harness CLI turns do not use this card (the CLI auto-approves).
 

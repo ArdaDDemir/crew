@@ -1,0 +1,237 @@
+// Messages, tool calls, and receipts in the log.
+
+import { shortenChatError } from "./api.js";
+import { foldEl, ico, setCopy, timeEl } from "./dom.js";
+import { openFilesModal } from "./files.js";
+import { floorGame } from "./floor.js";
+import { botIdFromWho, displayName, faceFor } from "./people.js";
+import { activityLabel, paintLive, setActivity, toolLabel } from "./run.js";
+import { pinBottom } from "./scroll.js";
+import { els, state } from "./state.js";
+
+// One open block per bot. Bots of one wave stream at the same time, and each
+// keeps writing into its own block.
+export let openTurns = new Map();
+
+export function resetTurns(next = new Map()) {
+  openTurns = next;
+}
+
+function startTurn(id, kind, ts) {
+  const isYou = id === "you";
+  const face = faceFor(id);
+  const li = document.createElement("li");
+  li.className = `msg ${isYou ? "you" : "bot"}`;
+  if (kind === "error") li.classList.add("error");
+
+  const avatar = document.createElement("span");
+  avatar.className = "avatar";
+  avatar.textContent = face.glyph;
+  avatar.style.background = face.bg;
+  avatar.style.color = face.fg;
+  avatar.title = isYou ? "You" : `${displayName(id)} · @${id}`;
+
+  const col = document.createElement("div");
+  col.className = "col";
+  const whoEl = document.createElement("p");
+  whoEl.className = "who";
+  const nameEl = document.createElement("span");
+  nameEl.className = "who-name";
+  nameEl.style.color = face.fg;
+  nameEl.textContent = displayName(id);
+  whoEl.append(nameEl);
+  if (!isYou && displayName(id).toLowerCase() !== id) {
+    const tag = document.createElement("span");
+    tag.className = "tag";
+    tag.textContent = `@${id}`;
+    whoEl.append(tag);
+  }
+  whoEl.append(timeEl(ts));
+
+  const thinkBody = document.createElement("pre");
+  thinkBody.className = "fold-body";
+  const { fold: think } = foldEl("think", "Thinking", thinkBody);
+  const toolList = document.createElement("ul");
+  toolList.className = "fold-tools";
+  const { fold: tools, summary: toolsSum } = foldEl("tools", "Tools", toolList);
+  const folds = document.createElement("div");
+  folds.className = "folds";
+  folds.append(think, tools);
+
+  const copy = document.createElement("div");
+  copy.className = "copy";
+  copy.dataset.raw = "";
+  const live = document.createElement("p");
+  live.className = "live";
+  live.hidden = true;
+
+  if (isYou || kind === "error") col.append(whoEl, copy);
+  else col.append(whoEl, folds, copy, live);
+  li.append(avatar, col);
+  els.log.querySelector(".thread-empty")?.remove();
+  els.log.append(li);
+  const turn = { botId: id, li, col, copy, live, think, thinkBody, tools, toolsSum, toolList, toolCount: 0 };
+  pinBottom();
+  return turn;
+}
+
+export function ensureTurn(botId, ts) {
+  let turn = openTurns.get(botId);
+  if (!turn) {
+    turn = startTurn(botId, undefined, ts);
+    openTurns.set(botId, turn);
+  }
+  return turn;
+}
+
+/** The bot is finished. A block that never got content goes away. */
+export function sealTurn(botId) {
+  const turn = openTurns.get(botId);
+  openTurns.delete(botId);
+  if (!turn) return;
+  paintLive(turn, "");
+  const empty = !turn.copy.dataset.raw && turn.think.hidden && turn.tools.hidden;
+  if (empty && !turn.col.querySelector(".receipt")) turn.li.remove();
+}
+
+export function sealAllTurns() {
+  for (const botId of [...openTurns.keys()]) sealTurn(botId);
+}
+
+export function appendAccount(botId, text, seal, ts) {
+  const turn = ensureTurn(botId, ts);
+  setCopy(turn.copy, (turn.copy.dataset.raw || "") + text);
+  if (seal) {
+    sealTurn(botId);
+  } else {
+    floorGame?.say(botId, text);
+    if (state.running) setActivity(botId, "Writing");
+  }
+  pinBottom();
+  return turn.copy;
+}
+
+export function appendThinking(botId, text, ts) {
+  if (!text) return;
+  const turn = ensureTurn(botId, ts);
+  if (state.running) setActivity(botId, "Thinking");
+  turn.think.hidden = false;
+  turn.thinkBody.textContent += text;
+  pinBottom();
+}
+
+export function appendTool(botId, name, args, output, shot) {
+  if (!name && !shot) return;
+  const turn = ensureTurn(botId);
+  // a row with output is a finished call: the model reads it next
+  if (state.running) setActivity(botId, output === undefined ? activityLabel(name, args) : "Reading the result");
+  const path = shot; // only real browser-tool shots attach an image  never scan output text
+  // a result row belongs to the call that asked for it; parallel calls finish in any order
+  const isResult = output !== undefined || Boolean(shot);
+  const asked = isResult
+    ? [...turn.toolList.children].find((el) => el.dataset.name === String(name ?? "") && !el.dataset.done)
+    : undefined;
+  if (isResult && !asked && !shot) return;
+  const li = asked ?? document.createElement("li");
+  if (isResult) li.dataset.done = "1";
+  if (!asked) {
+    turn.tools.hidden = false;
+    turn.toolCount += 1;
+    turn.toolsSum.textContent = turn.toolCount === 1 ? "1 tool call" : `${turn.toolCount} tool calls`;
+    li.dataset.name = String(name ?? "");
+    li.textContent = shot ? (toolLabel(name, args) || "screenshot") : toolLabel(name, args);
+    turn.toolList.append(li);
+  }
+  if (path && !li.querySelector("img")) {
+    const img = document.createElement("img");
+    img.className = "desk-shot";
+    img.alt = "Browser screenshot";
+    img.onerror = () => img.remove();
+    img.src = `/api/shot?path=${encodeURIComponent(path)}`;
+    li.append(img);
+  }
+  pinBottom();
+}
+
+/** What the engine saw this turn: patched files and commands (ADR-0065). Not the bot's words. */
+export function appendReceipt(row) {
+  const { files = [], failed = [], commands = [] } = row;
+  const nothing = !files.length && !failed.length && !commands.length;
+  if (nothing && !openTurns.has(row.botId)) return;
+  const turn = ensureTurn(row.botId, row.ts);
+  turn.col.querySelector(".receipt")?.remove();
+  const box = document.createElement("div");
+  box.className = "receipt";
+  if (nothing) {
+    box.classList.add("none");
+    box.textContent = "No files changed";
+  }
+  const count = (cls, sign, n) => {
+    const el = document.createElement("span");
+    el.className = cls;
+    el.textContent = `${sign}${n}`;
+    return el;
+  };
+  for (const file of files) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "receipt-file";
+    btn.title = `${file.created ? "Created" : "Changed"} by @${row.botId}. Open the diff.`;
+    btn.append(ico("file"), file.path);
+    if (file.added) btn.append(count("diff-add", "+", file.added));
+    if (file.removed) btn.append(count("diff-del", "−", file.removed));
+    btn.onclick = () => openFilesModal(file.path);
+    box.append(btn);
+  }
+  for (const path of failed) {
+    const el = document.createElement("span");
+    el.className = "receipt-file failed";
+    el.append(ico("x"), `${path} not changed`);
+    box.append(el);
+  }
+  for (const run of commands) {
+    const fold = document.createElement("details");
+    fold.className = `receipt-run ${run.ok ? "ok" : "failed"}`;
+    const summary = document.createElement("summary");
+    const verdict = document.createElement("span");
+    verdict.textContent = run.ok ? "passed" : "failed";
+    summary.append(ico(run.ok ? "check" : "x"), run.command, verdict);
+    const tail = document.createElement("pre");
+    tail.textContent = run.tail || "No output.";
+    fold.append(summary, tail);
+    box.append(fold);
+  }
+  turn.copy.after(box);
+  pinBottom();
+}
+
+export function appendStatus(text) {
+  const li = document.createElement("li");
+  li.className = "status";
+  li.textContent = text;
+  els.log?.append(li);
+  pinBottom();
+}
+
+export function addMessage({ who, botId, text, kind, ts }) {
+  const id = botIdFromWho(who, botId);
+  if (id === "you" || kind === "error") {
+    if (id === "you") sealAllTurns();
+    else sealTurn(id);
+    const turn = startTurn(id, kind, ts);
+    setCopy(turn.copy, kind === "error" ? shortenChatError(text) : text);
+    if (kind === "error" && state.lastPrompt && state.kind === "channel") {
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.className = "retry";
+      retry.textContent = "Retry";
+      retry.onclick = () => {
+        els.draft.value = state.lastPrompt;
+        els.form.requestSubmit();
+      };
+      turn.copy.append(retry);
+    }
+    return turn.copy;
+  }
+  return appendAccount(id, text, true, ts);
+}

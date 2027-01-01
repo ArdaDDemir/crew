@@ -71,6 +71,7 @@ export {
   type AlwaysRule,
 } from "./always";
 export { buildHistory, buildSystemPrompt } from "./prompt";
+export { writtenSoul } from "./soul";
 export {
   HISTORY_KEEP,
   lastCompact,

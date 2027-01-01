@@ -42,6 +42,8 @@ The human is always a member. UI may assign a random locked slug on create.
 
 Channel rules, context, and folders are injected into **every** bot turn in that channel, in addition to that bot’s soul. Empty CONTEXT / RULES / folders still inject a `(not set)` block: do not invent the product; ask the human.
 
+A bot with no soul, standing orders, or skills gets a `(not set)` block for each: do not invent a specialty or a procedure. The heading and the `You are Sam (sam).` line of a new `SOUL.md` count as not set (`writtenSoul`).
+
 ## DM
 
 A DM is a 1:1 thread: `human↔bot` or `bot↔bot`.

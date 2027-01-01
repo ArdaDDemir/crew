@@ -147,3 +147,29 @@ test("a slow room does not paint over the one opened after it", async () => {
     expect(await page.locator("#pane-0 .msg").count()).toBe(0);
   });
 });
+
+test("a DM shows what the person is for, and says when nobody wrote it", async () => {
+  await office(async (page) => {
+    await page.request.post(new URL("/api/bots", page.url()).href, { data: { id: "sam", name: "Sam" } });
+    await page.reload();
+    const openChat = async (name: string) => {
+      await page.locator("#people .person-row", { hasText: name }).locator(".add").click();
+      await page.waitForFunction(
+        (n) => document.querySelector("#pane-0 .room-title")?.textContent?.includes(n),
+        name,
+      );
+    };
+    const brief = page.locator("#pane-0 .room-brief");
+    await openChat("Sam");
+    expect(await brief.textContent()).toBe("No soul yet. Works as a generalist.");
+    await page.setViewportSize({ width: 1280, height: 800 });
+    expect(await brief.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true); // not cut off
+    await brief.click();
+    await page.locator("#bot-modal[open]").waitFor();
+    expect(await page.locator("#bot-id").inputValue()).toBe("@sam");
+    await page.locator("#bot-soul").fill("You own the pricing page.");
+    await page.locator("#bot-save").click();
+    await page.getByText("You own the pricing page.").first().waitFor();
+    expect(await brief.textContent()).toBe("You own the pricing page.");
+  });
+});
