@@ -125,6 +125,7 @@ test("a waiting question survives leaving the room and a reload", async () => {
 
     await rooms.getByText("Ops").click();
     await rooms.getByLabel("Waiting for your answer").waitFor();
+    await page.getByText("Give #ops a job").waitFor(); // the room has loaded
     expect(await cards.count()).toBe(0);
     expect(await page.title()).toBe("(2) Crew");
 
