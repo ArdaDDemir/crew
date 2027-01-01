@@ -8,10 +8,11 @@ import {
   type HarnessKind,
   type HarnessRunner,
 } from "@crew/provider-harness";
-import { pickAccount } from "./accounts";
-import { loadMcp, writeHarnessMcpConfig } from "./mcp";
+import { cliEnv, pickAccount } from "./accounts";
+import { harnessMcpServers, loadMcp } from "./mcp";
 import { NOT_AGREED, waiting } from "./project-trust";
 import { loadProviders, whichBinary } from "./providers";
+import { hidingProvider, secretsAt } from "./secrets";
 
 /** A turn that ends with this error. The reason belongs in the room, where the person was called. */
 export function failing(message: string): Provider {
@@ -35,6 +36,8 @@ export function bindHarness(input: {
   /** Nothing means the default account of this CLI. */
   account?: string | null;
   mode: CrewPermissionMode;
+  /** With Crew's own keys. */
+  env: NodeJS.ProcessEnv;
   run?: HarnessRunner;
   signal?: AbortSignal;
 }): BotProviderBind | undefined {
@@ -59,7 +62,8 @@ export function bindHarness(input: {
     mode,
     run: input.run,
     signal: input.signal,
-    mcpConfigPath: writeHarnessMcpConfig(cwd, loadMcp(cwd)),
+    env: cliEnv(kind, input.env),
+    mcpServers: harnessMcpServers(loadMcp(cwd)),
   });
-  return { provider, model, fallbackModel: undefined };
+  return { provider: hidingProvider(provider, secretsAt(input)), model, fallbackModel: undefined };
 }

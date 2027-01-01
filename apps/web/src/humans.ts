@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { assertSlug, isDmOf, OWNER_HUMAN_ID, RESERVED_IDS, type ThreadRef } from "@crew/core";
+import { writeJson } from "./json-file";
 
 export const MAX_HUMANS = 16;
 
@@ -83,9 +84,7 @@ export function loadHumans(cwd: string): HumansFile {
 
 export function saveHumans(cwd: string, file: HumansFile): HumansFile {
   const next = parseHumansFile(file);
-  const path = humansPath(cwd);
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, `${JSON.stringify(next, null, 2)}\n`, "utf8");
+  writeJson(humansPath(cwd), next);
   return next;
 }
 

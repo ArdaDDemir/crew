@@ -3,10 +3,11 @@
  * be someone else's. So the owner agrees to those settings first, and again when one is added (ADR-0078).
  */
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { loadAlways, type AlwaysRule, type BotRecord, type ChannelPatch, type ChannelRecord } from "@crew/core";
 import { FsWorkspace } from "@crew/workspace-fs";
+import { writeJson } from "./json-file";
 import { projectPowers, type Power } from "./project-powers";
 
 /** A project on this computer, and the home folder of the person who opened it. */
@@ -16,8 +17,8 @@ export const NOT_AGREED = "Nobody works here yet. The owner has to agree to the 
 /** For the terminal that the office was started from. */
 export const HOW_TO_AGREE = "Nobody works here until you agree to the settings of this project. Open the link, or run  crew trust";
 
-/** In the home folder, where a project cannot write its own answer. */
-function agreedPath({ cwd, home }: Project): string {
+/** One name for the folder of a project, however it was opened. */
+export function projectId(cwd: string): string {
   let folder = resolve(cwd);
   try {
     folder = realpathSync.native(folder);
@@ -25,7 +26,12 @@ function agreedPath({ cwd, home }: Project): string {
     /* not there yet */
   }
   if (process.platform === "win32") folder = folder.toLowerCase();
-  return join(home, ".crew", "trust", `${createHash("sha256").update(folder, "utf8").digest("hex")}.json`);
+  return createHash("sha256").update(folder, "utf8").digest("hex");
+}
+
+/** In the home folder, where a project cannot write its own answer. */
+function agreedPath({ cwd, home }: Project): string {
+  return join(home, ".crew", "trust", `${projectId(cwd)}.json`);
 }
 
 function agreedIds(at: Project): string[] {
@@ -38,9 +44,7 @@ function agreedIds(at: Project): string[] {
 }
 
 function saveAgreed(at: Project, ids: Iterable<string>): void {
-  const path = agreedPath(at);
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  writeFileSync(path, `${JSON.stringify({ project: at.cwd, agreed: [...ids] }, null, 2)}\n`, { mode: 0o600 });
+  writeJson(agreedPath(at), { project: at.cwd, agreed: [...ids] });
 }
 
 /** True once the owner has agreed to something here. What waits after that is new. */
@@ -72,12 +76,32 @@ export function agreedRules(at: Project): AlwaysRule[] {
   return waiting(at).length ? [] : loadAlways(join(at.cwd, ".crew"));
 }
 
+const NOT_FOR_GIT = `# Made by Crew: keys, private messages, and the browser of the people.
+# Take a line away to share that file with your team.
+config.json
+mcp.json
+discord.json
+humans.json
+dm-prefs.json
+logs/
+browser/
+`;
+
+function keepOutOfGit(cwd: string): void {
+  try {
+    writeFileSync(join(cwd, ".crew", ".gitignore"), NOT_FOR_GIT, { flag: "wx" });
+  } catch {
+    /* there is one already, or nothing to keep out yet */
+  }
+}
+
 /** Runs a change that Crew itself makes. What it adds needs no question, and what it takes away is not agreed to any more. */
 export function ownChange<T>(at: Project, change: () => T): T {
   const ids = () => new Set(projectPowers(at.cwd).map((power) => power.id));
   const before = ids();
   const result = change();
   const after = ids();
+  keepOutOfGit(at.cwd);
   if (after.symmetricDifference(before).size) {
     const kept = new Set(agreedIds(at)).difference(before.difference(after));
     saveAgreed(at, kept.union(after.difference(before)));

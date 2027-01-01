@@ -55,7 +55,7 @@ export function verifySignature(
 
 function launchInstaller(file: string): void {
   if (process.platform !== "win32") throw new Error("the installer runs on Windows only");
-  Bun.spawn([file], { stdin: "ignore", stdout: "ignore", stderr: "ignore" }).unref();
+  Bun.spawn([file], { env: process.env, stdin: "ignore", stdout: "ignore", stderr: "ignore" }).unref();
 }
 
 /** Downloads the update that the office itself found, and runs it only if we signed it. */

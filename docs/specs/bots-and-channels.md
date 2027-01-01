@@ -59,12 +59,15 @@ A bot opens a DM by emitting `dm_send` (`to`, `text`) targeting another **channe
 
 ```
 .crew/
+  .gitignore                   # made once by Crew: no keys, private messages, or browser files in Git (ADR-0080)
   config.json                  # project model, allowed, fallback, defaultPermissionMode, autoCompact, reviewerModel
   permissions.json             # Always rules (ADR-0018)
   humans.json                  # owner + extra humans, invite SHA-256 (ADR-0047)
   discord.json                 # optional guild/channel/user map (ADR-0049)
   jobs.json                    # title / compact / vision / read slots (ADR-0029, ADR-0031)
   providers.json               # OpenRouter + harness cards (ADR-0030, ADR-0031)
+  mcp.json                     # MCP servers (ADR-0036)
+  browser/shots/<time>.png     # screenshots (ADR-0050)
   bots/<id>/bot.json           # includes harness / harnessModel / titleModel / effort
   bots/<id>/SOUL.md
   bots/<id>/AGENTS.md
@@ -78,4 +81,6 @@ A bot opens a DM by emitting `dm_send` (`to`, `text`) targeting another **channe
   logs/dm-user__<humanId>__<bot>.jsonl  # extra human (ADR-0047)
 ```
 
-User config: `~/.crew/config.json` (API key, default model). Project file wins for model/allowed. `.crew/` is gitignored.
+User config: `~/.crew/config.json` (API key, default model). Project file wins for model/allowed. `~/.crew/browser/<project>/` is the profile of the people's browser.
+
+Settings files and logs are written with `0600`, in folders with `0700`. A link in the place of a settings file is replaced, and a log behind a link does not count (`ADR-0080`).

@@ -1,6 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { defaultHome } from "./config";
+import { writeJson } from "./json-file";
 
 export const HARNESS_IDS = ["claude", "codex", "grok", "opencode"] as const;
 export type HarnessId = (typeof HARNESS_IDS)[number];
@@ -118,9 +119,7 @@ export function saveProviders(cwd: string, file: ProvidersFile): ProvidersFile {
   const next = defaultProviders();
   next.openrouter.enabled = file.openrouter?.enabled !== false;
   for (const id of HARNESS_IDS) next[id] = asSlot(file[id]);
-  const path = providersPath(cwd);
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, `${JSON.stringify(next, null, 2)}\n`, "utf8");
+  writeJson(providersPath(cwd), next);
   modelsCache = null;
   return next;
 }
@@ -137,7 +136,7 @@ export function parseProvidersBody(body: Record<string, unknown>): ProvidersFile
 }
 
 function extraBinDirs(): string[] {
-  const home = process.env.USERPROFILE || process.env.HOME || homedir();
+  const home = defaultHome();
   const appdata = process.env.APPDATA ?? "";
   const local = process.env.LOCALAPPDATA ?? "";
   return [
@@ -186,6 +185,7 @@ function parseVersion(raw: string): string | null {
 async function runVersion(bin: string): Promise<string | null> {
   try {
     const proc = Bun.spawn([bin, "--version"], {
+      env: process.env,
       stdout: "pipe",
       stderr: "pipe",
       stdin: "ignore",
@@ -393,7 +393,7 @@ export function parseCodexModelCache(raw: string): HarnessModel[] {
   }
 }
 
-export function readCodexModelCache(home = homedir()): HarnessModel[] {
+export function readCodexModelCache(home = defaultHome()): HarnessModel[] {
   const path = join(home, ".codex", "models_cache.json");
   if (!existsSync(path)) return [];
   try {
@@ -407,7 +407,7 @@ export function readCodexModelCache(home = homedir()): HarnessModel[] {
 export async function runCli(
   bin: string,
   args: string[],
-  { ms = 6000, env }: { ms?: number; env?: Record<string, string> } = {},
+  { ms = 6000, env = process.env }: { ms?: number; env?: NodeJS.ProcessEnv } = {},
 ): Promise<{ out: string; err: string; code: number }> {
   const winCmd = process.platform === "win32" && /\.cmd$/i.test(bin);
   const cmd = winCmd ? "cmd.exe" : bin;
@@ -416,7 +416,7 @@ export async function runCli(
     stdout: "pipe",
     stderr: "pipe",
     stdin: "ignore",
-    ...(env ? { env } : {}),
+    env,
   });
   const timer = setTimeout(() => {
     try {

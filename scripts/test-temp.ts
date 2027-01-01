@@ -14,6 +14,7 @@ const home = join(folder, "home");
 mkdirSync(home);
 process.env.REAL_HOME = process.env.USERPROFILE ?? process.env.HOME;
 for (const name of ["HOME", "USERPROFILE"]) process.env[name] = home;
+for (const name of Object.keys(process.env)) if (/_(API_KEY|TOKEN)$/.test(name)) delete process.env[name];
 
 afterAll(() => {
   try {

@@ -9,7 +9,7 @@ const LOOK_MS = 1000;
 
 export async function attachDiscordHost(
   host: Host,
-  env: NodeJS.ProcessEnv = process.env,
+  env: NodeJS.ProcessEnv = host.env,
   connect?: DiscordConnect,
 ): Promise<{ started: boolean; reason?: string }> {
   try {

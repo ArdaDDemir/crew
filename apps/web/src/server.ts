@@ -20,6 +20,7 @@ export type ServerOpts = {
   cwd?: string;
   /** Where the user config lives. Defaults to the real home directory. */
   home?: string;
+  env?: NodeJS.ProcessEnv;
   port?: number;
   hostname?: string;
   provider?: Host["provider"];
@@ -73,6 +74,7 @@ export function startServer(opts: ServerOpts = {}) {
   const host = createHost({
     cwd: opts.cwd ?? process.cwd(),
     home: opts.home,
+    env: opts.env,
     provider: opts.provider,
     asksHuman: opts.asksHuman,
   });

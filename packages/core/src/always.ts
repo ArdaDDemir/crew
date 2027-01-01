@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export type AlwaysRule = { tool: string; key: string };
@@ -38,8 +38,11 @@ export function loadAlways(crewRoot: string): AlwaysRule[] {
 }
 
 export function saveAlways(crewRoot: string, rules: AlwaysRule[]): void {
+  const path = alwaysPath(crewRoot);
   mkdirSync(crewRoot, { recursive: true });
-  writeFileSync(alwaysPath(crewRoot), `${JSON.stringify({ rules }, null, 2)}\n`);
+  // a project can bring a link to another file of yours
+  if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) rmSync(path);
+  writeFileSync(path, `${JSON.stringify({ rules }, null, 2)}\n`);
 }
 
 export function matchesAlways(

@@ -481,7 +481,7 @@ test("a second account for a CLI can be given to one person", async () => {
     await card.locator(".account-add").click();
     await card.getByLabel("Name").fill("Side project");
     await card.getByLabel("How it pays").selectOption("key");
-    await card.getByLabel("Key", { exact: true }).fill("sample-key-1234");
+    await card.getByLabel("Key", { exact: true }).fill("sample-key-000-1234");
     await card.locator(".account-form .primary").click();
     await card.getByText("Key samp…1234").waitFor();
     await page.keyboard.press("Escape");

@@ -8,6 +8,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [`do
 
 - The card of a question shows what would change, and everything else that goes to the tool.
 - In `supervised` and `auto`, people ask before they change their own soul and skills.
+- The people's browser keeps its sign-ins in your home folder. They have to sign in once more, and you can delete the old `.crew/browser` in your projects.
 
 ### Fixed
 
@@ -23,6 +24,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [`do
 - **People cannot change Crew's own settings with the file tools**, or read its keys and logs. `auto-accept` also asks before a change to files that start programs later, such as Git hooks.
 - **A private note is no way out of a supervised room.** The teammate who got one ran commands in the mode of private chats. Now the stricter of both modes counts.
 - An id with `../` in a request could read the log of another project and delete a folder.
+- **Keys stay with Crew.** Commands, MCP servers, and CLIs had your OpenRouter key in their environment, so one `env` put it into the log and sent it to the model. Now they do not get it, except OpenCode and Codex. Secrets that Crew knows, also from `.env`, are hidden in what tools print ([ADR-0080](docs/adr/0080-keys-stay-with-crew.md)).
+- The settings page showed the secrets of MCP servers, and a turn of Claude Code left them in `.crew/harness-mcp.json`. Both are gone.
+- Crew puts a `.gitignore` into `.crew/`. Before, `git add -A` could publish your private chats, your key, and the sign-ins of the people's browser.
+- On Linux and macOS, a link in the place of a log could make Crew write into your `.bashrc`. Settings and logs can now be read only by your account.
 
 ## [0.18.0] - 2027-01-01
 

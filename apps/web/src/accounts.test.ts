@@ -38,9 +38,9 @@ test("two accounts of one CLI have their own folders", async () => {
 
 test("a person without a choice gets the default account", async () => {
   const home = await newHome();
-  addAccount(home, "codex", { name: "Team key", kind: "key", key: "sample-key-1234" });
+  addAccount(home, "codex", { name: "Team key", kind: "key", key: "sample-key-000-1234" });
   setDefaultAccount(home, "codex", "team-key");
-  expect(pickAccount(home, "codex", null)).toMatchObject({ name: "Team key", key: "sample-key-1234" });
+  expect(pickAccount(home, "codex", null)).toMatchObject({ name: "Team key", key: "sample-key-000-1234" });
   expect(pickAccount(home, "codex", THIS_COMPUTER)).toBeUndefined();
 });
 
@@ -51,9 +51,9 @@ test("a deleted account is an error, never another account that would pay", asyn
 
 test("the key is never in the list", async () => {
   const home = await newHome();
-  addAccount(home, "opencode", { name: "Lab", kind: "key", key: "sample-key-1234", vendor: "openai" });
+  addAccount(home, "opencode", { name: "Lab", kind: "key", key: "sample-key-000-1234", vendor: "openai" });
   const text = JSON.stringify(listAccounts(home));
-  expect(text).not.toContain("sample-key-1234");
+  expect(text).not.toContain("sample-key-000-1234");
   expect(text).toContain("1234");
   expect(pickAccount(home, "opencode", "lab")?.vendor).toBe("openai");
   if (process.platform !== "win32") expect(statSync(accountsPath(home)).mode & 0o077).toBe(0);
@@ -66,10 +66,10 @@ test("a Claude sign-in token is not taken as a key", async () => {
   expect(() => addAccount(home, "opencode", { ...token, vendor: "anthropic" })).toThrow(/sign-in/);
   expect(() => addAccount(home, "claude", { name: "x", kind: "key", key: "" })).toThrow(/key/);
   expect(() => addAccount(home, "claude", { name: " ", kind: "login" })).toThrow(/name/);
-  addAccount(home, "claude", { name: "Key", kind: "key", key: "sample-key-1234" });
+  addAccount(home, "claude", { name: "Key", kind: "key", key: "sample-key-000-1234" });
   expect(() => replaceKey(home, "claude", "key", token.key)).toThrow(/sign-in/);
-  replaceKey(home, "claude", "key", "sample-key-5678");
-  expect(pickAccount(home, "claude", "key")?.key).toBe("sample-key-5678");
+  replaceKey(home, "claude", "key", "sample-key-000-5678");
+  expect(pickAccount(home, "claude", "key")?.key).toBe("sample-key-000-5678");
 });
 
 test("removing an account deletes its folder and no other", async () => {

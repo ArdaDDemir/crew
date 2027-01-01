@@ -1,4 +1,4 @@
-import { lstatSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { sanitizeFolderHints } from "../public/workspace-path.js";
 import {
@@ -79,6 +79,7 @@ import {
   parseProvidersBody,
   saveProviders,
 } from "./providers";
+import { browserProfile, hidingTools, maskMcp, secretsAt, takeKeys, unmaskMcp } from "./secrets";
 import { asUpdateUrl, checkCrewUpdate, effectiveUpdateFeed, type FetchFn } from "./update";
 import { installUpdate } from "./update-install";
 import { CREW_VERSION } from "./version";
@@ -164,13 +165,14 @@ export function createHost(input: {
 }): Host {
   const cwd = input.cwd;
   const home = input.home ?? defaultHome();
-  const env = input.env ?? process.env;
+  const env = takeKeys(cwd, input.env);
   const cfg = mergeConfig({ cwd, home, env, agreed: !waiting({ cwd, home }).length });
   const workspace = new OwnWorkspace({ cwd, home });
   const store = new JsonlEventStore(join(cwd, ".crew", "logs"));
+  rmSync(join(cwd, ".crew", "harness-mcp.json"), { force: true }); // with secrets, from 0.18 and older
   const tools =
     input.tools ??
-    nativeTools({ browser: lazyPlaywrightBrowser(join(cwd, ".crew", "browser")) });
+    nativeTools({ browser: lazyPlaywrightBrowser(browserProfile({ cwd, home })) });
   const model = cfg.model ?? "z-ai/glm-5.3-flash";
   const provider = input.provider ?? providerFor(cfg);
   return {
@@ -224,18 +226,18 @@ async function withMcpTools<T>(host: Host, fn: (tools: Tool[]) => Promise<T>): P
     connect: host.mcpConnect,
   });
   try {
-    return await fn([...host.tools, ...mcp.tools]);
+    return await fn(hidingTools([...host.tools, ...mcp.tools], secretsAt(host)));
   } finally {
     await mcp.close();
   }
 }
 
 export function getMcp(host: Host): McpFile {
-  return loadMcp(host.cwd);
+  return maskMcp(loadMcp(host.cwd));
 }
 
 export function putMcp(host: Host, body: unknown): McpFile {
-  return saveMcp(host.cwd, parseMcpBody(body));
+  return maskMcp(saveMcp(host.cwd, unmaskMcp(parseMcpBody(body), loadMcp(host.cwd))));
 }
 
 export async function listMcpTools(host: Host) {
@@ -393,7 +395,7 @@ export function snapshot(host: Host) {
     providers: loadProviders(host.cwd),
     providerCards: listProviderCards(host.cwd),
     accounts: listAccounts(host.home),
-    mcp: loadMcp(host.cwd),
+    mcp: getMcp(host),
   };
 }
 
@@ -611,6 +613,7 @@ function harnessBind(host: Host, botId: string, mode: CrewPermissionMode) {
   return bindHarness({
     cwd: host.cwd,
     home: host.home,
+    env: host.env,
     harness: own ? bot?.harness : host.cfg.defaultHarness,
     harnessModel: own ? bot?.harnessModel : host.cfg.defaultHarnessModel,
     account: own ? bot?.harnessAccount : null,
@@ -1348,7 +1351,7 @@ export async function checkProviders(host: Host) {
 
 export async function listProviderModels(host: Host) {
   mustBeAgreed(host);
-  return listAllProviderModels(host.cwd, allowedList(host), opencodeEnvs(host.home));
+  return listAllProviderModels(host.cwd, allowedList(host), opencodeEnvs(host.home, host.env));
 }
 
 export { parseHarness };

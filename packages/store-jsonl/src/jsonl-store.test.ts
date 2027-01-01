@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -63,4 +64,25 @@ test("a thread id is a name, not a path to another log", async () => {
     expect(() => store.read({ kind: "dm", id })).toThrow("invalid thread");
     expect(() => store.append(evt("evt_2", { kind: "channel", id }, "message.posted"))).toThrow("invalid thread");
   }
+});
+
+// links to files need a right on Windows that most people there do not have
+test.skipIf(process.platform === "win32")("a log is for you alone, and a link in its place is not followed", async () => {
+  const base = await mkdtemp(join(tmpdir(), "crew-jsonl-"));
+  const logs = join(base, "logs");
+  const store = new JsonlEventStore(logs);
+  const landing = { kind: "channel" as const, id: "landing" };
+  store.append(evt("evt_1", landing, "message.posted"));
+  expect(statSync(logs).mode & 0o777).toBe(0o700);
+  expect(statSync(join(logs, "channel-landing.jsonl")).mode & 0o777).toBe(0o600);
+
+  // a shell would run a "$(command)" that somebody says
+  const bashrc = join(base, ".bashrc");
+  writeFileSync(bashrc, "mine");
+  symlinkSync(bashrc, join(logs, "channel-trap.jsonl"));
+  const trap = { kind: "channel" as const, id: "trap" };
+  expect(() => store.append(evt("evt_2", trap, "message.posted"))).toThrow("is a link");
+  expect(readFileSync(bashrc, "utf8")).toBe("mine");
+  expect(store.read(trap)).toEqual([]);
+  expect(store.listThreads()).toEqual([landing]);
 });

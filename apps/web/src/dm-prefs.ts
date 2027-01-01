@@ -1,6 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { isPermissionMode, stricterMode, type PermissionMode } from "@crew/core";
+import { writeJson } from "./json-file";
 
 export type DmPrefs = {
   archived: string[];
@@ -62,9 +63,7 @@ export function loadDmPrefs(cwd: string): DmPrefs {
 
 export function saveDmPrefs(cwd: string, prefs: DmPrefs): DmPrefs {
   const next = parseDmPrefsBody(prefs as unknown as Record<string, unknown>);
-  const path = dmPrefsPath(cwd);
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, `${JSON.stringify(next, null, 2)}\n`, "utf8");
+  writeJson(dmPrefsPath(cwd), next);
   return next;
 }
 

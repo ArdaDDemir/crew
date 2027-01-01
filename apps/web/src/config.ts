@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { isPermissionMode, type PermissionMode } from "@crew/core";
+import { writeJson } from "./json-file";
 import { asUpdateUrl } from "./update";
 
 export type CrewConfig = {
@@ -73,7 +74,7 @@ export function mergeConfig(input: {
 
 export function maskKey(key: string | undefined): string {
   if (!key) return "(not set)";
-  if (key.length < 8) return "****";
+  if (key.length < 16) return "****"; // its ends would be half of it
   return `${key.slice(0, 4)}…${key.slice(-4)}`;
 }
 
@@ -84,7 +85,6 @@ export function defaultHome(): string {
 export function writeConfigFile(path: string, patch: CrewConfig): CrewConfig {
   const current = readConfigFile(path);
   const next = { ...current, ...patch };
-  mkdirSync(join(path, ".."), { recursive: true });
-  writeFileSync(path, `${JSON.stringify(next, null, 2)}\n`);
+  writeJson(path, next);
   return next;
 }

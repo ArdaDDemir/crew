@@ -65,7 +65,7 @@ The account prints when that bot’s desk round finishes (not tool-round mutter)
 
 ## Config
 
-Env: `OPENROUTER_API_KEY`, optional `CREW_BASE_URL` / `CREW_MODEL`. Files: `~/.crew/config.json`, `.crew/config.json`.
+Env: `OPENROUTER_API_KEY`, optional `CREW_BASE_URL` / `CREW_MODEL`. Programs that `crew` starts do not get the key (`ADR-0080`). Files: `~/.crew/config.json`, `.crew/config.json`.
 
 The same engine is `bun run ui` (`docs/specs/web-ui.md`).
 

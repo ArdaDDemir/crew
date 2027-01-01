@@ -50,9 +50,15 @@ Always is **per-project**, not per-bot: `.crew/permissions.json` (`ADR-0018`). `
 
 MCP tools (`mcp_<server>_<tool>`, plus `mcp_<server>_resources_*` / `_prompts_*` when advertised, `ADR-0036` / `ADR-0038`) are `ToolKind` `mcp` (`ADR-0044`): supervised and auto-accept **ask**; full-access allows. Unknown other tools still map to `shell`. Harness CLI turns do not use this card (the CLI auto-approves).
 
-Browser tools (`browser_open`, `browser_snapshot`, `browser_click`, `browser_type`, `browser_screenshot`, `ADR-0050`) are `ToolKind` `browser`: supervised and auto-accept **ask**; full-access allows. Isolated profile `.crew/browser/`. Hard-denied URLs (every mode, reviewer skipped): everything but `http` and `https`, and `.env` paths. Not the operator's live mouse. `playwright` is a `packages/tools-native` dependency (`ADR-0054`); Chromium is still `bunx playwright install chromium`. Unit tests use `MemoryBrowser` and skip the browser download. Crew.exe does not compile Chromium into the sidecar; missing Chromium stays `browser unavailable`.
+Browser tools (`browser_open`, `browser_snapshot`, `browser_click`, `browser_type`, `browser_screenshot`, `ADR-0050`) are `ToolKind` `browser`: supervised and auto-accept **ask**; full-access allows. Isolated profile `~/.crew/browser/<project>/` (`ADR-0080`). Hard-denied URLs (every mode, reviewer skipped): everything but `http` and `https`, and `.env` paths. Not the operator's live mouse. `playwright` is a `packages/tools-native` dependency (`ADR-0054`); Chromium is still `bunx playwright install chromium`. Unit tests use `MemoryBrowser` and skip the browser download. Crew.exe does not compile Chromium into the sidecar; missing Chromium stays `browser unavailable`.
 
 Hard-denied shell (every mode, reviewer skipped): command mentions `.env` or `.ssh`, `rm -rf /`, `irm`, or `curl | iex`.
+
+## Secrets
+
+Crew takes `OPENROUTER_API_KEY`, `CREW_API_KEY`, `DISCORD_BOT_TOKEN` (or the variable that `discord.json` names) out of its environment at the start, so commands, MCP servers, and CLIs do not get them. OpenCode and Codex get `OPENROUTER_API_KEY` back (`cliEnv`, `ADR-0080`).
+
+`secretsAt` lists the secrets that Crew knows. From named variables (environment, `mcp.json`, `.env*` in the project) it takes values whose name ends in, or has before a `_` or `-`, one of `KEY TOKEN SECRET PASS PASSWORD PASSPHRASE CREDENTIAL AUTHORIZATION COOKIE WEBHOOK PAT`, and addresses with a password. A secret has at least 12 characters with a letter and a digit, and is not the path of a file. In tool outputs, tool errors, and the text of a CLI each becomes `[hidden by Crew]`. After that, a call with those words in its arguments is refused for the rest of the run.
 
 Settings → Permissions:
 

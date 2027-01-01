@@ -41,6 +41,7 @@ import {
   writeConfigFile,
 } from "../../web/src/config";
 import { parseServerArgv } from "../../web/src/argv";
+import { browserProfile, hidingTools, secretsAt, takeKeys } from "../../web/src/secrets";
 import type { Power } from "../../web/src/project-powers";
 import {
   agree,
@@ -322,7 +323,9 @@ export async function runCli(
   const store = new JsonlEventStore(join(root, "logs"));
   const tools =
     deps.tools ??
-    nativeTools({ browser: lazyPlaywrightBrowser(join(io.cwd, ".crew", "browser")) });
+    nativeTools({ browser: lazyPlaywrightBrowser(browserProfile(at)) });
+  const env = takeKeys(io.cwd, io.env);
+  const withMcp = (more: Tool[]) => hidingTools([...tools, ...more], secretsAt({ ...at, env }));
   const bindCli = (botId: string, mode: CrewPermissionMode) => {
     const bot = workspace.getBot(botId);
     return bindHarness({
@@ -332,10 +335,10 @@ export async function runCli(
       harnessModel: bot?.harnessModel,
       account: bot?.harnessAccount,
       mode,
+      env,
       run: deps.harnessRun,
     });
   };
-  const env = io.env ?? process.env;
   const cfg = mergeConfig({ ...at, env, agreed: !waiting(at).length });
   const model = deps.model ?? cfg.model ?? "z-ai/glm-5.3-flash";
   const ask = deps.ask ?? defaultAsk(io, at, yes);
@@ -353,7 +356,7 @@ export async function runCli(
     store,
     workspace,
     provider: resolveProvider(deps, cfg),
-    tools,
+    tools: withMcp([]),
     model,
     workspaceRoot: io.cwd,
     disk,
@@ -648,7 +651,7 @@ export async function runCli(
       try {
       const result = await dispatchChannelPost({
         ...dispatchBase(),
-        tools: [...tools, ...mcp.tools],
+        tools: withMcp(mcp.tools),
         channelId,
         text,
       });
@@ -712,7 +715,7 @@ export async function runCli(
       }
       const result = await dispatchDm({
         ...dispatchBase(),
-        tools: [...tools, ...mcp.tools],
+        tools: withMcp(mcp.tools),
         from: party(a),
         to: party(b),
         text,
@@ -837,7 +840,7 @@ export async function runCli(
       }
       const { startServer } = await import("../../web/src/server.ts");
       const { attachDiscordHost } = await import("../../web/src/discord-attach.ts");
-      const { link, server, host } = startServer(opts);
+      const { link, server, host } = startServer({ ...opts, env });
       io.writeOut(`crew ui  ${link}\n`);
       if (waiting(host).length) io.writeOut(`${HOW_TO_AGREE}\n`);
       void attachDiscordHost(host).then(({ started }) => {

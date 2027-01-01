@@ -23,6 +23,14 @@ Crew decides by the file that is really opened. If a folder in the project is a 
 
 These rules are for the file tools. A command runs as you and can read and write everything that you can, so use **supervised** for work that you do not trust.
 
+## Keys
+
+Commands, MCP servers, and CLIs do not get Crew's API key. If a tool prints a secret that Crew knows, from `.env` or the settings of an MCP server for example, the model and the log get `[hidden by Crew]` in its place. That does not stop a command that sends a secret away on purpose.
+
+Crew puts a `.gitignore` into `.crew/`, so you can share people, rooms, and skills in Git without your keys and private messages.
+
+## Always
+
 Always-allow fingerprints live in `.crew/permissions.json`. Settings can add or remove one row. New rooms use `defaultPermissionMode`.
 
 Reviewer first token is `ALLOW` / `DENY` / `ASK` only.

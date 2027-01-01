@@ -51,9 +51,9 @@ test("a person works with the default account, or with their own", async () => {
   await sayChannel(host, "landing", "@coder go");
   await send("PATCH", "/api/bot/coder", { harnessAccount: "computer" });
   await sayChannel(host, "landing", "@coder go");
-  // without an account the environment is not touched at all
   expect(envs.map((env) => env?.ANTHROPIC_API_KEY)).toEqual([undefined, "sample-key-work", "sample-key-home", undefined]);
-  expect(envs[0]).toBeUndefined();
+  // without an account the CLI works as it does in your terminal
+  expect(envs[0]).toEqual({ ...process.env } as Record<string, string>);
 });
 
 test("no answer of the server holds a key", async () => {

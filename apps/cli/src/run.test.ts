@@ -3,10 +3,11 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Provider } from "@crew/core";
+import { ScriptedProvider, type Provider } from "@crew/core";
 import { JsonlEventStore } from "@crew/store-jsonl";
 import { FsWorkspace } from "@crew/workspace-fs";
 import { defaultHome } from "../../web/src/config";
+import { saveMcp } from "../../web/src/mcp";
 import { agreeToAll } from "../../web/src/project-trust";
 import { defaultProviders, saveProviders } from "../../web/src/providers";
 import { runCli } from "./run";
@@ -429,6 +430,24 @@ test("say with Grok harness spawns grok not OpenRouter", async () => {
   expect(said.code).toBe(0);
   expect(said.stdout).toContain("from grok");
   expect(argvLog[0]?.includes("--prompt-file")).toBe(true);
+});
+
+test("say hides a secret that a tool prints", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "crew-cli-secret-"));
+  const token = ["sample", "token", "0123456789"].join("-");
+  await cli(cwd, ["bot", "create", "coder"]);
+  await cli(cwd, ["channel", "create", "landing", "--bots", "coder"]);
+  saveMcp(cwd, { servers: [{ name: "docs", enabled: false, command: "docs", args: [], env: { DOCS_TOKEN: token } }] });
+  writeFileSync(join(cwd, "notes.txt"), `it is ${token}`);
+  agreeToAll({ cwd, home: defaultHome() });
+  const provider = new ScriptedProvider([
+    [{ type: "tool-call", id: "1", name: "read", arguments: JSON.stringify({ path: "notes.txt" }) }, { type: "done" }],
+    [{ type: "text-delta", text: "ok" }, { type: "done" }],
+  ]);
+  expect((await cli(cwd, ["say", "landing", "@coder hi"], { provider })).code).toBe(0);
+  const log = readFileSync(join(cwd, ".crew", "logs", "channel-landing.jsonl"), "utf8");
+  expect(log).toContain("it is [hidden by Crew]");
+  expect(log).not.toContain(token);
 });
 
 test("say writes a receipt from the disk for a person on a CLI", async () => {
