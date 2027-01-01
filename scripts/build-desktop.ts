@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import {
   changelogNotesForVersion,
   writeReleaseManifest,
@@ -131,7 +131,10 @@ function assertInstallerIsComplete(msi: string) {
   try {
     run(["msiexec", "/a", msi, "/qn", `TARGETDIR=${unpacked}`], root);
     const files = readdirSync(unpacked, { recursive: true }).map((f) => String(f).replaceAll("\\", "/"));
-    for (const need of ["Crew.exe", "crew-server.exe", "public/index.html", "public/app.js"]) {
+    const pages = readdirSync(publicSrc, { recursive: true, withFileTypes: true })
+      .filter((f) => f.isFile())
+      .map((f) => `public/${relative(publicSrc, join(f.parentPath, f.name)).replaceAll("\\", "/")}`);
+    for (const need of ["Crew.exe", "crew-server.exe", ...pages]) {
       if (!files.some((f) => f.endsWith(`/${need}`))) throw new Error(`installer is missing ${need}`);
     }
   } finally {

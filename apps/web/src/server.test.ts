@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ScriptedProvider, type ChatRequest } from "@crew/core";
 import { FsWorkspace } from "@crew/workspace-fs";
+import { pageSource } from "./page-scripts";
 import { ndjsonStream, startServer } from "./server";
 
 test("ndjsonStream pings during silence so idle timeouts cannot cut a turn", async () => {
@@ -116,7 +117,7 @@ test("DELETE bot/channel, skill body, and diff", async () => {
     expect(page).toContain("id=\"skill-modal\"");
     expect(page).toContain("id=\"skill-open\"");
     expect(page).not.toContain("class=\"skill-add\"");
-    const js = await (await fetch(`${url}/app.js`)).text();
+    const js = await pageSource(url);
     expect(js).toContain("openSkillSheet");
     expect(js).toContain("skillModal");
     expect(js).toContain("freezeHelp");
@@ -179,7 +180,7 @@ test("POST /api/bots and /api/channels create from the UI APIs", async () => {
     expect(page).toContain("id=\"add-channel\"");
     expect(page).toContain("id=\"palette\"");
     expect(page).toContain("class=\"send primary\"");
-    const js = await (await fetch(`${url}/app.js`)).text();
+    const js = await pageSource(url);
     expect(js).toContain("queueDraft");
     expect(js).toContain("flushQueue");
     expect(js).toContain("addWorkingChip");
@@ -242,7 +243,7 @@ test("POST /api/dm appears in bootstrap Direct list", async () => {
     );
     const page = await (await fetch(`${url}/`)).text();
     expect(page).toContain("id=\"direct\"");
-    const js = await (await fetch(`${url}/app.js`)).text();
+    const js = await pageSource(url);
     expect(js).toContain("renderDirect");
     expect(js).toContain("/api/dm/new");
     expect(js).toContain("kind: \"dm\"");
@@ -272,7 +273,7 @@ test("bootstrap channel brief is the first CONTEXT line and the header has room-
     const page = await (await fetch(`${url}/`)).text();
     expect(page).toContain('class="room-brief"');
     expect(page).toContain("Empty = bots ask");
-    const js = await (await fetch(`${url}/app.js`)).text();
+    const js = await pageSource(url);
     expect(js).toContain("No About");
     expect(js).toContain("paintRoomBrief");
   } finally {
@@ -296,7 +297,7 @@ test("PATCH channel folders are workspace-relative and drop secrets", async () =
     const page = await (await fetch(`${url}/`)).text();
     expect(page).toContain("class=\"room-brief\"");
     expect(page).toContain("Workspace-relative");
-    const js = await (await fetch(`${url}/app.js`)).text();
+    const js = await pageSource(url);
     expect(js).toContain("workspace-path.js");
     expect(js).toContain("resolveWorkspaceHint");
     const helper = await (await fetch(`${url}/workspace-path.js`)).text();
@@ -373,7 +374,7 @@ test("POST /api/mode updates the channel permission mode", async () => {
     expect(page).toContain("data-mode=\"supervised\"");
     expect(page).toContain("data-mode=\"full-access\"");
     expect(page).not.toContain("id=\"tools-btn\"");
-    const js = await (await fetch(`${url}/app.js`)).text();
+    const js = await pageSource(url);
     expect(js).not.toContain("toolsBtn");
     expect(js).toContain("modeModal");
     expect(js).toContain("class=\"mention\"");
@@ -521,7 +522,7 @@ test("POST /api/attach writes under inbox and rejects traversal", async () => {
       }),
     });
     expect(env.status).toBe(400);
-    const js = await (await fetch(`${url}/app.js`)).text();
+    const js = await pageSource(url);
     expect(js).toContain("attachFiles");
     expect(js).toContain("fillBotRooms");
   } finally {
@@ -689,7 +690,7 @@ test("guest bearer cannot create bots; GET /api/who names the actor", async () =
     expect(guestAttach.status).toBe(403);
     const boot = await (await fetch(`${url}/api/bootstrap`)).json();
     expect(boot.bots.map((b: { id: string }) => b.id)).not.toContain("hacker");
-    const js = await (await fetch(`${url}/app.js`)).text();
+    const js = await pageSource(url);
     expect(js).toContain("/api/who");
   } finally {
     server.stop(true);
@@ -736,7 +737,7 @@ test("identity chip and invite settings are in the office page", async () => {
     expect(page).toContain('id="who-token"');
     expect(page).toContain('id="invite-create"');
     expect(page).toContain('id="invite-list"');
-    const js = await (await fetch(`${url}/app.js`)).text();
+    const js = await pageSource(url);
     expect(js).toContain("crew.inviteToken");
     expect(js).toContain("inviteHeaders");
     expect(js).toMatch(/Authorization.*Bearer/);
@@ -790,7 +791,7 @@ test("GET /api/shot serves a browser png and rejects escapes", async () => {
     expect(env.status).toBe(403);
     const miss = await fetch(`${url}/api/shot?path=.crew/browser/shots/nope.png`);
     expect(miss.status).toBe(404);
-    const js = await (await fetch(`${url}/app.js`)).text();
+    const js = await pageSource(url);
     expect(js).toContain("desk-shot");
     expect(js).toContain("/api/shot");
   } finally {
@@ -846,7 +847,7 @@ test("say verbose stream includes a screenshot after the tool completes", async 
     expect(body).toContain("browser_screenshot");
     expect(body).toMatch(/\.crew\/browser\/shots\/.+\.png/);
     expect(body).toContain('"shot"');
-    const js = await (await fetch(`${url}/app.js`)).text();
+    const js = await pageSource(url);
     expect(js).toMatch(/appendTool\(row\.botId, row\.name, row\.args, row\.output, row\.shot\)/);
   } finally {
     server.stop(true);
@@ -858,7 +859,7 @@ test("jump palette is in the office page", async () => {
   try {
     const page = await (await fetch(`${url}/`)).text();
     expect(page).toContain("id=\"jump\"");
-    const js = await (await fetch(`${url}/app.js`)).text();
+    const js = await pageSource(url);
     expect(js).toContain("openJump");
     expect(js).toMatch(/key === ["']k["']/);
   } finally {
@@ -871,7 +872,7 @@ test("context menu is in the office page", async () => {
   try {
     const page = await (await fetch(`${url}/`)).text();
     expect(page).toContain("id=\"ctx-menu\"");
-    const js = await (await fetch(`${url}/app.js`)).text();
+    const js = await pageSource(url);
     expect(js).toContain("openMenu");
     expect(js).toContain("contextmenu");
     expect(js).toContain("splitOpen");
@@ -883,7 +884,7 @@ test("context menu is in the office page", async () => {
 test("composer slash table includes compact and status", async () => {
   const { server, url } = await setup();
   try {
-    const js = await (await fetch(`${url}/app.js`)).text();
+    const js = await pageSource(url);
     expect(js).toContain("compact");
     expect(js).toContain("status");
     expect(js).toMatch(/id:\s*"compact"/);
@@ -915,7 +916,7 @@ test("split panes are in the office page", async () => {
     const page = await (await fetch(`${url}/`)).text();
     expect(page).toContain("id=\"pane-0\"");
     expect(page).toContain("id=\"pane-1\"");
-    const js = await (await fetch(`${url}/app.js`)).text();
+    const js = await pageSource(url);
     expect(js).toContain("splitOpen");
     expect(js).toContain("application/x-crew-thread");
     expect(js).toContain("paneOpen");
@@ -970,7 +971,7 @@ test("GET/PUT /api/looks: owner sets bots; guest may only set self", async () =>
     expect(listed.humans.arda.hair).toBe("ponytail");
     const page = await (await fetch(`${url}/`)).text();
     expect(page).toContain('id="floor-look"');
-    const js = await (await fetch(`${url}/app.js`)).text();
+    const js = await pageSource(url);
     expect(js).toContain("floorLookOf");
   } finally {
     server.stop(true);
@@ -1019,7 +1020,7 @@ test("GET/PUT /api/floor roundtrips furniture; guest cannot place", async () => 
     expect(guestPut.status).toBe(403);
     const page = await (await fetch(`${url}/`)).text();
     expect(page).toContain('id="floor-kit"');
-    const js = await (await fetch(`${url}/app.js`)).text();
+    const js = await pageSource(url);
     expect(js).toContain("placeFurniture");
     expect(js).toContain("toTileFurniture");
   } finally {
@@ -1030,7 +1031,7 @@ test("GET/PUT /api/floor roundtrips furniture; guest cannot place", async () => 
 test("floor doors open channels through the canvas engine", async () => {
   const { server, url } = await setup();
   try {
-    const js = await (await fetch(url + "/app.js")).text();
+    const js = await pageSource(url);
     expect(js).toContain("renderFloorDoors");
     expect(js).toContain("onDoorClick");
     expect(js).toMatch(/paneOpen\(state\.activePane, ["']channel["']/);
@@ -1072,7 +1073,7 @@ test("floor is a canvas game: walk, tables, poses", async () => {
   try {
     const page = await (await fetch(url + "/")).text();
     expect(page).toContain('id="floor-canvas"');
-    const js = await (await fetch(url + "/app.js")).text();
+    const js = await pageSource(url);
     expect(js).toContain("ensureFloorGame");
     expect(js).toContain("createFloor");
     expect(js).toContain("walkTo");
@@ -1092,7 +1093,7 @@ test("floor is a canvas game: walk, tables, poses", async () => {
 test("office A-Z polish: invalid chip, json error parse, channel-only kit, Esc hold does not stop", async () => {
   const { server, url } = await setup();
   try {
-    const js = await (await fetch(`${url}/app.js`)).text();
+    const js = await pageSource(url);
     expect(js).toMatch(/label\.textContent = ["']invalid["']/);
     expect(js).toContain("who-chip");
     expect(js).toMatch(/classList\.(add|toggle)\(["']invalid["']/);
@@ -1114,7 +1115,7 @@ test("floor hint and holding cursor are in the office", async () => {
   try {
     const page = await (await fetch(url + "/")).text();
     expect(page).toContain('id="floor-hint"');
-    const js = await (await fetch(url + "/app.js")).text();
+    const js = await pageSource(url);
     expect(js).toContain("paintFloorHint");
     expect(js).toContain("Click floor to walk");
     expect(js).toContain("drag to pan, wheel to zoom");
@@ -1129,7 +1130,7 @@ test("floor hint and holding cursor are in the office", async () => {
 test("floor hold Escape cancels; guest does not remove furniture", async () => {
   const { server, url } = await setup();
   try {
-    const js = await (await fetch(`${url}/app.js`)).text();
+    const js = await pageSource(url);
     expect(js).toContain('key === "Escape"');
     expect(js).toContain("clearFloorHold");
     expect(js).toMatch(/function removeFurniture[\s\S]{0,200}inviteToken\(\)/);
@@ -1142,7 +1143,7 @@ test("floor hold Escape cancels; guest does not remove furniture", async () => {
 test("floor furniture fetch is keyed by room and look save is debounced", async () => {
   const { server, url } = await setup();
   try {
-    const js = await (await fetch(`${url}/app.js`)).text();
+    const js = await pageSource(url);
     expect(js).toContain("floorFurnRoom");
     expect(js).toContain("floorFetchSeq");
     expect(js).toContain("flushYouLook");
@@ -1155,7 +1156,7 @@ test("floor furniture fetch is keyed by room and look save is debounced", async 
 test("floor layout is pure and stable for many members", async () => {
   const { server, url } = await setup();
   try {
-    const js = await (await fetch(url + "/app.js")).text();
+    const js = await pageSource(url);
     expect(js).toContain("isoYouHome");
     expect(js).toMatch(/memberBotIds \?\? \[\]/);
     const iso = await (await fetch(url + "/floor-iso.js")).text();
@@ -1173,7 +1174,7 @@ test("floor furniture placement and look swatches", async () => {
     const page = await (await fetch(url + "/")).text();
     expect(page).toContain("floor-swatch");
     expect(page).toContain('data-look="skin"');
-    const js = await (await fetch(url + "/app.js")).text();
+    const js = await pageSource(url);
     expect(js).toContain("function placeFurnitureAt");
     expect(js).toContain("toTileFurniture");
     expect(js).toContain("setHold");
@@ -1207,7 +1208,7 @@ test("isometric floor is in the office desk", async () => {
     const page = await (await fetch(url + "/")).text();
     expect(page).toContain('id="floor"');
     expect(page).toContain("floor-canvas");
-    const js = await (await fetch(url + "/app.js")).text();
+    const js = await pageSource(url);
     expect(js).toContain("renderFloor");
     expect(js).toContain("human__");
     const css = await (await fetch(url + "/app.css")).text();
@@ -1223,7 +1224,7 @@ test("work chip is in the office header", async () => {
   try {
     const page = await (await fetch(`${url}/`)).text();
     expect(page).toContain("id=\"work-chip\"");
-    const js = await (await fetch(`${url}/app.js`)).text();
+    const js = await pageSource(url);
     expect(js).toContain("work-chip");
     expect(js).toContain("renderWorkChip");
   } finally {
@@ -1267,7 +1268,7 @@ test("GET /api/paths skips secrets and empty queries", async () => {
       const body = await missing.json();
       expect(body.paths).toEqual([]);
     }
-    const js = await (await fetch(`${url}/app.js`)).text();
+    const js = await pageSource(url);
     expect(js).toContain("/api/paths");
     expect(js).toContain("isComposing");
     expect(js).toContain("keyCode === 229");
@@ -1336,7 +1337,7 @@ test("GET /api/watch is an event stream with posted counts", async () => {
     expect(chunk).toContain("data:");
     expect(chunk).toContain("posted");
     await reader.cancel();
-    const page = await (await fetch(`${url}/app.js`)).text();
+    const page = await pageSource(url);
     expect(page).toContain("EventSource");
     expect(page).toContain("/api/watch");
   } finally {
@@ -1452,7 +1453,7 @@ test("office page has context chip and auto-compact", async () => {
     const page = await (await fetch(`${url}/`)).text();
     expect(page).toContain("id=\"context-chip\"");
     expect(page).toContain("class=\"context-chip\"");
-    const js = await (await fetch(`${url}/app.js`)).text();
+    const js = await pageSource(url);
     expect(js).toContain("/api/compact-status");
     expect(js).toContain("crew.autoCompact");
     expect(js).toContain("Compacted.");
@@ -1691,7 +1692,7 @@ test("office settings has Jobs section", async () => {
     expect(page).toContain("id=\"bot-title-model\"");
     expect(page).toContain("attach-plus");
     expect(page).not.toContain("id=\"job-title-bot\"");
-    const js = await (await fetch(`${url}/app.js`)).text();
+    const js = await pageSource(url);
     expect(js).toContain("/api/jobs");
     expect(js).toContain("/api/thread-title");
     expect(js).toContain("[image ");
@@ -1847,7 +1848,7 @@ test("onboarding overlay and tour are served", async () => {
     expect(page).toContain('id="tour-body"');
     expect(page).toContain('id="tour-next"');
     expect(page).toContain('id="tour-back"');
-    const js = await (await fetch(`${url}/app.js`)).text();
+    const js = await pageSource(url);
     expect(js).toContain("openTour");
     expect(js).toContain("/api/channels");
     expect(js).toContain("/api/bots");
