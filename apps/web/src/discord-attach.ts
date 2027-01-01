@@ -44,11 +44,12 @@ export async function attachDiscordHost(
         return { replies: result.replies };
       },
       botName: (id) => host.workspace.getBot(id)?.name ?? id,
-      onAskDecision: (decision) => {
+      onAskDecision: ({ decision, askId }) => {
         try {
-          resolveAsk(host, decision);
+          resolveAsk(host, decision, askId);
+          return true;
         } catch {
-          /* no permission pending */
+          return false; // answered elsewhere, or the run ended
         }
       },
     });

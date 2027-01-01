@@ -1,6 +1,6 @@
 # Versioning (0.x)
 
-Current release: **0.12.9** (`package.json`, tag `v0.12.9`). Newer work after that lives in `CHANGELOG.md` `[Unreleased]`. Version lives in the root `package.json` only. No `VERSION` file. Started at 0.1.0.
+Current release: **0.13.0** (`package.json`, tag `v0.13.0`). Newer work after that lives in `CHANGELOG.md` `[Unreleased]`. The app reads its version from the root `package.json`. The desktop files repeat it for the installer. No `VERSION` file. Started at 0.1.0.
 
 Until 1.0, the public surface may change. We still announce breaks.
 
@@ -34,6 +34,8 @@ Conventional Commits on squash to `main`:
 ## Release ritual
 
 1. Move `[Unreleased]` in `CHANGELOG.md` to `[0.N.0] - YYYY-MM-DD`
-2. Bump `package.json` version
+2. Bump the version in `package.json`, `apps/desktop/src-tauri/tauri.conf.json`, `Cargo.toml`, and `Cargo.lock`, and the links in `docs/wiki`
 3. Commit `chore: release 0.N.0`
-4. Tag `v0.N.0`
+4. `bun run desktop:build`. It fails if the installer lacks the engine
+5. `bun run desktop:smoke`, then again on a copy installed from the setup.exe: `bun run desktop:smoke <folder>\Crew.exe`
+6. Merge, tag `v0.N.0`, and attach the setup.exe, the MSI, both `.sig` files, the portable zip, and `dist/latest.json`

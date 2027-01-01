@@ -4,7 +4,7 @@ Law: repo-root [`AGENTS.md`](../AGENTS.md). If a file here disagrees, AGENTS + `
 
 | Path | What |
 |---|---|
-| [adr/](adr/) | Decisions 0001–**0060** (immutable once accepted; qualify/supersede, do not rewrite) |
+| [adr/](adr/) | Decisions 0001–**0064** (immutable once accepted; qualify/supersede, do not rewrite) |
 | [specs/bots-and-channels.md](specs/bots-and-channels.md) | Bot / channel fields; reserved ids; `harness` |
 | [specs/mentions-and-routing.md](specs/mentions-and-routing.md) | Scheduler: `@` wake, one turn per `say` |
 | [specs/session-jsonl.md](specs/session-jsonl.md) | Append-only events, `thread.compacted` / `thread.summary` / `thread.titled` |
@@ -15,7 +15,7 @@ Law: repo-root [`AGENTS.md`](../AGENTS.md). If a file here disagrees, AGENTS + `
 | [specs/discord.md](specs/discord.md) | Discord adapter (`ADR-0049`) |
 | [specs/provider.md](specs/provider.md) | `complete()` port + harness spawn |
 | [specs/edge-cases.md](specs/edge-cases.md) | Catalog; fixed items point at ADRs |
-| [versioning.md](versioning.md) | 0.x semver. Current **0.12.9**; newer work is `[Unreleased]` |
+| [versioning.md](versioning.md) | 0.x semver. Current **0.13.0**; newer work is `[Unreleased]` |
 | [todos/now.md](todos/now.md) | **Current snapshot + gaps** |
 | [todos/multi-human-remote.md](todos/multi-human-remote.md) | Parked: public bind. Loopback `crew serve` is in (`ADR-0048`) |
 | [todos/computer-use-and-browser.md](todos/computer-use-and-browser.md) | Parked: computer-use + in-app browser |

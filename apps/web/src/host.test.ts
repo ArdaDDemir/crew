@@ -23,19 +23,28 @@ import { writeConfigFile, projectConfigPath } from "./config";
 import { loadJobs, resolveJobModel, saveJobs } from "./jobs";
 import { defaultProviders, loadProviders, saveProviders } from "./providers";
 
-test("resolveAsk always persists the fingerprint", async () => {
+test("resolveAsk always persists the fingerprint of the ask itself", async () => {
   const cwd = await mkdtemp(join(tmpdir(), "crew-host-"));
   const host = createHost({ cwd, provider: new ScriptedProvider([]) });
   let decided = "";
   host.run = {
     stopped: false,
-    askTool: "apply_patch",
-    askArgs: { path: "src/a.ts" },
-    resolveAsk: (d) => {
-      decided = d;
-    },
+    asks: new Map([
+      [
+        "a1",
+        {
+          tool: "apply_patch",
+          args: { path: "src/a.ts" },
+          resolve: (d) => {
+            decided = d;
+          },
+        },
+      ],
+    ]),
   };
-  resolveAsk(host, "always", { tool: "apply_patch", args: { path: "src/a.ts" } });
+  expect(() => resolveAsk(host, "allow", "other")).toThrow("no longer waiting");
+  expect(decided).toBe("");
+  resolveAsk(host, "always", "a1");
   expect(decided).toBe("always");
   expect(matchesAlways(loadAlways(join(cwd, ".crew")), "apply_patch", { path: "src/a.ts" })).toBe(
     true,
@@ -43,6 +52,15 @@ test("resolveAsk always persists the fingerprint", async () => {
   expect(matchesAlways(loadAlways(join(cwd, ".crew")), "apply_patch", { path: "src/b.ts" })).toBe(
     false,
   );
+});
+
+test("a person's role is the first sentence of their soul, not its heading or the default text", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "crew-host-"));
+  const host = createHost({ cwd, provider: new ScriptedProvider([]) });
+  host.workspace.addBot({ id: "fresh", name: "Fresh" });
+  host.workspace.addBot({ id: "coder", name: "Coder", soul: "# Coder\n\nI write plain CSS.\nMore." });
+  const roles = Object.fromEntries(snapshot(host).bots.map((b) => [b.id, b.role]));
+  expect(roles).toEqual({ fresh: "", coder: "I write plain CSS." });
 });
 
 test("threadDiff prefers a file path and truncates huge shell commands", async () => {
@@ -514,7 +532,7 @@ test("checkHostUpdate uses injected fetch and does not hit the network", async (
   const home = await mkdtemp(join(tmpdir(), "crew-home-"));
   const host = createHost({ cwd, home, provider: new ScriptedProvider([]) });
   setUpdateUrl(host, "https://example.com/latest.json");
-  const fetchImpl: typeof fetch = async () =>
+  const fetchImpl = async () =>
     new Response(JSON.stringify({ version: "9.0.0", notes: "n", url: "https://example.com/Crew.msi" }), {
       headers: { "Content-Type": "application/json" },
     });

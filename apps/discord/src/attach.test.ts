@@ -82,7 +82,7 @@ test("attach webhook 429 retries without blocking the Crew say", async () => {
     },
   });
   let fetches = 0;
-  const fetchFn = (async () => {
+  const fetchFn = async () => {
     fetches += 1;
     if (fetches === 1) {
       return new Response(JSON.stringify({ retry_after: 1 }), {
@@ -91,7 +91,7 @@ test("attach webhook 429 retries without blocking the Crew say", async () => {
       });
     }
     return new Response(null, { status: 204 });
-  }) as typeof fetch;
+  };
   let onMessage: ((msg: DiscordInbound) => Promise<void>) | undefined;
   const got = await attachDiscord({
     cwd,
@@ -177,7 +177,7 @@ test("ask click uses the author of that Discord channel, not the last global mes
     id: "i1",
     token: "t1",
     userId: "aaa",
-    customId: "crew:allow",
+    customId: "crew:allow:a1",
     channelId: "111",
   });
   expect(bodies.some((b) => b.includes("Crew: allow"))).toBe(true);

@@ -59,9 +59,6 @@ async function main() {
     else fail(`html missing #${id}`);
   }
 
-  const userData = await Bun.file("tour/.chrome-profile").exists()
-    ? "tour/.chrome-profile"
-    : "tour/.chrome-profile";
   await Bun.write("tour/.chrome-profile/.keep", "1");
 
   const chrome = Bun.spawn(

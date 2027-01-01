@@ -1,7 +1,20 @@
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { changelogNotesForVersion, writeUpdaterManifest } from "../apps/web/src/update";
+import {
+  changelogNotesForVersion,
+  writeReleaseManifest,
+  writeUpdaterManifest,
+} from "../apps/web/src/update";
 import { CREW_VERSION } from "../apps/web/src/version";
 
 const root = join(import.meta.dir, "..");
@@ -9,7 +22,8 @@ const tauriDir = join(root, "apps", "desktop", "src-tauri");
 const releaseDir = join(tauriDir, "target", "release");
 const publicSrc = join(root, "apps", "web", "public");
 const bun = process.execPath;
-const sidecar = join(releaseDir, "crew-server.exe");
+// Outside releaseDir: tauri copies bundle resources there, and a file cannot be copied onto itself.
+const sidecar = join(tauriDir, "target", "sidecar", "crew-server.exe");
 
 function run(cmd: string[], cwd: string, env?: Record<string, string>) {
   const proc = Bun.spawnSync(cmd, {
@@ -24,6 +38,7 @@ function run(cmd: string[], cwd: string, env?: Record<string, string>) {
 }
 
 mkdirSync(releaseDir, { recursive: true });
+mkdirSync(join(sidecar, ".."), { recursive: true });
 console.log("compile crew-server.exe");
 run(
   [
@@ -38,8 +53,6 @@ run(
   ],
   root,
 );
-cpSync(publicSrc, join(releaseDir, "public"), { recursive: true });
-
 console.log("tauri build");
 const signingKey = join(homedir(), ".tauri", "crew-updater.key");
 const signingPw = join(homedir(), ".tauri", "crew-updater.pw");
@@ -58,13 +71,16 @@ if (existsSync(signingKey)) {
 const tauriExe = join(root, "apps", "desktop", "node_modules", ".bin", "tauri.exe");
 const tauriJs = join(root, "apps", "desktop", "node_modules", "@tauri-apps", "cli", "tauri.js");
 function tauriCmd(mode: "all" | "none" | "nsis" | "msi") {
-  const flag =
-    mode === "all" ? [] : mode === "none" ? ["--no-bundle"] : ["--bundles", mode];
+  // The engine and the office pages. Only here, so a debug build does not need a compiled engine.
+  const flag = ["--config", "tauri.bundle.json"];
+  if (mode === "none") flag.push("--no-bundle");
+  else if (mode !== "all") flag.push("--bundles", mode);
   if (existsSync(tauriExe)) return [tauriExe, "build", ...flag];
   if (existsSync(tauriJs)) return [bun, tauriJs, "build", ...flag];
   return [bun, "x", "@tauri-apps/cli", "build", ...flag];
 }
-const desktopDir = join(root, "apps", "desktop");
+// tauri resolves --config against the working directory
+const desktopDir = tauriDir;
 function tryTauri(mode: "all" | "none" | "nsis" | "msi"): boolean {
   try {
     run(tauriCmd(mode), desktopDir, signEnv);
@@ -108,6 +124,20 @@ if (existsSync(msiDir)) {
   console.log(`MSI installer   ${out}`);
 }
 
+/** Every installer up to 0.12.9 shipped without the engine. Unpack the MSI (no install) and look. */
+function assertInstallerIsComplete(msi: string) {
+  const unpacked = mkdtempSync(join(tmpdir(), "crew-msi-"));
+  try {
+    run(["msiexec", "/a", msi, "/qn", `TARGETDIR=${unpacked}`], root);
+    const files = readdirSync(unpacked, { recursive: true }).map((f) => String(f).replaceAll("\\", "/"));
+    for (const need of ["Crew.exe", "crew-server.exe", "public/index.html", "public/app.js"]) {
+      if (!files.some((f) => f.endsWith(`/${need}`))) throw new Error(`installer is missing ${need}`);
+    }
+  } finally {
+    rmSync(unpacked, { recursive: true, force: true });
+  }
+}
+
 function firstFile(dir: string, re: RegExp): string | undefined {
   if (!existsSync(dir)) return undefined;
   const names = readdirSync(dir).filter((name) => re.test(name));
@@ -115,6 +145,10 @@ function firstFile(dir: string, re: RegExp): string | undefined {
 }
 const nsisName = firstFile(join(root, "dist", "crew-windows-nsis"), /\.exe$/i);
 const msiName = firstFile(join(root, "dist", "crew-windows-msi"), /\.msi$/i);
+if (msiName) {
+  assertInstallerIsComplete(join(root, "dist", "crew-windows-msi", msiName));
+  console.log("installer has the engine and the office pages");
+}
 const changelog = existsSync(join(root, "CHANGELOG.md"))
   ? readFileSync(join(root, "CHANGELOG.md"), "utf8")
   : "";

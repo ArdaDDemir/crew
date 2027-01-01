@@ -156,7 +156,8 @@ export function whichBinary(name: string): string | null {
   if (!id) return null;
   if (existsSync(id)) return id;
   try {
-    const found = Bun.which(id);
+    // explicit PATH: Bun.which otherwise uses the one from process start
+    const found = Bun.which(id, { PATH: process.env.PATH ?? "" });
     if (found) return found;
   } catch {
     /* fall through */

@@ -1,5 +1,6 @@
 import { createFloor } from "./floor-game.js";
-import { youHome as isoYouHome } from "./floor-iso.js";
+import { clampToRoom, youHome as isoYouHome } from "./floor-iso.js";
+import { renderMarkdown } from "./markdown.js";
 import { workspaceRelPath, resolveWorkspaceHint } from "./workspace-path.js";
 
 const THREAD_MIME = "application/x-crew-thread";
@@ -19,6 +20,7 @@ const state = {
   activePane: 0,
   runPane: 0,
   deskOpen: sessionStorage.getItem("crew.deskOpen") !== "0",
+  deskWide: localStorage.getItem("crew.deskWide") === "1",
 };
 
 const paneAttach = [[], []];
@@ -70,6 +72,7 @@ function decorateChrome() {
     "add-channel": "plus",
     "add-person": "plus",
     "app-settings": "gear",
+    "desk-grow": "grow",
     "menu-btn": "menu",
     "files-btn": "file",
     "export-btn": "download",
@@ -245,10 +248,19 @@ function setPaneVacant(on) {
 function applyDesk() {
   const stage = document.querySelector(".stage");
   stage?.classList.toggle("desk-off", !state.deskOpen);
+  stage?.classList.toggle("desk-wide", state.deskWide);
+  const grow = document.getElementById("desk-grow");
+  if (grow) {
+    const label = state.deskWide ? "Make the floor smaller" : "Make the floor bigger";
+    grow.title = label;
+    grow.setAttribute("aria-label", label);
+    grow.setAttribute("aria-pressed", String(state.deskWide));
+  }
   const btn = document.getElementById("desk-toggle");
   if (btn) btn.setAttribute("aria-pressed", state.deskOpen ? "true" : "false");
   try {
     sessionStorage.setItem("crew.deskOpen", state.deskOpen ? "1" : "0");
+    localStorage.setItem("crew.deskWide", state.deskWide ? "1" : "0");
   } catch {
     /* ignore */
   }
@@ -354,7 +366,9 @@ function fillAppTop() {
 bindPane(0);
 markActivePane(0);
 
-let currentTurn = null;
+// One open block per bot. Bots of one wave stream at the same time, and each
+// keeps writing into its own block.
+let openTurns = new Map();
 let searchHit = 0;
 
 document.addEventListener(
@@ -416,6 +430,7 @@ function postedOf(kind, id) {
 }
 
 function unreadOf(kind, id) {
+  if (paneShows(kind, id)) return 0;
   const seen = seenMap()[threadKey(kind, id)] ?? 0;
   return Math.max(0, postedOf(kind, id) - seen);
 }
@@ -1020,7 +1035,7 @@ function setDraftPlaceholder() {
 function paintEmptyWorkspace() {
   for (const el of document.querySelectorAll(".room-title")) el.textContent = "No rooms yet";
   for (const el of document.querySelectorAll(".draft")) {
-    el.placeholder = "Create a channel from the rail — @ wakes bots.";
+    el.placeholder = "Create a channel first: press + next to Channels.";
   }
   const plaque = document.getElementById("floor-plaque");
   if (plaque) plaque.textContent = "No rooms yet";
@@ -1439,24 +1454,11 @@ function knownPing(id) {
   return Boolean(state.bootstrap?.bots?.find((b) => b.id === id));
 }
 
-function formatCopy(text) {
-  let html = escapeHtml(text);
-  html = html.replace(/```[\w-]*\n([\s\S]*?)```/g, (_m, code) => `<pre class="codeblock">${code}</pre>`);
-  html = html.replace(/^#{1,3} (.+)$/gm, "<strong>$1</strong>");
-  html = html.replace(/^[-*] (.+)$/gm, "• $1");
-  html = html.replace(/`([^`]+)`/g, "<code>$1</code>");
-  html = html.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-  html = html.replace(
-    /(^|[^A-Za-z0-9_/])@([A-Za-z][A-Za-z0-9-]*)/g,
-    (full, pre, raw) => {
-      const id = raw.toLowerCase();
-      if (!knownPing(id)) return full;
-      const name = id === "everyone" ? "everyone" : displayName(id);
-      const tip = `${name} · @${id}`;
-      return `${pre}<span class="mention" data-id="${id}" data-tip="${escapeHtml(tip)}" role="link">@${id}</span>`;
-    },
-  );
-  return html;
+function mentionHtml(id) {
+  if (!knownPing(id)) return "";
+  const name = id === "everyone" ? "everyone" : displayName(id);
+  const tip = escapeHtml(`${name} · @${id}`).replace(/"/g, "&quot;");
+  return `<span class="mention" data-id="${id}" data-tip="${tip}" role="link">@${id}</span>`;
 }
 
 function toolLabel(name, args) {
@@ -1594,17 +1596,23 @@ function setActivity(botId, text) {
     delete state.activity[botId];
     state.busy.delete(botId);
   }
+  paintLive(openTurns.get(botId), text);
   renderPresence();
   renderWorkChip();
+}
+
+function paintLive(turn, text) {
+  if (!turn?.live) return;
+  turn.live.hidden = !text || Boolean(turn.copy.dataset.raw);
+  turn.live.textContent = text || "";
 }
 
 function renderWorkChip() {
   const parts = [];
   for (const [id, text] of Object.entries(state.activity ?? {})) {
-    if (!text) continue;
-    parts.push(`${displayName(id)} · ${text}`);
+    if (text) parts.push(`${displayName(id)}: ${text}`);
   }
-  const text = parts.join(" · ");
+  const text = parts.length > 1 ? `${parts.length} people working` : (parts[0] ?? "");
   for (const i of [0, 1]) {
     const el = paneRoot(i)?.querySelector(".work-chip");
     if (!el) continue;
@@ -1638,6 +1646,8 @@ async function renderContextChip() {
       const posted = Number(meta.posted) || postedOf(pane.kind, pane.id);
       const k = Number(meta.keep) || keep;
       el.textContent = meta.hasSummary ? `${posted}/${k} · compacted` : `${posted}/${k}`;
+      el.title = `${posted} messages here. The last ${k} go into the prompt.`;
+      el.hidden = posted < k / 2 && !meta.hasSummary;
     } catch {
       el.textContent = `${postedOf(pane.kind, pane.id)}/${keep}`;
     }
@@ -1686,6 +1696,8 @@ function activityLabel(name, args) {
   const a = args && typeof args === "object" ? args : {};
   if (name === "read" && a.path) return `Reading ${shortPath(a.path)}`;
   if (name === "apply_patch" && a.path) return `Editing ${shortPath(a.path)}`;
+  if (name === "read") return "Reading a file";
+  if (name === "apply_patch") return "Editing a file";
   if (name === "list_dir") return "Listing files";
   if (name === "shell" && a.command) {
     const cmd = String(a.command).trim().split(/\s+/)[0];
@@ -1699,7 +1711,7 @@ function activityLabel(name, args) {
 
 function setCopy(el, text) {
   el.dataset.raw = text;
-  el.innerHTML = formatCopy(text);
+  el.innerHTML = renderMarkdown(text, mentionHtml);
 }
 
 function presenceRow(id, leadId) {
@@ -1728,13 +1740,16 @@ function presenceRow(id, leadId) {
   if (leadId && id === leadId) {
     const role = document.createElement("span");
     role.className = "lead-mark";
-    role.textContent = "lead";
-    name.append(role);
+    role.textContent = "Lead";
+    role.title = "Picks up posts that mention nobody";
+    if (displayName(id).toLowerCase() !== "lead") name.append(role);
   }
   meta.append(name);
   const line = document.createElement("span");
   line.className = "here-activity";
-  line.textContent = doing || "Online";
+  const bot = state.bootstrap?.bots?.find((b) => b.id === id);
+  line.textContent = doing || bot?.role || "No role written yet";
+  if (!doing && bot?.role) btn.title = bot.role;
   meta.append(line);
   btn.append(avWrap, meta);
   btn.onclick = () => paneOpen(state.activePane, "dm", `human__${id}`);
@@ -1872,7 +1887,11 @@ function floorLookOf(id) {
 }
 
 function toTileFurniture(items) {
-  return (items ?? []).map((f) => ({ id: f.id, kind: f.kind, x: Math.round(Number(f.x) / 8), y: Math.round(Number(f.y) / 8) }));
+  return (items ?? []).map((f) => ({
+    id: f.id,
+    kind: f.kind,
+    ...clampToRoom({ x: Math.round(Number(f.x) / 8), y: Math.round(Number(f.y) / 8) }),
+  }));
 }
 
 function renderFloorFurniture(items) {
@@ -1915,8 +1934,8 @@ function paintFloorHint() {
     hint.textContent = hold
       ? "Click to place " + hold + " · Esc to cancel"
       : state.kind === "channel"
-        ? "Click carpet to walk · a person to DM · drag to pan, wheel to zoom"
-        : "Click carpet to walk · a door to enter";
+        ? "Click floor to walk · a person to DM · drag to pan, wheel to zoom"
+        : "Click floor to walk · a door to enter";
   }
   box?.classList.toggle("holding", Boolean(hold));
 }
@@ -1977,6 +1996,9 @@ function bindFloorKit() {
   const kit = els.floorKit;
   if (!kit || kit.dataset.bound) return;
   kit.dataset.bound = "1";
+  document.getElementById("floor-decor")?.addEventListener("toggle", (ev) => {
+    if (!ev.target.open) clearFloorHold();
+  });
   kit.addEventListener("click", (ev) => {
     const btn = ev.target.closest("[data-kind]");
     if (!btn) return;
@@ -2019,7 +2041,7 @@ function renderFloor(hereIds, leadId) {
   const plaque = els.floorPlaque;
   if (plaque) {
     plaque.textContent =
-      state.kind === "channel" && state.id ? "#" + state.id : "desk";
+      state.kind === "channel" && state.id ? "#" + state.id : "1:1";
   }
   if (!game) return;
   const members = hereIds.map((id) => ({
@@ -2033,6 +2055,7 @@ function renderFloor(hereIds, leadId) {
   game.setState({
     members,
     furniture: toTileFurniture(state.floorItems),
+    roomLabel: plaque?.textContent ?? "",
     you: { look: floorLookOf("you"), home: isoYouHome(hereIds.length) },
   });
 }
@@ -2046,11 +2069,11 @@ function renderPresence() {
     const ch = currentChannel();
     hereIds = ch?.memberBotIds ?? [];
     leadId = ch?.leadBotId ?? null;
-    if (els.deskLabel) els.deskLabel.textContent = `Members — ${hereIds.length}`;
+    if (els.deskLabel) els.deskLabel.textContent = `${hereIds.length} in this room`;
   } else {
     const dm = parseDm(state.id);
     hereIds = dm.withHuman ? [dm.b] : [dm.a, dm.b].filter(Boolean);
-    if (els.deskLabel) els.deskLabel.textContent = "Online";
+    if (els.deskLabel) els.deskLabel.textContent = "In this chat";
   }
   const byId = new Map(bots.map((b) => [b.id, b]));
   const present = hereIds.filter((id) => byId.has(id));
@@ -2066,7 +2089,27 @@ function renderPresence() {
   }
 }
 
-function startTurn(id, kind) {
+function timeEl(ts) {
+  const at = ts ? new Date(ts) : new Date();
+  const el = document.createElement("time");
+  if (Number.isNaN(at.getTime())) return el;
+  el.dateTime = at.toISOString();
+  el.title = at.toLocaleString();
+  el.textContent = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return el;
+}
+
+function foldEl(kind, label, body) {
+  const fold = document.createElement("details");
+  fold.className = `fold ${kind}`;
+  fold.hidden = true;
+  const summary = document.createElement("summary");
+  summary.textContent = label;
+  fold.append(summary, body);
+  return { fold, summary };
+}
+
+function startTurn(id, kind, ts) {
   const isYou = id === "you";
   const face = faceFor(id);
   const li = document.createElement("li");
@@ -2084,84 +2127,86 @@ function startTurn(id, kind) {
   col.className = "col";
   const whoEl = document.createElement("p");
   whoEl.className = "who";
-  whoEl.style.color = face.fg;
-  whoEl.textContent = displayName(id);
-  if (!isYou) {
+  const nameEl = document.createElement("span");
+  nameEl.className = "who-name";
+  nameEl.style.color = face.fg;
+  nameEl.textContent = displayName(id);
+  whoEl.append(nameEl);
+  if (!isYou && displayName(id).toLowerCase() !== id) {
     const tag = document.createElement("span");
     tag.className = "tag";
     tag.textContent = `@${id}`;
     whoEl.append(tag);
   }
+  whoEl.append(timeEl(ts));
 
-  const think = document.createElement("details");
-  think.className = "fold think";
-  think.hidden = true;
-  const thinkSum = document.createElement("summary");
-  thinkSum.textContent = "Thinking";
   const thinkBody = document.createElement("pre");
   thinkBody.className = "fold-body";
-  think.append(thinkSum, thinkBody);
-
-  const tools = document.createElement("details");
-  tools.className = "fold tools";
-  tools.hidden = true;
-  const toolsSum = document.createElement("summary");
-  toolsSum.textContent = "Tools";
+  const { fold: think } = foldEl("think", "Thinking", thinkBody);
   const toolList = document.createElement("ul");
   toolList.className = "fold-tools";
-  tools.append(toolsSum, toolList);
+  const { fold: tools, summary: toolsSum } = foldEl("tools", "Tools", toolList);
+  const folds = document.createElement("div");
+  folds.className = "folds";
+  folds.append(think, tools);
 
-  const copy = document.createElement("p");
+  const copy = document.createElement("div");
   copy.className = "copy";
   copy.dataset.raw = "";
+  const live = document.createElement("p");
+  live.className = "live";
+  live.hidden = true;
 
   if (isYou || kind === "error") col.append(whoEl, copy);
-  else col.append(whoEl, think, tools, copy);
+  else col.append(whoEl, folds, copy, live);
   li.append(avatar, col);
+  els.log.querySelector(".thread-empty")?.remove();
   els.log.append(li);
-  const turn = {
-    botId: id,
-    sealed: isYou || kind === "error",
-    li,
-    copy,
-    think,
-    thinkBody,
-    tools,
-    toolsSum,
-    toolList,
-    toolCount: 0,
-  };
-  currentTurn = turn;
+  const turn = { botId: id, li, col, copy, live, think, thinkBody, tools, toolsSum, toolList, toolCount: 0 };
   pinBottom();
   return turn;
 }
 
-function ensureTurn(botId) {
-  if (currentTurn && currentTurn.botId !== botId) currentTurn.sealed = true;
-  if (currentTurn && currentTurn.botId === botId && !currentTurn.sealed) {
-    return currentTurn;
+function ensureTurn(botId, ts) {
+  let turn = openTurns.get(botId);
+  if (!turn) {
+    turn = startTurn(botId, undefined, ts);
+    openTurns.set(botId, turn);
   }
-  return startTurn(botId);
+  return turn;
 }
 
-function appendAccount(botId, text, seal) {
-  floorGame?.say(botId, text);
-  const turn = ensureTurn(botId);
+/** The bot is finished. A block that never got content goes away. */
+function sealTurn(botId) {
+  const turn = openTurns.get(botId);
+  openTurns.delete(botId);
+  if (!turn) return;
+  paintLive(turn, "");
+  const empty = !turn.copy.dataset.raw && turn.think.hidden && turn.tools.hidden;
+  if (empty && !turn.col.querySelector(".receipt")) turn.li.remove();
+}
+
+function sealAllTurns() {
+  for (const botId of [...openTurns.keys()]) sealTurn(botId);
+}
+
+function appendAccount(botId, text, seal, ts) {
+  const turn = ensureTurn(botId, ts);
   setCopy(turn.copy, (turn.copy.dataset.raw || "") + text);
   if (seal) {
-    turn.sealed = true;
-    if (state.running) setActivity(botId, null);
-  } else if (state.running) {
-    setActivity(botId, "Writing");
+    sealTurn(botId);
+  } else {
+    floorGame?.say(botId, text);
+    if (state.running) setActivity(botId, "Writing");
   }
   pinBottom();
   return turn.copy;
 }
 
-function appendThinking(botId, text) {
+function appendThinking(botId, text, ts) {
   if (!text) return;
+  const turn = ensureTurn(botId, ts);
   if (state.running) setActivity(botId, "Thinking");
-  const turn = ensureTurn(botId);
   turn.think.hidden = false;
   turn.thinkBody.textContent += text;
   pinBottom();
@@ -2169,19 +2214,22 @@ function appendThinking(botId, text) {
 
 function appendTool(botId, name, args, output, shot) {
   if (!name && !shot) return;
-  if (state.running) setActivity(botId, activityLabel(name, args));
   const turn = ensureTurn(botId);
-  const path = shot; // only real browser-tool shots attach an image  never scan output text
-  const last = turn.toolList.lastElementChild;
-  const merge =
-    last &&
-    last.dataset.name === String(name ?? "") &&
-    !last.querySelector("img");
-  const li = merge ? last : document.createElement("li");
-  if (!merge) {
+  // a row with output is a finished call: the model reads it next
+  if (state.running) setActivity(botId, output === undefined ? activityLabel(name, args) : "Reading the result");
+  const path = shot; // only real browser-tool shots attach an image  never scan output text
+  // a result row belongs to the call that asked for it; parallel calls finish in any order
+  const isResult = output !== undefined || Boolean(shot);
+  const asked = isResult
+    ? [...turn.toolList.children].find((el) => el.dataset.name === String(name ?? "") && !el.dataset.done)
+    : undefined;
+  if (isResult && !asked && !shot) return;
+  const li = asked ?? document.createElement("li");
+  if (isResult) li.dataset.done = "1";
+  if (!asked) {
     turn.tools.hidden = false;
     turn.toolCount += 1;
-    turn.toolsSum.textContent = turn.toolCount === 1 ? "1 tool" : `${turn.toolCount} tools`;
+    turn.toolsSum.textContent = turn.toolCount === 1 ? "1 tool call" : `${turn.toolCount} tool calls`;
     li.dataset.name = String(name ?? "");
     li.textContent = shot ? (toolLabel(name, args) || "screenshot") : toolLabel(name, args);
     turn.toolList.append(li);
@@ -2195,6 +2243,106 @@ function appendTool(botId, name, args, output, shot) {
     li.append(img);
   }
   pinBottom();
+}
+
+/** What the engine saw this turn: patched files and commands (ADR-0065). Not the bot's words. */
+function appendReceipt(row) {
+  const { files = [], failed = [], commands = [] } = row;
+  const nothing = !files.length && !failed.length && !commands.length;
+  if (nothing && !openTurns.has(row.botId)) return;
+  const turn = ensureTurn(row.botId, row.ts);
+  turn.col.querySelector(".receipt")?.remove();
+  const box = document.createElement("div");
+  box.className = "receipt";
+  if (nothing) {
+    box.classList.add("none");
+    box.textContent = "No files changed";
+  }
+  const count = (cls, sign, n) => {
+    const el = document.createElement("span");
+    el.className = cls;
+    el.textContent = `${sign}${n}`;
+    return el;
+  };
+  for (const file of files) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "receipt-file";
+    btn.title = `${file.created ? "Created" : "Changed"} by @${row.botId}. Open the diff.`;
+    btn.append(ico("file"), file.path);
+    if (file.added) btn.append(count("diff-add", "+", file.added));
+    if (file.removed) btn.append(count("diff-del", "−", file.removed));
+    btn.onclick = () => openFilesModal(file.path);
+    box.append(btn);
+  }
+  for (const path of failed) {
+    const el = document.createElement("span");
+    el.className = "receipt-file failed";
+    el.append(ico("x"), `${path} not changed`);
+    box.append(el);
+  }
+  for (const run of commands) {
+    const fold = document.createElement("details");
+    fold.className = `receipt-run ${run.ok ? "ok" : "failed"}`;
+    const summary = document.createElement("summary");
+    const verdict = document.createElement("span");
+    verdict.textContent = run.ok ? "passed" : "failed";
+    summary.append(ico(run.ok ? "check" : "x"), run.command, verdict);
+    const tail = document.createElement("pre");
+    tail.textContent = run.tail || "No output.";
+    fold.append(summary, tail);
+    box.append(fold);
+  }
+  turn.copy.after(box);
+  pinBottom();
+}
+
+function appendStatus(text) {
+  const li = document.createElement("li");
+  li.className = "status";
+  li.textContent = text;
+  els.log?.append(li);
+  pinBottom();
+}
+
+function paintEmptyThread() {
+  if (!els.log || els.log.children.length) return;
+  const li = document.createElement("li");
+  li.className = "thread-empty";
+  const title = document.createElement("h2");
+  const body = document.createElement("p");
+  li.append(title, body);
+  const channel = currentChannel();
+  if (channel) {
+    const lead = channel.leadBotId ? displayName(channel.leadBotId) : "";
+    title.textContent = `Give #${channel.id} a job`;
+    body.textContent = lead
+      ? `Write it below. ${lead} picks it up and hands out the work. To pick someone yourself, mention them.`
+      : "Write it below and mention who should do it. This room has no lead.";
+    const row = document.createElement("div");
+    row.className = "thread-empty-people";
+    for (const id of channel.memberBotIds ?? []) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "chip";
+      btn.textContent = `@${id}`;
+      btn.title = state.bootstrap?.bots?.find((b) => b.id === id)?.role || displayName(id);
+      btn.onclick = () => {
+        els.draft.value = `@${id} ${els.draft.value.replace(/^@[\w-]+ /, "")}`;
+        els.draft.focus();
+      };
+      row.append(btn);
+    }
+    li.append(row);
+  } else if (isWatchingDm(state.id)) {
+    title.textContent = "No messages yet";
+    body.textContent = "You can read what these two send each other. You cannot post here.";
+  } else {
+    const name = displayName(parseDm(state.id).b);
+    title.textContent = `Talk to ${name}`;
+    body.textContent = `Only ${name} answers here. Mentions do not wake anyone else.`;
+  }
+  els.log.append(li);
 }
 
 function shortenChatError(text) {
@@ -2223,10 +2371,12 @@ function shortenChatError(text) {
   return raw.length > 400 ? `${raw.slice(0, 400)}…` : raw;
 }
 
-function addMessage({ who, botId, text, kind }) {
+function addMessage({ who, botId, text, kind, ts }) {
   const id = botIdFromWho(who, botId);
   if (id === "you" || kind === "error") {
-    const turn = startTurn(id, kind);
+    if (id === "you") sealAllTurns();
+    else sealTurn(id);
+    const turn = startTurn(id, kind, ts);
     setCopy(turn.copy, kind === "error" ? shortenChatError(text) : text);
     if (kind === "error" && state.lastPrompt && state.kind === "channel") {
       const retry = document.createElement("button");
@@ -2239,10 +2389,9 @@ function addMessage({ who, botId, text, kind }) {
       };
       turn.copy.append(retry);
     }
-    currentTurn = null;
     return turn.copy;
   }
-  return appendAccount(id, text, true);
+  return appendAccount(id, text, true, ts);
 }
 
 function inviteToken() {
@@ -2343,7 +2492,7 @@ async function openThread(kind, id) {
   state.kind = kind;
   state.id = id;
   if (kind === "channel") {
-    if (els.kicker) els.kicker.textContent = "channel";
+    if (els.kicker) els.kicker.hidden = true;
     const ch = state.bootstrap.channels.find((c) => c.id === id);
     const icon = ch?.icon && ch.icon !== "#" ? ch.icon : "#";
     if (els.title) els.title.textContent = `${icon} ${ch?.title || id}`;
@@ -2351,6 +2500,7 @@ async function openThread(kind, id) {
   } else {
     const dm = parseDm(id);
     if (els.kicker) {
+      els.kicker.hidden = false;
       els.kicker.textContent = dm.withHuman ? "with you" : dmSubline({ withHuman: false, a: dm.a, b: dm.b });
     }
     if (els.title) els.title.textContent = dmHeadline(id);
@@ -2374,18 +2524,20 @@ async function openThread(kind, id) {
   const rows = await (await api(`/api/thread?${q}`)).json();
   // Loading the other pane must not abort the in-flight NDJSON turn.
   const keepRun = Boolean(state.running && state.activePane !== state.runPane);
-  const savedTurn = keepRun ? currentTurn : null;
+  const savedTurns = keepRun ? openTurns : null;
   const savedBusy = keepRun ? new Set(state.busy) : null;
   const savedActivity = keepRun ? { ...state.activity } : null;
   els.log?.replaceChildren();
-  currentTurn = null;
+  openTurns = new Map();
   const cut = clearedAt(kind, id);
   for (const row of rows) {
     if (cut && row.ts && row.ts < cut) continue;
     if (row.type === "message") {
-      addMessage({ who: row.who, botId: row.botId, text: row.text });
+      addMessage({ who: row.who, botId: row.botId, text: row.text, ts: row.ts });
+    } else if (row.type === "receipt") {
+      appendReceipt(row);
     } else if (row.type === "thinking") {
-      appendThinking(row.botId, row.text);
+      appendThinking(row.botId, row.text, row.ts);
     } else if (row.type === "tool") {
       appendTool(row.botId, row.name, row.args, row.output, row.shot);
     } else if (row.type === "error") {
@@ -2394,17 +2546,16 @@ async function openThread(kind, id) {
         botId: row.botId,
         text: row.text,
         kind: "error",
+        ts: row.ts,
       });
     } else if (row.type === "held" || row.type === "ignored") {
-      const li = document.createElement("li");
-      li.className = "status";
-      li.textContent = row.text;
-      els.log?.append(li);
+      appendStatus(row.text);
     }
   }
-  if (currentTurn) currentTurn.sealed = true;
+  sealAllTurns();
+  paintEmptyThread();
   if (keepRun) {
-    currentTurn = savedTurn;
+    openTurns = savedTurns;
     state.busy = savedBusy;
     state.activity = savedActivity;
   } else {
@@ -2426,7 +2577,7 @@ function paintFace(el, glyph, id) {
   el.style.color = face.fg;
 }
 
-const ICONS = ["λ","◆","✦","※","▣","●","▲","■","★","⚙","✎","⌂","⚑","◎","◇","△","▶","⌘","∞","#","@","Σ","Ω","μ","Ã€","◉"];
+const ICONS = ["λ","◆","✦","※","▣","●","▲","■","★","⚙","✎","⌂","⚑","◎","◇","△","▶","⌘","∞","#","@","Σ","Ω","μ","π","◉"];
 const iconPickers = {};
 
 function bindIconPicker(kind, fallback) {
@@ -3357,6 +3508,10 @@ document.getElementById("desk-toggle")?.addEventListener("click", () => {
   state.deskOpen = !state.deskOpen;
   applyDesk();
 });
+document.getElementById("desk-grow")?.addEventListener("click", () => {
+  state.deskWide = !state.deskWide;
+  applyDesk();
+});
 document.getElementById("app-top")?.addEventListener("dblclick", (ev) => {
   if (ev.target.closest("button, input, label")) return;
   if (isDesktopShell()) windowCall("toggle");
@@ -4256,14 +4411,16 @@ async function onComposerSubmit(ev) {
           const row = JSON.parse(line);
           bindPane(state.runPane);
           if (row.type === "status") {
-            const li = document.createElement("li");
-            li.className = "status";
-            li.textContent = row.message;
-            els.log?.append(li);
-            workingEl?.querySelector(".working-label")?.replaceChildren(row.message);
-            const who = String(row.message).split("→")[0]?.trim();
-            if (who) setActivity(who, "Calling model");
-            pinBottom();
+            const call = /^([a-z0-9-]+) → (fallback )?(.+)$/.exec(String(row.message));
+            if (call) {
+              workingEl?.remove();
+              workingEl = null;
+              const [, who, fallback, model] = call;
+              ensureTurn(who).li.querySelector(".who").title = model;
+              setActivity(who, fallback ? `Switching to ${model}` : "Starting");
+            } else {
+              appendStatus(row.message);
+            }
           } else if (row.type === "text") {
             workingEl?.remove();
             workingEl = null;
@@ -4274,6 +4431,11 @@ async function onComposerSubmit(ev) {
             workingEl?.remove();
             workingEl = null;
             appendTool(row.botId, row.name, row.args, row.output, row.shot);
+          } else if (row.type === "receipt") {
+            appendReceipt(row);
+          } else if (row.type === "settled") {
+            sealTurn(row.botId);
+            setActivity(row.botId, null);
           } else if (row.type === "ask") {
             showAsk(row);
           } else if (row.type === "error") {
@@ -4288,19 +4450,9 @@ async function onComposerSubmit(ev) {
           } else if (row.type === "done") {
             workingEl?.remove();
             workingEl = null;
-            if (row.ignored?.text) {
-              const li = document.createElement("li");
-              li.className = "status";
-              li.textContent = row.ignored.text;
-              els.log?.append(li);
-            }
-            if (row.held?.text) {
-              const li = document.createElement("li");
-              li.className = "status";
-              li.textContent = row.held.text;
-              els.log?.append(li);
-            }
-            if (currentTurn) currentTurn.sealed = true;
+            if (row.ignored?.text) appendStatus(row.ignored.text);
+            if (row.held?.text) appendStatus(row.held.text);
+            sealAllTurns();
             state.bootstrap = await (await api("/api/bootstrap")).json();
             markRead(runKind, runId);
             renderRail();
@@ -4317,6 +4469,9 @@ async function onComposerSubmit(ev) {
   }
   workingEl?.remove();
   workingEl = null;
+  sealAllTurns();
+  // a stopped run has nobody left to answer
+  for (const card of document.querySelectorAll(".ask-card")) card.remove();
   setRunning(false);
   bindPane(state.runPane);
   if (els.send) els.send.disabled = false;
@@ -4332,11 +4487,18 @@ function connectionLostMessage(err) {
   return text;
 }
 
+function askLabel(tool, args) {
+  if (tool === "apply_patch") return `edit ${args?.path ?? "a file"}`;
+  if (tool === "shell") return `run ${args?.command ?? "a command"}`;
+  return `use ${toolLabel(tool, args)}`;
+}
+
 function showAsk(row) {
   const li = document.createElement("li");
   li.className = "ask-card";
   const label = document.createElement("span");
-  label.textContent = `@${row.botId} wants ${toolLabel(row.tool, row.args)}`;
+  label.textContent = `${displayName(row.botId)} wants to ${askLabel(row.tool, row.args)}`;
+  setActivity(row.botId, "Waiting for you");
   const allow = document.createElement("button");
   allow.type = "button";
   allow.className = "primary";
@@ -4353,11 +4515,13 @@ function showAsk(row) {
     allow.disabled = true;
     always.disabled = true;
     deny.disabled = true;
+    // before the request: the stream may settle this person before the reply lands
+    setActivity(row.botId, "Working");
     api("/api/permission", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ decision, tool: row.tool, args: row.args ?? {} }),
-    }).catch((err) => {
+      body: JSON.stringify({ decision, id: row.id }),
+    }).then(() => li.remove()).catch((err) => {
       addMessage({ who: "error", text: String(err), kind: "error" });
     });
   };
@@ -5061,7 +5225,8 @@ function runSlash(id) {
   if (id === "clear") {
     setClearedNow();
     els.log.replaceChildren();
-    currentTurn = null;
+    openTurns = new Map();
+    paintEmptyThread();
     return;
   }
   if (id === "compact") {
@@ -5194,7 +5359,7 @@ function colorDiff(snippet) {
     .join("\n");
 }
 
-async function openFilesModal() {
+async function openFilesModal(openPath = "") {
   const list = document.getElementById("files-list");
   list.replaceChildren();
   try {
@@ -5203,19 +5368,21 @@ async function openFilesModal() {
     if (!rows.length) {
       const empty = document.createElement("li");
       empty.className = "desk-empty";
-      empty.textContent = "No file touches in this thread.";
+      empty.textContent = "Nobody has opened or changed a file in this thread yet.";
       list.append(empty);
     } else {
       for (const row of rows) {
         const li = document.createElement("li");
         const details = document.createElement("details");
+        details.open = row.path === openPath;
         const summary = document.createElement("summary");
         const path = document.createElement("span");
         path.className = "path";
         path.textContent = row.path;
         const meta = document.createElement("span");
         meta.className = "meta";
-        meta.textContent = `${row.tool}${row.botId ? ` · @${row.botId}` : ""}`;
+        const verbs = { apply_patch: "edited", read: "read", shell: "used in a command" };
+        meta.textContent = [verbs[row.tool] ?? row.tool, row.botId && `by @${row.botId}`].filter(Boolean).join(" ");
         summary.append(path, " ", meta);
         details.append(summary);
         if (row.snippet) {

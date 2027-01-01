@@ -1,9 +1,10 @@
-﻿// Crew office floor â€” a warm isometric canvas diorama (meeting-room edition).
-// Rendering + input only. Pure math lives in floor-iso.js.
+// Crew office floor: an isometric cutaway of one room, drawn on a canvas (ADR-0063).
+// Rendering and input only. Layout, pathing, and label placement live in floor-iso.js.
 
 import {
   COLS,
   ROWS,
+  TABLE,
   TILE_W,
   TILE_H,
   buildBlocked,
@@ -12,92 +13,83 @@ import {
   findPath,
   inRoom,
   iso,
+  placeLabels,
   screenToTile,
+  seatSlot,
+  skyFor,
   walkDuration,
+  youHome,
 } from "./floor-iso.js";
 
 const SKINS = {
-  light: { base: "#f6cba0", shade: "#d9a877" },
+  light: { base: "#f6cba0", shade: "#dba878" },
   mid: { base: "#d19a6a", shade: "#b07a48" },
   dark: { base: "#9a6642", shade: "#7a4c2e" },
 };
 const HAIR = {
-  short: { c: "#40332b", d: "#2b221d" },
-  ponytail: { c: "#7a5433", d: "#5b3d22" },
-  buzz: { c: "#332b26", d: "#211c19" },
-  curly: { c: "#26201c", d: "#171310" },
-  none: { c: null, d: null },
+  short: { base: "#4a382c", shade: "#33261d" },
+  ponytail: { base: "#8a5d36", shade: "#6a4526" },
+  buzz: { base: "#3a302a", shade: "#2a221d" },
+  curly: { base: "#2c2420", shade: "#1c1613" },
+  none: null,
 };
 const TOPS = {
-  hoodie: { c: "#5b84c2", d: "#41659a" },
-  tee: { c: "#d8e0e8", d: "#aeb9c4" },
-  polo: { c: "#6aa668", d: "#4f8350" },
-  sweater: { c: "#b5737c", d: "#93575f" },
-};
-const PANTS = "#343a4c";
-const SHOES = "#1c1f29";
-
-// warm meeting room palette
-const FLOOR_BASE = "#b98a5a";
-const FLOOR_ALT = "#b08254";
-const FLOOR_SEAM = "rgba(92,62,38,0.5)";
-const FLOOR_EDGE = "#8a6244";
-const WALL_UPPER = "#e3cda4";
-const WALL_UPPER_D = "#d3b98e";
-const WAINSCOT = "#a86e3e";
-const BASEBOARD = "#4a2e1c";
-const WALL_SIDE = "#d3b98e";
-
-const POSE_COLORS = {
-  thinking: "#b48be0",
-  working: "#5aa9e6",
-  writing: "#e0a458",
-  idle: null,
+  hoodie: { base: "#5b84c2", shade: "#45679b", mark: "#dfe8f5" },
+  tee: { base: "#d8e0e8", shade: "#b3bfca", mark: "#b3bfca" },
+  polo: { base: "#6aa668", shade: "#4f8350", mark: "#e8f2e4" },
+  sweater: { base: "#b5737c", shade: "#93575f", mark: "#e9c9a0" },
 };
 
-// meeting table occupies these tiles (blocked)
-const TABLE_TILES = [
-  { x: 9, y: 4 },
-  { x: 10, y: 4 },
-  { x: 9, y: 5 },
-  { x: 10, y: 5 },
-];
-// seats around the table: [tile, facing]
-const SEATS = [
-  { x: 9, y: 3, dir: "front" },
-  { x: 10, y: 3, dir: "front" },
-  { x: 8, y: 4, dir: "side-r" },
-  { x: 11, y: 4, dir: "side-l" },
-  { x: 8, y: 5, dir: "side-r" },
-  { x: 11, y: 5, dir: "side-l" },
+// The room, lit by brass lamps. It shares its greens with the interface around it.
+const ROOM = {
+  planks: ["#c4915a", "#bb8750", "#cc9a63", "#b6824c"],
+  seam: "rgba(84,48,22,0.34)",
+  slabLeft: "#7a4f2c",
+  slabRight: "#5e3b20",
+  backWall: "#5b8a74",
+  sideWall: "#477262",
+  backWood: "#8d623b",
+  sideWood: "#744e2d",
+  cap: "#86ad98",
+  trim: "#e6d6ad",
+  brass: "#e6b656",
+  wood: { top: "#94643b", left: "#7a4f2c", right: "#5e3b20" },
+  darkWood: { top: "#6e4727", left: "#57371e", right: "#432915" },
+};
+
+const POSE_COLORS = { thinking: "#c3a3ef", working: "#7cc4f2", writing: "#f2c46b" };
+const WALL_H = 98;
+const SLAB = 12;
+const DOOR = { w: 36, h: 66 };
+/** The fixed bookshelf stands on these tiles. */
+const DECOR_TILES = [
+  { x: 1, y: 0 },
+  { x: 2, y: 0 },
 ];
 
-const SPRITE_W = 14;
-const SPRITE_H = 22;
-const SCALE = 4;
+const SPRITE_W = 16;
+const SPRITE_H = 24;
+const SPRITE_PX = 4;
+/** World size of one sprite cell. */
+const CELL = 2.7;
+const HEAD_TOP = SPRITE_H * CELL - 8;
+
+const LABEL_FONT = '600 11px "IBM Plex Sans", system-ui, sans-serif';
+const BUBBLE_FONT = '500 12px "IBM Plex Sans", system-ui, sans-serif';
 
 function lookColors(look) {
   const l = look || {};
   return {
     skin: SKINS[l.skin] || SKINS.mid,
-    hair: HAIR[l.hair] || HAIR.short,
+    hair: l.hair === "none" ? null : HAIR[l.hair] || HAIR.short,
     top: TOPS[l.top] || TOPS.tee,
   };
 }
 
-function poseOf(activity) {
-  const a = String(activity || "").toLowerCase();
-  if (!a || a === "online") return "idle";
-  if (a.includes("thinking") || a.includes("reasoning")) return "thinking";
-  if (a.includes("call") || a.includes("model")) return "thinking";
-  if (a.includes("writ") || a.includes("account")) return "writing";
-  return "working";
-}
-
 function hash01(x, y) {
   let h = (x * 374761393 + y * 668265263) >>> 0;
-  h = (h ^ (h >> 13)) * 1274126177;
-  return ((h ^ (h >> 16)) >>> 0) / 4294967295;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
 }
 
 function hashFrame(id) {
@@ -106,664 +98,574 @@ function hashFrame(id) {
   return h;
 }
 
+/** Grid position plus height, in world pixels. */
+function at3(x, y, z = 0) {
+  const p = iso(x, y);
+  return { x: p.x, y: p.y - z };
+}
+
+/** The middle of a tile: where things and people stand. */
+const spot = (tile) => iso(tile.x + 0.5, tile.y + 0.5);
+
+function poly(g, points, fill) {
+  g.beginPath();
+  points.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)));
+  g.closePath();
+  g.fillStyle = fill;
+  g.fill();
+}
+
+/** An isometric box. Only the three faces the camera sees. */
+function box(g, x0, y0, x1, y1, z0, z1, { top, left, right }) {
+  poly(g, [at3(x0, y1, z1), at3(x1, y1, z1), at3(x1, y1, z0), at3(x0, y1, z0)], left);
+  poly(g, [at3(x1, y1, z1), at3(x1, y0, z1), at3(x1, y0, z0), at3(x1, y1, z0)], right);
+  poly(g, [at3(x0, y0, z1), at3(x1, y0, z1), at3(x1, y1, z1), at3(x0, y1, z1)], top);
+}
+
+function roundRect(g, x, y, w, h, r) {
+  g.beginPath();
+  g.roundRect(x, y, w, h, r);
+}
+
+/** Draws in a wall's own plane. Local x runs along the wall, local y runs down. */
+function onWall(g, wall, tile, z, draw) {
+  const p = wall === "back" ? at3(tile, 0, z) : at3(0, tile, z);
+  g.save();
+  g.transform(1, wall === "back" ? 0.5 : -0.5, 0, 1, p.x, p.y);
+  draw(g);
+  g.restore();
+}
+
+function drawShadow(g, x, y, w) {
+  g.fillStyle = "rgba(40,20,8,0.30)";
+  g.beginPath();
+  g.ellipse(x, y, w, w * 0.5, 0, 0, Math.PI * 2);
+  g.fill();
+}
+
+function glow(g, x, y, r, rgb, alpha) {
+  const fill = g.createRadialGradient(x, y, 0, x, y, r);
+  fill.addColorStop(0, `rgba(${rgb},${alpha})`);
+  fill.addColorStop(1, `rgba(${rgb},0)`);
+  g.fillStyle = fill;
+  g.fillRect(x - r, y - r, r * 2, r * 2);
+}
+
+// ---------- the room ----------
+
+function drawFloorSlab(g) {
+  poly(g, [at3(0, ROWS), at3(COLS, ROWS), at3(COLS, ROWS, -SLAB), at3(0, ROWS, -SLAB)], ROOM.slabLeft);
+  poly(g, [at3(COLS, ROWS), at3(COLS, 0), at3(COLS, 0, -SLAB), at3(COLS, ROWS, -SLAB)], ROOM.slabRight);
+  // long boards, two to a tile, with staggered joints
+  for (let row = 0; row < ROWS * 2; row++) {
+    const y0 = row / 2;
+    let x = 0;
+    let n = 0;
+    while (x < COLS) {
+      const len = n === 0 ? 1 + Math.floor(hash01(row, 7) * 3) : 3 + Math.floor(hash01(row, n) * 3);
+      const end = Math.min(COLS, x + len);
+      const shade = ROOM.planks[Math.floor(hash01(row * 3 + 1, n * 5 + 2) * ROOM.planks.length)];
+      poly(g, [at3(x, y0), at3(end, y0), at3(end, y0 + 0.5), at3(x, y0 + 0.5)], shade);
+      g.strokeStyle = ROOM.seam;
+      g.lineWidth = 0.8;
+      g.beginPath();
+      const a = at3(x, y0 + 0.5);
+      const b = at3(end, y0 + 0.5);
+      const c = at3(end, y0);
+      g.moveTo(a.x, a.y);
+      g.lineTo(b.x, b.y);
+      g.lineTo(c.x, c.y);
+      g.stroke();
+      x = end;
+      n += 1;
+    }
+  }
+}
+
+function drawRug(g, x0, y0, x1, y1, main, border) {
+  const inset = (d) => [at3(x0 + d, y0 + d), at3(x1 - d, y0 + d), at3(x1 - d, y1 - d), at3(x0 + d, y1 - d)];
+  poly(g, inset(0), main);
+  poly(g, inset(0.14), border);
+  poly(g, inset(0.24), main);
+}
+
+function drawWalls(g) {
+  const T = 0.28; // thickness, in tiles
+  const faces = [
+    ["back", ROOM.backWall, ROOM.backWood, COLS],
+    ["side", ROOM.sideWall, ROOM.sideWood, ROWS],
+  ];
+  for (const [wall, paint, wood, len] of faces) {
+    const p = (t, z) => (wall === "back" ? at3(t, 0, z) : at3(0, t, z));
+    const band = (z0, z1, fill) => poly(g, [p(0, z1), p(len, z1), p(len, z0), p(0, z0)], fill);
+    band(0, WALL_H, paint);
+    band(0, 30, wood);
+    band(30, 33, ROOM.trim);
+    band(0, 5, ROOM.darkWood.right);
+    g.strokeStyle = "rgba(40,22,10,0.28)";
+    g.lineWidth = 1;
+    for (let t = 1; t < len; t++) {
+      g.beginPath();
+      g.moveTo(p(t, 29).x, p(t, 29).y);
+      g.lineTo(p(t, 5).x, p(t, 5).y);
+      g.stroke();
+    }
+  }
+  // the cut edge on top, and the two ends
+  poly(
+    g,
+    [at3(0, 0, WALL_H), at3(COLS, 0, WALL_H), at3(COLS, -T, WALL_H), at3(-T, -T, WALL_H), at3(-T, ROWS, WALL_H), at3(0, ROWS, WALL_H)],
+    ROOM.cap,
+  );
+  poly(g, [at3(COLS, 0, WALL_H), at3(COLS, -T, WALL_H), at3(COLS, -T, -SLAB), at3(COLS, 0, -SLAB)], "#3a5f51");
+  poly(g, [at3(0, ROWS, WALL_H), at3(-T, ROWS, WALL_H), at3(-T, ROWS, -SLAB), at3(0, ROWS, -SLAB)], "#4f7d69");
+  // shade where the walls meet the floor
+  poly(g, [at3(0, 0), at3(COLS, 0), at3(COLS, 0.35), at3(0.35, 0.35), at3(0.35, ROWS), at3(0, ROWS)], "rgba(50,26,10,0.22)");
+}
+
+function drawWindow(g, tile, sky) {
+  const w = 62;
+  const h = 46;
+  onWall(g, "side", tile, 88, () => {
+    g.fillStyle = ROOM.trim;
+    g.fillRect(-3, -3, w + 6, h + 6);
+    const fill = g.createLinearGradient(0, 0, 0, h);
+    fill.addColorStop(0, sky.top);
+    fill.addColorStop(1, sky.bottom);
+    g.fillStyle = fill;
+    g.fillRect(0, 0, w, h);
+    if (sky.name === "night") {
+      g.fillStyle = "#f5ecd0";
+      for (const [x, y] of [[9, 8], [22, 17], [41, 7], [52, 20], [30, 29]]) g.fillRect(x, y, 1.6, 1.6);
+    } else {
+      g.fillStyle = "rgba(255,255,255,0.75)";
+      for (const [x, y, len] of [[8, 13, 16], [12, 10, 9], [37, 24, 18], [42, 21, 9]]) g.fillRect(x, y, len, 3.5);
+    }
+    g.fillStyle = ROOM.trim;
+    g.fillRect(w / 2 - 1.5, 0, 3, h);
+    g.fillRect(0, h / 2 - 1.5, w, 3);
+  });
+}
+
+function drawSunlight(g, tile, sky) {
+  // the window's shape, thrown across the floor
+  poly(g, [at3(0.3, tile - 1.9), at3(0.3, tile - 0.1), at3(4.2, tile + 1.1), at3(4.2, tile - 0.7)], sky.light);
+}
+
+function drawBoard(g, label) {
+  onWall(g, "back", 3.6, 90, () => {
+    const w = 118;
+    const h = 48;
+    g.fillStyle = ROOM.wood.top;
+    g.fillRect(-3, -3, w + 6, h + 6);
+    g.fillStyle = "#f4f1e6";
+    g.fillRect(0, 0, w, h);
+    g.fillStyle = "#24463a";
+    g.textAlign = "left";
+    let size = 22;
+    do {
+      g.font = `700 ${size}px "Bricolage Grotesque", sans-serif`;
+      size -= 1;
+    } while (g.measureText(label).width > w - 16 && size > 7);
+    g.fillText(label, 8, 24);
+    for (const [color, y, len] of [["#c8574a", 31, 62], ["#4f7fb8", 38, 88]]) {
+      g.fillStyle = color;
+      g.fillRect(8, y, len, 2.4);
+    }
+    g.fillStyle = ROOM.darkWood.top;
+    g.fillRect(0, h + 3, w, 3);
+  });
+}
+
+function drawClock(g, hour) {
+  onWall(g, "back", 8.1, 80, () => {
+    g.fillStyle = ROOM.brass;
+    g.beginPath();
+    g.arc(0, 0, 12, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = "#f4f1e6";
+    g.beginPath();
+    g.arc(0, 0, 9.5, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = "#24332c";
+    g.lineWidth = 1.8;
+    const hand = (turn, len) => {
+      g.beginPath();
+      g.moveTo(0, 0);
+      g.lineTo(Math.sin(turn * Math.PI * 2) * len, -Math.cos(turn * Math.PI * 2) * len);
+      g.stroke();
+    };
+    hand(hour / 12, 5);
+    hand(hour % 1, 7.5);
+  });
+}
+
+function drawDoor(g, slot, hover) {
+  onWall(g, "back", slot.x + 0.5, DOOR.h, () => {
+    const { w, h } = DOOR;
+    g.translate(-w / 2, 0);
+    g.fillStyle = hover ? ROOM.brass : ROOM.trim;
+    g.fillRect(-3, -3, w + 6, h + 3);
+    g.fillStyle = hover ? "#8a5c35" : "#6f4828";
+    g.fillRect(0, 0, w, h);
+    g.fillStyle = "rgba(255,225,170,0.14)";
+    g.fillRect(5, 6, w - 10, 22);
+    g.fillRect(5, 34, w - 10, 24);
+    g.fillStyle = ROOM.brass;
+    g.beginPath();
+    g.arc(w - 5, 33, 2.2, 0, Math.PI * 2);
+    g.fill();
+  });
+}
+
+const BOOKS = ["#c8574a", "#4f7fb8", "#e6b656", "#7fb08a", "#b5737c", "#e9dfc4"];
+
+function drawShelf(g, x0, y0, x1, height) {
+  const y1 = y0 + 0.5;
+  drawShadow(g, at3((x0 + x1) / 2, y1).x, at3((x0 + x1) / 2, y1).y, 22);
+  box(g, x0, y0, x1, y1, 0, height, ROOM.darkWood);
+  const width = (x1 - x0) * (TILE_W / 2);
+  const rows = Math.floor((height - 4) / 17);
+  const p = at3(x0, y1, height);
+  g.save();
+  g.transform(1, 0.5, 0, 1, p.x, p.y);
+  for (let r = 0; r < rows; r++) {
+    const top = 4 + r * 17;
+    g.fillStyle = "#2c1a0c";
+    g.fillRect(3, top, width - 6, 14);
+    let x = 4;
+    let n = 0;
+    while (x < width - 8) {
+      const pick = hash01(r * 7 + 3, n * 11 + Math.round(x0 * 5));
+      const bw = 3 + Math.floor(pick * 3);
+      const bh = 9 + Math.floor(pick * 40) % 5;
+      if (pick > 0.12) {
+        g.fillStyle = BOOKS[Math.floor(pick * 97) % BOOKS.length];
+        g.fillRect(x, top + 14 - bh, bw, bh);
+      }
+      x += bw + 0.6;
+      n += 1;
+    }
+  }
+  g.restore();
+}
+
+function drawPlant(g, x, y, s = 1) {
+  drawShadow(g, x, y, 13 * s);
+  g.fillStyle = "#c98a5a";
+  g.beginPath();
+  g.moveTo(x - 9 * s, y - 15 * s);
+  g.lineTo(x + 9 * s, y - 15 * s);
+  g.lineTo(x + 6.5 * s, y + 2 * s);
+  g.lineTo(x - 6.5 * s, y + 2 * s);
+  g.closePath();
+  g.fill();
+  g.fillStyle = "#a86f43";
+  g.fillRect(x - 10 * s, y - 17 * s, 20 * s, 4 * s);
+  const leaf = (turn, len, color) => {
+    g.save();
+    g.translate(x, y - 17 * s);
+    g.rotate(turn);
+    g.fillStyle = color;
+    g.beginPath();
+    g.ellipse(0, (-len / 2) * s, 5 * s, (len / 2) * s, 0, 0, Math.PI * 2);
+    g.fill();
+    g.restore();
+  };
+  leaf(-1.0, 25, "#3b7a52");
+  leaf(1.0, 25, "#3b7a52");
+  leaf(-0.5, 32, "#4d9465");
+  leaf(0.55, 31, "#4d9465");
+  leaf(0.02, 37, "#63ad79");
+}
+
+function drawLamp(g, x, y) {
+  drawShadow(g, x, y, 11);
+  g.fillStyle = ROOM.brass;
+  g.fillRect(x - 1.5, y - 56, 3, 56);
+  g.beginPath();
+  g.ellipse(x, y, 8, 4, 0, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = "#f7e5b4";
+  g.beginPath();
+  g.moveTo(x - 7, y - 72);
+  g.lineTo(x + 7, y - 72);
+  g.lineTo(x + 13, y - 54);
+  g.lineTo(x - 13, y - 54);
+  g.closePath();
+  g.fill();
+  glow(g, x, y - 58, 52, "255,221,150", 0.34);
+}
+
+function drawSofa(g, tile) {
+  const { x, y } = tile;
+  const cloth = { top: "#a4524a", left: "#8a4039", right: "#6f312b" };
+  const back = { top: "#b25c53", left: "#96473f", right: "#7a3730" };
+  drawShadow(g, spot(tile).x, spot(tile).y + 6, 30);
+  box(g, x + 0.05, y - 0.35, x + 0.35, y + 1.35, 0, 30, back);
+  box(g, x + 0.3, y - 0.35, x + 1, y - 0.1, 0, 21, back);
+  box(g, x + 0.3, y - 0.1, x + 1, y + 1.1, 0, 14, cloth);
+  box(g, x + 0.3, y + 1.1, x + 1, y + 1.35, 0, 21, back);
+}
+
+function drawFurniture(g, item) {
+  const p = spot(item);
+  if (item.kind === "rug") {
+    drawRug(g, item.x - 0.5, item.y - 0.4, item.x + 1.5, item.y + 1.4, "#3c6f8a", "#e9dfc4");
+  } else if (item.kind === "plant") {
+    drawPlant(g, p.x, p.y + 4);
+  } else if (item.kind === "lamp") {
+    drawLamp(g, p.x, p.y);
+  } else if (item.kind === "sofa") {
+    drawSofa(g, item);
+  } else if (item.kind === "shelf") {
+    drawShelf(g, item.x + 0.05, item.y + 0.1, item.x + 0.95, 56);
+  }
+}
+
+function drawDeskLamp(g, x, y) {
+  const p = at3(x, y, TABLE.height);
+  g.fillStyle = ROOM.brass;
+  g.beginPath();
+  g.ellipse(p.x, p.y, 6, 3, 0, 0, Math.PI * 2);
+  g.fill();
+  g.fillRect(p.x - 1, p.y - 17, 2, 17);
+  glow(g, p.x, p.y - 6, 34, "255,221,150", 0.42);
+  g.fillStyle = "#2f7a5a";
+  g.beginPath();
+  g.ellipse(p.x, p.y - 16, 12, 6.5, 0, Math.PI, 0);
+  g.fill();
+  g.fillStyle = "#ffe9ae";
+  g.fillRect(p.x - 12, p.y - 16, 24, 2);
+}
+
+function drawLaptop(g, seat, pose) {
+  const z = TABLE.height;
+  const lid = 15;
+  const lit = POSE_COLORS[pose] ?? "#5f7a80";
+  const { dir } = seat;
+  // along: the hinge runs on x. Otherwise it runs on y.
+  const along = dir === "front" || dir === "back";
+  const u = (along ? seat.x : seat.y) + 0.2;
+  const v = { front: TABLE.y0 + 0.62, back: TABLE.y1 - 0.62, "side-r": TABLE.x0 + 0.62, "side-l": TABLE.x1 - 0.62 }[dir];
+  const edge = { front: TABLE.y0 + 0.12, back: TABLE.y1 - 0.12, "side-r": TABLE.x0 + 0.12, "side-l": TABLE.x1 - 0.12 }[dir];
+  const p = (a, b, h) => (along ? at3(a, b, z + h) : at3(b, a, z + h));
+  poly(g, [p(u, edge, 1), p(u + 0.6, edge, 1), p(u + 0.6, v, 1), p(u, v, 1)], "#aeb9b4");
+  const faces = [p(u, v, lid), p(u + 0.6, v, lid), p(u + 0.6, v, 1), p(u, v, 1)];
+  const screenToCamera = dir === "back" || dir === "side-l";
+  poly(g, faces, screenToCamera ? "#22302b" : "#c9d3ce");
+  if (screenToCamera) {
+    poly(g, [p(u + 0.06, v, lid - 2), p(u + 0.54, v, lid - 2), p(u + 0.54, v, 3), p(u + 0.06, v, 3)], lit);
+  }
+  if (POSE_COLORS[pose]) {
+    const mid = p(u + 0.3, v, 8);
+    const rgb = { thinking: "195,163,239", working: "124,196,242", writing: "242,196,107" }[pose];
+    glow(g, mid.x, mid.y, 24, rgb, 0.45);
+  }
+}
+
+function drawTable(g, members) {
+  const { x0, y0, x1, y1, height } = TABLE;
+  const leg = (x, y) => box(g, x, y, x + 0.25, y + 0.25, 0, height - 4, ROOM.darkWood);
+  poly(g, [at3(x0 + 0.1, y0 + 0.2), at3(x1 + 0.1, y0 + 0.2), at3(x1 + 0.1, y1 + 0.2), at3(x0 + 0.1, y1 + 0.2)], "rgba(40,20,8,0.28)");
+  leg(x0 + 0.15, y1 - 0.4);
+  leg(x1 - 0.4, y0 + 0.15);
+  leg(x1 - 0.4, y1 - 0.4);
+  box(g, x0, y0, x1, y1, height - 5, height, ROOM.wood);
+  drawDeskLamp(g, x0 + 1.15, y0 + 0.95);
+  drawDeskLamp(g, x1 - 1.15, y0 + 1.05);
+  for (const m of members) if (m.atTable) drawLaptop(g, { ...m.at, dir: m.dir }, m.pose);
+}
+
+function drawChair(g, tile, dir) {
+  const { x, y } = tile;
+  const seat = { top: "#3f6f5c", left: "#325a4a", right: "#28493c" };
+  const s = 0.2;
+  const e = 0.8;
+  const backrest = {
+    front: [s, s, e, s + 0.12],
+    back: [s, e - 0.12, e, e],
+    "side-r": [s, s, s + 0.12, e],
+    "side-l": [e - 0.12, s, e, e],
+  }[dir];
+  const rest = () => box(g, x + backrest[0], y + backrest[1], x + backrest[2], y + backrest[3], 12, 33, seat);
+  return {
+    under() {
+      drawShadow(g, spot(tile).x, spot(tile).y + 2, 17);
+      box(g, x + 0.42, y + 0.42, x + 0.58, y + 0.58, 0, 9, ROOM.darkWood);
+      box(g, x + s, y + s, x + e, y + e, 9, 13, seat);
+      if (dir === "front" || dir === "side-r") rest();
+    },
+    // a back turned to the camera hides part of the person
+    over() {
+      if (dir === "back" || dir === "side-l") rest();
+    },
+  };
+}
+
+// ---------- people ----------
+
+const sprites = new Map();
+
+function charSprite(look, pose, dir, frame) {
+  const key = `${look?.skin}|${look?.hair}|${look?.top}|${pose}|${dir}|${frame}`;
+  const cached = sprites.get(key);
+  if (cached) return cached;
+  const { skin, hair, top } = lookColors(look);
+  const cv = document.createElement("canvas");
+  cv.width = SPRITE_W * SPRITE_PX;
+  cv.height = SPRITE_H * SPRITE_PX;
+  const g = cv.getContext("2d");
+  const sitting = pose === "sit" || pose === "type";
+  const bob = (pose === "idle" || pose === "sit") && frame === 1 ? 1 : 0;
+  const px = (x, y, w, h, color) => {
+    g.fillStyle = color;
+    g.fillRect(x * SPRITE_PX, y * SPRITE_PX, w * SPRITE_PX, h * SPRITE_PX);
+  };
+  const up = (x, y, w, h, color) => px(x, y + bob, w, h, color);
+
+  // legs
+  if (sitting) {
+    px(4, 17, 8, 3, "#313a4d");
+  } else {
+    const step = pose === "walk" ? [0, 1, 0, -1][frame] : 0;
+    px(5, 17, 2, step > 0 ? 4 : 5, "#39435a");
+    px(9, 17, 2, step < 0 ? 4 : 5, "#313a4d");
+    px(4, 22 - Math.max(0, step), 3, 1, "#1f2530");
+    px(9, 22 - Math.max(0, -step), 3, 1, "#1f2530");
+  }
+
+  // body
+  up(4, 10, 8, 8, top.base);
+  up(4, 10, 2, 8, top.shade);
+  if (look?.top === "sweater") up(4, 13, 8, 1, top.mark);
+  if (dir !== "back") {
+    if (look?.top === "hoodie") {
+      up(7, 11, 1, 2, top.mark);
+      up(9, 11, 1, 2, top.mark);
+      up(6, 15, 5, 2, top.shade);
+    } else if (look?.top === "polo") {
+      up(6, 10, 4, 1, top.mark);
+      up(8, 11, 1, 2, top.mark);
+    }
+  }
+
+  // arms
+  if (pose === "type") {
+    up(3, 11, 1, 4, top.shade);
+    up(12, 11, 1, 4, top.shade);
+    up(4, 15 - frame, 2, 2, skin.base);
+    up(10, 14 + frame, 2, 2, skin.base);
+  } else {
+    const swing = pose === "walk" ? [0, 1, 0, -1][frame] : 0;
+    up(3, 11, 1, 4, top.shade);
+    up(12, 11, 1, 4, top.shade);
+    up(3, 15 + Math.min(0, swing), 1, 2, skin.base);
+    up(12, 15 - Math.max(0, swing), 1, 2, skin.base);
+  }
+
+  // head
+  up(4, 2, 8, 8, skin.base);
+  up(4, 9, 8, 1, skin.shade);
+  const facing = dir === "back" ? [] : dir === "front" ? [6, 9] : dir === "side-l" ? [5, 8] : [7, 10];
+  for (const x of facing) up(x, 5, 1, 2, "#22252e");
+  if (facing.length) up(facing[0] + 1, 8, 2, 1, skin.shade);
+  if (!hair) {
+    up(5, 2, 3, 1, "rgba(255,255,255,0.28)");
+  } else if (dir === "back") {
+    up(4, 1, 8, look.hair === "buzz" ? 6 : 8, hair.base);
+    up(4, 6, 8, 2, hair.shade);
+  } else if (look.hair === "buzz") {
+    up(4, 1, 8, 2, hair.base);
+    up(4, 3, 1, 2, hair.shade);
+    up(11, 3, 1, 2, hair.shade);
+  } else {
+    up(4, 0, 8, 3, hair.base);
+    up(3, 1, 1, 5, hair.base);
+    up(12, 1, 1, 5, hair.shade);
+    up(4, 3, 3, 1, hair.base);
+    up(5, 0, 4, 1, "rgba(255,255,255,0.14)");
+  }
+  if (look?.hair === "curly") {
+    for (const [x, y] of [[2, 1], [2, 4], [13, 1], [13, 4], [4, -1], [7, -1], [10, -1]]) up(x, y + 1, 2, 2, hair.shade);
+    if (dir !== "back") up(4, 1, 8, 2, hair.base);
+  } else if (look?.hair === "ponytail") {
+    if (dir === "back") up(7, 8, 2, 6, hair.shade);
+    else up(dir === "side-r" ? 2 : 13, 4, 1, 7, hair.shade);
+  }
+  sprites.set(key, cv);
+  return cv;
+}
+
+function drawSprite(g, look, pose, dir, frame, p, sink = 0) {
+  const w = SPRITE_W * CELL;
+  const h = SPRITE_H * CELL;
+  g.drawImage(charSprite(look ?? {}, pose, dir, frame), p.x - w / 2, p.y - h + 5 + sink, w, h);
+}
+
+function plain(text) {
+  return String(text).replace(/[`*#>|]/g, "").replace(/\s+/g, " ").trim();
+}
+
 export function createFloor(canvas, handlers = {}) {
   const ctx = canvas.getContext("2d");
+  const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
   const S = {
     members: [],
     doors: [],
     furniture: [],
-    you: { id: "you", look: {}, at: { x: 5, y: 3 }, path: null, t0: 0, from: null, face: "front", dirX: 0, dirY: 0 },
+    you: { look: {}, at: youHome(0), path: null, t0: 0, from: null, face: "front", dirX: 0, dirY: 0 },
     roomLabel: "",
     hold: "",
     hover: null,
-    cam: { x: iso(COLS / 2, ROWS / 2).x, y: iso(COLS / 2, ROWS / 2).y, z: 1 },
+    cam: { x: 0, y: 0, z: 1 },
     bubbles: new Map(),
-    t: 0,
     dragging: null,
-    mode: "channel",
   };
-  const sprites = new Map();
   let lastW = -1;
   let lastH = -1;
   let userMoved = false;
 
   function resize() {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const w = canvas.clientWidth || 300;
-    const h = canvas.clientHeight || 240;
-    canvas.width = Math.max(1, Math.round(w * dpr));
-    canvas.height = Math.max(1, Math.round(h * dpr));
+    canvas.width = Math.max(1, Math.round((canvas.clientWidth || 300) * dpr));
+    canvas.height = Math.max(1, Math.round((canvas.clientHeight || 240) * dpr));
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
-  function roomBounds() {
-    const tl = iso(0, 0);
-    const tr = iso(COLS, 0);
-    const bl = iso(0, ROWS);
-    const br = iso(COLS, ROWS);
-    return {
-      left: bl.x - TILE_W / 2,
-      right: tr.x + TILE_W / 2,
-      top: tl.y - 100,
-      bottom: br.y + TILE_H + 18,
-    };
-  }
+  const bounds = {
+    left: iso(0, ROWS).x - 14,
+    right: iso(COLS, 0).x + 14,
+    top: iso(0, 0).y - WALL_H - 14,
+    bottom: iso(COLS, ROWS).y + SLAB + 4,
+  };
 
   function fitFloor(force) {
     if (!force && userMoved) return;
     if (canvas.clientWidth < 40) return;
-    const b = roomBounds();
-    const z = clampZoom(
-      Math.min(canvas.clientWidth / (b.right - b.left), canvas.clientHeight / (b.bottom - b.top)),
+    S.cam.z = clampZoom(
+      Math.min(
+        canvas.clientWidth / (bounds.right - bounds.left),
+        canvas.clientHeight / (bounds.bottom - bounds.top),
+      ),
     );
-    S.cam.z = Math.max(z, 0.55);
-    S.cam.x = (b.left + b.right) / 2;
-    S.cam.y = (b.top + b.bottom) / 2;
+    S.cam.x = (bounds.left + bounds.right) / 2;
+    S.cam.y = (bounds.top + bounds.bottom) / 2;
   }
 
   function resizeIfNeeded() {
-    const w = canvas.clientWidth;
-    const h = canvas.clientHeight;
-    if (w !== lastW || h !== lastH) {
-      lastW = w;
-      lastH = h;
-      resize();
-      fitFloor(false);
-    }
+    if (canvas.clientWidth === lastW && canvas.clientHeight === lastH) return;
+    lastW = canvas.clientWidth;
+    lastH = canvas.clientHeight;
+    resize();
+    fitFloor(false);
   }
 
-  // ---------- sprites ----------
-  function charSprite(look, pose, dir, frame) {
-    const c = lookColors(look);
-    const key = `${look.skin}|${look.hair}|${look.top}|${pose}|${dir}|${frame}`;
-    let cv = sprites.get(key);
-    if (cv) return cv;
-    cv = document.createElement("canvas");
-    cv.width = SPRITE_W * SCALE;
-    cv.height = SPRITE_H * SCALE;
-    const g = cv.getContext("2d");
-    const px = (x, y, w, h, color) => {
-      g.fillStyle = color;
-      g.fillRect(x * SCALE, y * SCALE, w * SCALE, h * SCALE);
+  function toScreen(p) {
+    return {
+      x: (p.x - S.cam.x) * S.cam.z + canvas.clientWidth / 2,
+      y: (p.y - S.cam.y) * S.cam.z + canvas.clientHeight / 2,
     };
-    const sitting = pose === "sit" || pose === "type";
-    const bob = pose === "idle" && frame === 1 ? 1 : 0;
-    const step = pose === "walk" ? [0, 1, 0, -1][frame] : 0;
-    const bodyY = (sitting ? 8 : 7) + bob;
-    const bodyH = sitting ? 8 : 7;
-    const hairC = c.hair.c;
-    const hairD = c.hair.d;
-    if (hairC) {
-      px(3, 0, 8, 2, hairC);
-      px(2, 1, 10, 2, hairC);
-      if (look.hair === "curly") {
-        px(1, 2, 2, 2, hairD);
-        px(11, 2, 2, 2, hairD);
-      }
-      if (look.hair === "ponytail" && dir !== "back") px(11, 3, 2, 6, hairD);
-      if (look.hair === "ponytail" && dir === "back") px(5, 2, 4, 8, hairD);
-    }
-    if (dir === "back") {
-      if (hairC) px(3, 3, 8, 4, hairD);
-      else px(3, 3, 8, 4, c.skin.shade);
-    } else {
-      px(3, 3, 8, 4, c.skin.base);
-      px(3, 6, 8, 1, c.skin.shade);
-      if (dir === "front") {
-        px(4, 4, 2, 2, "#22252e");
-        px(8, 4, 2, 2, "#22252e");
-      } else {
-        px(8, 4, 2, 2, "#22252e");
-      }
-    }
-    px(3, bodyY, 8, bodyH, c.top.c);
-    px(3, bodyY, 2, bodyH, c.top.d);
-    px(9, bodyY, 2, bodyH, c.top.d);
-    if (pose === "type") {
-      px(1, bodyY + 3, 3, 2, c.skin.base);
-      px(10, bodyY + 3, 3, 2, c.skin.base);
-    } else if (pose === "walk") {
-      const arm = frame % 2 === 0 ? 1 : -1;
-      px(2, bodyY + 2 + (arm > 0 ? 0 : 1), 2, 4, c.skin.base);
-      px(10, bodyY + 2 + (arm > 0 ? 1 : 0), 2, 4, c.skin.base);
-    } else if (!sitting) {
-      px(2, bodyY + 2, 2, 4, c.skin.base);
-      px(10, bodyY + 2, 2, 4, c.skin.base);
-    }
-    if (!sitting) {
-      const legY = bodyY + bodyH;
-      px(4, legY + (step > 0 ? -1 : 0), 2, 4, "#343a4c");
-      px(8, legY + (step < 0 ? -1 : 0), 2, 4, "#343a4c");
-      px(3, legY + 4, 3, 2, "#1c1f29");
-      px(8, legY + 4, 3, 2, "#1c1f29");
-    } else {
-      px(3, bodyY + bodyH, 8, 2, "#262b39");
-    }
-    sprites.set(key, cv);
-    return cv;
-  }
-
-  // ---------- room ----------
-  function roundRect(g, x, y, w, h, r) {
-    g.beginPath();
-    g.moveTo(x + r, y);
-    g.arcTo(x + w, y, x + w, y + h, r);
-    g.arcTo(x + w, y + h, x, y + h, r);
-    g.arcTo(x, y + h, x, y, r);
-    g.arcTo(x, y, x + w, y, r);
-    g.closePath();
-  }
-
-  function drawShadow(g, sx, sy, w) {
-    g.fillStyle = "rgba(20,12,6,0.32)";
-    g.beginPath();
-    g.ellipse(sx, sy, w, w * 0.4, 0, 0, Math.PI * 2);
-    g.fill();
-  }
-
-  function drawTileFloor(g) {
-    for (let x = 0; x < COLS; x++) {
-      for (let y = 0; y < ROWS; y++) {
-        const { x: sx, y: sy } = iso(x, y);
-        const r = hash01(x, y);
-        const base = r > 0.5 ? FLOOR_BASE : FLOOR_ALT;
-        const shade = r > 0.85 ? "#a6744a" : base;
-        g.fillStyle = shade;
-        g.beginPath();
-        g.moveTo(sx, sy);
-        g.lineTo(sx + TILE_W / 2, sy + TILE_H / 2);
-        g.lineTo(sx, sy + TILE_H);
-        g.lineTo(sx - TILE_W / 2, sy + TILE_H / 2);
-        g.closePath();
-        g.fill();
-        // plank seams along the iso axis
-        g.strokeStyle = FLOOR_SEAM;
-        g.lineWidth = 1;
-        g.beginPath();
-        g.moveTo(sx - TILE_W / 4, sy + TILE_H / 4);
-        g.lineTo(sx + TILE_W / 4, sy + (TILE_H * 3) / 4);
-        g.stroke();
-        if (r > 0.72) {
-          g.beginPath();
-          g.moveTo(sx, sy + TILE_H / 2);
-          g.lineTo(sx + TILE_W / 4, sy + TILE_H / 4);
-          g.stroke();
-        }
-      }
-    }
-    // wall ambient occlusion strips
-    const b0 = iso(0, 0);
-    g.fillStyle = "rgba(50,30,16,0.30)";
-    g.beginPath();
-    g.moveTo(b0.x, b0.y + TILE_H / 2);
-    g.lineTo(b0.x + COLS * (TILE_W / 2) + TILE_H / 2, b0.y + COLS * (TILE_H / 2) + TILE_H / 2);
-    g.lineTo(b0.x + COLS * (TILE_W / 2), b0.y + COLS * (TILE_H / 2) + TILE_H);
-    g.lineTo(b0.x, b0.y + TILE_H);
-    g.closePath();
-    g.fill();
-    g.beginPath();
-    g.moveTo(b0.x, b0.y + TILE_H / 2);
-    g.lineTo(b0.x - TILE_W / 2 + ROWS * (TILE_W / 2), b0.y + ROWS * (TILE_H / 2) + TILE_H / 2);
-    g.lineTo(b0.x - TILE_W / 2 + ROWS * (TILE_W / 2) - TILE_W / 4, b0.y + ROWS * (TILE_H / 2) + TILE_H);
-    g.lineTo(b0.x - TILE_W / 4, b0.y + TILE_H);
-    g.closePath();
-    g.fill();
-  }
-
-  // ---------- wall decorations, mounted IN the wall plane (skewed) ----------
-  function backWallTransform(g, tileX, widthUnits, imgW, bottomOffset) {
-    const base = iso(tileX, 0);
-    const a = (widthUnits * (TILE_W / 2)) / 100;
-    const b = (widthUnits * (TILE_H / 2)) / 100;
-    g.transform(a, b, 0, 1, base.x, base.y - bottomOffset);
-  }
-
-  function sideWallTransform(g, tileY, widthUnits, imgW, bottomOffset) {
-    const base = iso(0, tileY);
-    const a = -(widthUnits * (TILE_W / 2)) / 100;
-    const b = (widthUnits * (TILE_H / 2)) / 100;
-    g.transform(a, b, 0, 1, base.x, base.y - bottomOffset);
-  }
-
-  function makeBoard() {
-    const cv = document.createElement("canvas");
-    cv.width = 150;
-    cv.height = 74;
-    const g = cv.getContext("2d");
-    g.fillStyle = "#4a2e1c";
-    g.fillRect(0, 0, 150, 74);
-    g.fillStyle = "#f2f0e4";
-    g.fillRect(4, 4, 142, 66);
-    g.fillStyle = "#c45c5c";
-    g.fillRect(14, 14, 56, 7);
-    g.fillStyle = "#5b84c2";
-    g.fillRect(14, 32, 88, 7);
-    g.fillStyle = "#6aa668";
-    g.fillRect(20, 50, 44, 7);
-    g.fillStyle = "#e0a458";
-    g.fillRect(90, 50, 46, 7);
-    return cv;
-  }
-
-  function makeWindow() {
-    const cv = document.createElement("canvas");
-    cv.width = 120;
-    cv.height = 78;
-    const g = cv.getContext("2d");
-    g.fillStyle = "#3d2e20";
-    g.fillRect(0, 0, 120, 78);
-    const sky = g.createLinearGradient(0, 0, 0, 78);
-    sky.addColorStop(0, "#8ecdee");
-    sky.addColorStop(1, "#d9eef8");
-    g.fillStyle = sky;
-    g.fillRect(5, 5, 110, 68);
-    g.fillStyle = "#ffffff";
-    g.fillRect(16, 14, 30, 10);
-    g.fillRect(64, 40, 38, 12);
-    g.fillStyle = "#3d2e20";
-    g.fillRect(56, 0, 7, 78);
-    g.fillRect(0, 36, 120, 6);
-    return cv;
-  }
-
-  function makeClock() {
-    const cv = document.createElement("canvas");
-    cv.width = 38;
-    cv.height = 38;
-    const g = cv.getContext("2d");
-    g.fillStyle = "#f2f0e4";
-    g.beginPath();
-    g.arc(19, 19, 15, 0, Math.PI * 2);
-    g.fill();
-    g.lineWidth = 4;
-    g.strokeStyle = "#4a2e1c";
-    g.stroke();
-    g.strokeStyle = "#22252e";
-    g.lineWidth = 2.5;
-    g.beginPath();
-    g.moveTo(19, 19);
-    g.lineTo(19, 10);
-    g.moveTo(19, 19);
-    g.lineTo(26, 22);
-    g.stroke();
-    return cv;
-  }
-
-  function drawWalls(g, doors) {
-    const wallH = 84;
-    const base0 = iso(0, 0);
-    const rightEnd = iso(COLS, 0);
-    const leftEnd = iso(0, ROWS);
-
-    // ---- back wall face (parallelogram in the iso plane) ----
-    const wallGrad = g.createLinearGradient(base0.x - 4, base0.y - wallH, base0.x - 4, base0.y);
-    wallGrad.addColorStop(0, "#d8c49a");
-    wallGrad.addColorStop(1, "#c4a878");
-    g.fillStyle = wallGrad;
-    g.beginPath();
-    g.moveTo(base0.x - 4, base0.y - wallH);
-    g.lineTo(rightEnd.x + 4, rightEnd.y - wallH);
-    g.lineTo(rightEnd.x + 4, rightEnd.y - 2);
-    g.lineTo(base0.x - 4, base0.y - 2);
-    g.closePath();
-    g.fill();
-    // wall top cap (thickness)
-    g.fillStyle = "#e8d5ae";
-    g.beginPath();
-    g.moveTo(base0.x - 4, base0.y - wallH);
-    g.lineTo(rightEnd.x + 4, rightEnd.y - wallH);
-    g.lineTo(rightEnd.x + 12, rightEnd.y - wallH - 8);
-    g.lineTo(base0.x - 4 + 12 - TILE_H, base0.y - wallH - 8 + TILE_H / 2);
-    g.closePath();
-    g.fill();
-    // wainscot
-    g.fillStyle = "#a86e3e";
-    g.beginPath();
-    g.moveTo(base0.x - 4, base0.y - 30);
-    g.lineTo(rightEnd.x + 4, rightEnd.y - 30);
-    g.lineTo(rightEnd.x + 4, rightEnd.y - 2);
-    g.lineTo(base0.x - 4, base0.y - 2);
-    g.closePath();
-    g.fill();
-    g.fillStyle = "#8a5a34";
-    g.fillRect(base0.x - 4, base0.y - 34, rightEnd.x - base0.x + TILE_W / 2, 5);
-    // wainscot bead lines
-    for (let i = 1; i < COLS * 2; i++) {
-      const p = iso(i / 2, 0);
-      g.strokeStyle = "rgba(74,46,28,0.4)";
-      g.lineWidth = 1;
-      g.beginPath();
-      g.moveTo(p.x - 4, p.y - 32);
-      g.lineTo(p.x - 4, p.y - 4);
-      g.stroke();
-    }
-    // baseboard
-    g.fillStyle = BASEBOARD;
-    g.fillRect(base0.x - 4, base0.y - 8, rightEnd.x - base0.x + TILE_W / 2, 6);
-
-    // ---- decorations mounted IN the back wall plane (skewed) ----
-    const board = makeBoard();
-    g.save();
-    backWallTransform(g, 1.6, 3.4, 100, board.height, 30);
-    g.drawImage(board, 0, 0);
-    g.restore();
-    const clock = makeClock();
-    g.save();
-    backWallTransform(g, 5.8, 0.9, 100, clock.height, 44);
-    g.drawImage(clock, 0, 0);
-    g.restore();
-
-    // ---- side wall face ----
-    const sideGrad = g.createLinearGradient(base0.x - 4, base0.y - wallH, leftEnd.x - 4, leftEnd.y + 12 - wallH);
-    sideGrad.addColorStop(0, "#c9b28a");
-    sideGrad.addColorStop(1, "#b2966a");
-    g.fillStyle = sideGrad;
-    g.beginPath();
-    g.moveTo(base0.x - 4, base0.y - wallH);
-    g.lineTo(leftEnd.x - 4, leftEnd.y + 12 - wallH);
-    g.lineTo(leftEnd.x - 4, leftEnd.y + 10);
-    g.lineTo(base0.x - 4, base0.y - 2);
-    g.closePath();
-    g.fill();
-    g.fillStyle = "#d8c49a";
-    g.beginPath();
-    g.moveTo(base0.x - 4, base0.y - wallH);
-    g.lineTo(leftEnd.x - 4, leftEnd.y + 12 - wallH);
-    g.lineTo(leftEnd.x - 12, leftEnd.y + 12 - wallH - 8);
-    g.lineTo(base0.x - 12 - TILE_H, base0.y - wallH - 8 + TILE_H / 2);
-    g.closePath();
-    g.fill();
-    g.fillStyle = "#a86e3e";
-    g.beginPath();
-    g.moveTo(base0.x - 4, base0.y - 30);
-    g.lineTo(leftEnd.x - 4, leftEnd.y + 8);
-    g.lineTo(leftEnd.x - 4, leftEnd.y + 10);
-    g.lineTo(base0.x - 4, base0.y - 6);
-    g.closePath();
-    g.fill();
-    g.fillStyle = BASEBOARD;
-    g.beginPath();
-    g.moveTo(base0.x - 4, base0.y - 8);
-    g.lineTo(leftEnd.x - 4, leftEnd.y + 10);
-    g.lineTo(leftEnd.x - 4, leftEnd.y + 4);
-    g.lineTo(base0.x - 4, base0.y - 12);
-    g.closePath();
-    g.fill();
-    // window mounted in the side wall plane (skewed)
-    const win = makeWindow();
-    g.save();
-    sideWallTransform(g, 3.2, 2.4, 100, win.height, 36);
-    g.drawImage(win, 0, 0);
-    g.restore();
-    // window light shaft on the floor
-    const shaftBase = iso(2, 4);
-    g.fillStyle = "rgba(255,236,180,0.20)";
-    g.beginPath();
-    g.moveTo(base0.x + 18, base0.y + 6);
-    g.lineTo(base0.x + 66, base0.y - 12);
-    g.lineTo(shaftBase.x + 60, shaftBase.y + 66);
-    g.lineTo(shaftBase.x - 30, shaftBase.y + 92);
-    g.closePath();
-    g.fill();
-
-    // ---- doors on the back wall, skewed into the plane ----
-    doors.forEach((d, i) => {
-      const slot = doorSlots(doors.length)[i] || { x: 2 + i * 2 };
-      const base = iso(slot.x, 0);
-      const w = 46;
-      const h = 58;
-      const hover = S.hover?.kind === "door" && S.hover.id === d.id;
-      g.save();
-      const a = w / w;
-      const b = TILE_H / 2 / w;
-      g.transform(a, b, 0, 1, base.x - w / 2, base.y - h - 2);
-      g.fillStyle = hover ? "#6e4a2e" : "#5d3d24";
-      g.fillRect(0, 0, w, h);
-      g.strokeStyle = hover ? "#ffd9a0" : "#3d2412";
-      g.lineWidth = 3;
-      g.strokeRect(1.5, 1.5, w - 3, h - 3);
-      g.fillStyle = "#e8c87a";
-      g.beginPath();
-      g.arc(w - 9, h / 2, 3.5, 0, Math.PI * 2);
-      g.fill();
-      g.restore();
-      g.save();
-      g.transform(1, TILE_H / TILE_W / 2, 0, 1, base.x - 24, base.y - h - 16);
-      g.fillStyle = hover ? "#fff3d9" : "#f2e6c8";
-      g.fillRect(0, 0, 48, 14);
-      g.fillStyle = "#4a2e1c";
-      g.font = "bold 9px ui-monospace, monospace";
-      g.textAlign = "left";
-      g.fillText(`#${d.label}`, 3, 10);
-      g.restore();
-    });
-
-    // corner plant (fixed decor)
-    const corner = iso(COLS - 1, 0);
-    drawPlant(g, corner.x + 8, corner.y - 6, 1.1);
-  }
-
-  function drawPlant(g, sx, sy, s = 1) {
-    g.fillStyle = "#8a5a34";
-    g.fillRect(sx - 7 * s, sy - 13 * s, 14 * s, 13 * s);
-    g.fillStyle = "#a86e3e";
-    g.fillRect(sx - 7 * s, sy - 13 * s, 14 * s, 3 * s);
-    g.fillStyle = "#3f7a4a";
-    g.fillRect(sx - 11 * s, sy - 26 * s, 8 * s, 14 * s);
-    g.fillRect(sx + 3 * s, sy - 29 * s, 8 * s, 17 * s);
-    g.fillRect(sx - 3 * s, sy - 33 * s, 7 * s, 21 * s);
-    g.fillStyle = "#57a05e";
-    g.fillRect(sx - 9 * s, sy - 24 * s, 4 * s, 9 * s);
-    g.fillRect(sx + 4 * s, sy - 26 * s, 4 * s, 10 * s);
-  }
-
-  function drawShelf(g, sx, sy) {
-    drawShadow(g, sx, sy, 16);
-    g.fillStyle = "#6b4423";
-    g.fillRect(sx - 18, sy - 34, 36, 34);
-    g.fillStyle = "#8a5a34";
-    g.fillRect(sx - 16, sy - 32, 32, 4);
-    g.fillRect(sx - 16, sy - 21, 32, 4);
-    g.fillRect(sx - 16, sy - 10, 32, 4);
-    const bookCols = ["#c45c5c", "#5b84c2", "#6aa668", "#e0a458", "#b5737c"];
-    let bi = 0;
-    for (const yy of [sy - 28, sy - 17, sy - 6]) {
-      for (let bx = sx - 12; bx < sx + 14; bx += 6) {
-        g.fillStyle = bookCols[bi++ % bookCols.length];
-        g.fillRect(bx, yy, 5, 8);
-      }
-    }
-  }
-
-  function drawCooler(g, sx, sy) {
-    drawShadow(g, sx, sy, 10);
-    g.fillStyle = "#3a465c";
-    g.fillRect(sx - 8, sy - 18, 16, 18);
-    g.fillStyle = "#9fd1ff";
-    roundRect(g, sx - 6, sy - 30, 12, 13, 4);
-    g.fill();
-    g.fillStyle = "#c8e6f5";
-    g.fillRect(sx - 4, sy - 28, 8, 5);
-    g.fillStyle = "#d8e0e8";
-    g.fillRect(sx - 4, sy - 12, 8, 3);
-  }
-
-  function drawChair(g, sx, sy, facing) {
-    drawShadow(g, sx, sy, 11);
-    g.fillStyle = "#5d3d24";
-    if (facing === "front") {
-      g.fillRect(sx - 9, sy - 14, 18, 5);
-    } else if (facing === "back") {
-      g.fillRect(sx - 9, sy - 2, 18, 5);
-    }
-    g.fillStyle = "#7a5a40";
-    roundRect(g, sx - 10, sy - 10, 20, 8, 4);
-    g.fill();
-    g.fillStyle = "#4a2e1c";
-    g.fillRect(sx - 9, sy - 2, 4, 6);
-    g.fillRect(sx + 5, sy - 2, 4, 6);
-  }
-
-  function drawTable(g) {
-    const a = iso(TABLE_TILES[0].x - 0.5, TABLE_TILES[0].y);
-    const c = iso(TABLE_TILES[3].x + 1.0, TABLE_TILES[3].y);
-    const top = a.y - 12;
-    const left = a.x - TILE_W / 2 - 4;
-    const w = c.x - a.x + TILE_W + 26;
-    // legs
-    g.fillStyle = "#4a2e1c";
-    g.fillRect(left + 6, top + 10, 7, 18);
-    g.fillRect(left + w - 13, top + 10, 7, 18);
-    g.fillRect(left + w / 2 - 3, top + 12, 7, 18);
-    // top slab
-    g.fillStyle = "#6b4423";
-    roundRect(g, left, top, w, 16, 4);
-    g.fill();
-    g.fillStyle = "#8a5a34";
-    roundRect(g, left, top - 6, w, 9, 4);
-    g.fill();
-    g.strokeStyle = "#4a2e1c";
-    g.lineWidth = 2;
-    roundRect(g, left, top - 6, w, 16, 4);
-    g.stroke();
-    // mugs + notepad
-    g.fillStyle = "#f2f0e4";
-    g.fillRect(a.x + 30, top - 10, 7, 7);
-    g.fillStyle = "#c45c5c";
-    g.fillRect(a.x + 74, top - 10, 7, 7);
-    g.fillStyle = "#f2f0e4";
-    g.fillRect(a.x + 110, top - 9, 14, 8);
-  }
-
-  function drawFurniture(g, f, sx, sy, hover) {
-    const k = f.kind;
-    if (k === "rug") {
-      g.fillStyle = hover ? "rgba(224,164,88,0.4)" : "rgba(146,90,74,0.35)";
-      g.beginPath();
-      g.ellipse(sx, sy + 6, 44, 22, 0, 0, Math.PI * 2);
-      g.fill();
-      g.strokeStyle = "rgba(90,50,40,0.55)";
-      g.lineWidth = 2;
-      g.stroke();
-      return;
-    }
-    drawShadow(g, sx, sy, 13);
-    if (k === "plant") {
-      drawPlant(g, sx, sy + 2, 1);
-    } else if (k === "lamp") {
-      g.fillStyle = "#4a2e1c";
-      g.fillRect(sx - 2, sy - 30, 4, 30);
-      g.fillStyle = "#e8c87a";
-      g.fillRect(sx - 9, sy - 39, 18, 10);
-      const glow = g.createRadialGradient(sx, sy - 4, 4, sx, sy - 4, 38);
-      glow.addColorStop(0, "rgba(255,214,150,0.32)");
-      glow.addColorStop(1, "rgba(255,214,150,0)");
-      g.fillStyle = glow;
-      g.beginPath();
-      g.ellipse(sx, sy, 34, 18, 0, 0, Math.PI * 2);
-      g.fill();
-    } else if (k === "sofa") {
-      g.fillStyle = "#7a4a68";
-      roundRect(g, sx - 28, sy - 20, 56, 18, 6);
-      g.fill();
-      g.fillStyle = "#93557f";
-      roundRect(g, sx - 28, sy - 26, 56, 9, 5);
-      g.fill();
-      g.fillStyle = "#5d3852";
-      g.fillRect(sx - 28, sy - 14, 4, 13);
-      g.fillRect(sx + 24, sy - 14, 4, 13);
-      g.fillStyle = "#b5737c";
-      g.fillRect(sx - 17, sy - 23, 11, 8);
-      g.fillRect(sx + 6, sy - 23, 11, 8);
-    } else if (k === "shelf") {
-      drawShelf(g, sx, sy);
-    }
-  }
-
-  function drawBubble(g, sx, sy, text, opts = {}) {
-    if (!text) return;
-    const lines = [];
-    let cur = "";
-    for (const word of String(text).split(/\s+/)) {
-      if ((cur + " " + word).trim().length > 24) {
-        lines.push(cur.trim());
-        cur = word;
-      } else cur += " " + word;
-      if (lines.length === 3) break;
-    }
-    if (lines.length < 3 && cur.trim()) lines.push(cur.trim());
-    const shown = opts.typed != null ? opts.typed : 1e9;
-    let used = 0;
-    const out = [];
-    for (const line of lines) {
-      if (used >= shown) break;
-      out.push(line.slice(0, Math.max(0, shown - used)));
-      used += line.length + 1;
-    }
-    g.font = "11px ui-monospace, monospace";
-    const w = Math.min(220, Math.max(34, ...out.map((l) => g.measureText(l).width)) + 18);
-    const h = 10 + out.length * 14;
-    const bx = sx - w / 2;
-    const by = sy - h - 30;
-    g.fillStyle = "rgba(20,14,8,0.35)";
-    roundRect(g, bx + 2, by + 3, w, h, 8);
-    g.fill();
-    g.fillStyle = "#f6efdd";
-    roundRect(g, bx, by, w, h, 8);
-    g.fill();
-    g.strokeStyle = "#8a6244";
-    g.lineWidth = 1.5;
-    roundRect(g, bx, by, w, h, 8);
-    g.stroke();
-    g.beginPath();
-    g.moveTo(sx - 5, by + h - 1);
-    g.lineTo(sx + 5, by + h - 1);
-    g.lineTo(sx, by + h + 7);
-    g.closePath();
-    g.fillStyle = "#f6efdd";
-    g.fill();
-    g.fillStyle = "#2b221a";
-    g.textAlign = "left";
-    out.forEach((line, i) => g.fillText(line, bx + 9, by + 16 + i * 14));
-  }
-
-  function entityAt(px, py) {
-    let best = null;
-    let bestD = 30 * 30;
-    for (const m of S.members) {
-      const p = iso(m.at.x, m.at.y);
-      const dx = p.x - px;
-      const dy = p.y - 26 - py;
-      const d = dx * dx + dy * dy;
-      if (d < bestD) {
-        bestD = d;
-        best = { kind: "person", id: m.id, member: m };
-      }
-    }
-    for (const d of S.doors) {
-      const p = iso(d.slot.x, 0);
-      const dx = p.x - px;
-      const dy = p.y - 40 - py;
-      const dist = dx * dx + dy * dy;
-      if (dist < 40 * 40 && (!best || dist < bestD)) {
-        bestD = dist;
-        best = { kind: "door", id: d.id };
-      }
-    }
-    if (!best && !S.hold) {
-      for (const f of S.furniture) {
-        const p = iso(f.x, f.y);
-        const dx = p.x - px;
-        const dy = p.y - 12 - py;
-        if (dx * dx + dy * dy < 26 * 26) return { kind: "furniture", id: f.id, item: f };
-      }
-    }
-    return best;
-  }
-
-  function toCanvas(e) {
-    const r = canvas.getBoundingClientRect();
-    return { x: e.clientX - r.left, y: e.clientY - r.top };
   }
 
   function worldFromScreen(px, py) {
@@ -773,109 +675,193 @@ export function createFloor(canvas, handlers = {}) {
     };
   }
 
-  function drawMember(g, m, now) {
-    const p = iso(m.at.x, m.at.y);
-    const busy = m.pose !== "idle";
-    const pose = busy ? "type" : "sit";
-    const frame = Math.floor(now / (busy ? 210 : 640) + hashFrame(m.id)) % 2;
-    drawShadow(g, p.x, p.y + 4, 12);
-    drawChair(g, p.x, p.y + 2, m.dir === "back" ? "back" : "front");
-    const spr = charSprite(m.look, pose, m.dir, frame);
-    g.drawImage(spr, p.x - (SPRITE_W * SCALE) / 2, p.y - SPRITE_H * SCALE + 12);
-    if (busy) {
-      // open laptop on the table in front of them
-      const lx = p.x + (m.dir === "side-l" ? 18 : m.dir === "side-r" ? -18 : 0);
-      const ly = p.y + (m.dir === "front" ? 2 : m.dir === "back" ? 16 : 8);
-      g.fillStyle = "#252c3c";
-      g.fillRect(lx - 9, ly - 14, 18, 14);
-      g.fillStyle = m.pose === "thinking" ? "#d9c6ff" : "#ffe2ad";
-      g.fillRect(lx - 7, ly - 12, 14, 10);
-      const glow = g.createRadialGradient(lx, ly - 7, 2, lx, ly - 7, 20);
-      glow.addColorStop(0, m.pose === "thinking" ? "rgba(180,139,224,0.25)" : "rgba(255,214,150,0.25)");
-      glow.addColorStop(1, "rgba(255,214,150,0)");
-      g.fillStyle = glow;
-      g.fillRect(lx - 20, ly - 24, 40, 38);
-    } else {
-      // mug
-      g.fillStyle = "#f2f0e4";
-      g.fillRect(p.x + 10, p.y + 2, 6, 6);
+  // The room itself only changes with the doors, the sign, and the hour, so it is
+  // painted once and reused every frame.
+  const shell = { key: "", image: document.createElement("canvas") };
+  const SHELL_SCALE = 2.5;
+  function roomShell() {
+    const now = new Date();
+    const hour = now.getHours();
+    const quarter = Math.floor(now.getMinutes() / 15);
+    const hoverDoor = S.hover?.kind === "door" ? S.hover.id : "";
+    const fonts = document.fonts?.status ?? "";
+    const key = [S.doors.map((d) => d.id).join(), hoverDoor, S.roomLabel, hour, quarter, fonts].join("|");
+    if (shell.key === key) return shell.image;
+    shell.key = key;
+    const { image } = shell;
+    image.width = (bounds.right - bounds.left) * SHELL_SCALE;
+    image.height = (bounds.bottom - bounds.top) * SHELL_SCALE;
+    const g = image.getContext("2d");
+    g.scale(SHELL_SCALE, SHELL_SCALE);
+    g.translate(-bounds.left, -bounds.top);
+    const sky = skyFor(hour);
+    drawFloorSlab(g);
+    drawRug(g, TABLE.x0 - 1.5, TABLE.y0 - 1.3, TABLE.x1 + 1.5, TABLE.y1 + 1.3, "#8c4038", ROOM.brass);
+    drawWalls(g);
+    for (const tile of [3.4, 7.4]) {
+      drawWindow(g, tile, sky);
+      drawSunlight(g, tile, sky);
     }
-    if (m.pose !== "idle" && POSE_COLORS[m.pose]) {
-      g.fillStyle = POSE_COLORS[m.pose];
-      g.beginPath();
-      g.arc(p.x + SPRITE_W * SCALE / 2 - 2, p.y - SPRITE_H * SCALE + 14, 4, 0, Math.PI * 2);
-      g.fill();
-      g.strokeStyle = "#141821";
-      g.lineWidth = 1.5;
-      g.stroke();
+    drawBoard(g, S.roomLabel || "Crew");
+    drawClock(g, hour + quarter / 4);
+    for (const d of S.doors) drawDoor(g, d.slot, hoverDoor === d.id);
+    drawShelf(g, 0.9, 0.05, 2.9, 73);
+    return image;
+  }
+
+  // ---------- people ----------
+
+  function memberFrame(m, now) {
+    if (still) return 0;
+    return Math.floor(now / (m.pose === "idle" ? 900 : 220) + hashFrame(m.id)) % 2;
+  }
+
+  function drawMember(g, m, now) {
+    const p = spot(m.at);
+    const chair = drawChair(g, m.at, m.dir);
+    chair.under();
+    drawSprite(g, m.look, m.pose === "idle" ? "sit" : "type", m.dir, memberFrame(m, now), p, 4);
+    chair.over();
+  }
+
+  function stepYou(now) {
+    const y = S.you;
+    if (!y.path?.length) return;
+    const k = Math.max(0, Math.min(1, (now - y.t0) / walkDuration(y.path.length)));
+    if (k >= 1) {
+      y.at = y.path.at(-1);
+      y.path = null;
+      return;
+    }
+    const seg = k * y.path.length;
+    const i = Math.min(y.path.length - 1, Math.floor(seg));
+    const a = i === 0 ? y.from : y.path[i - 1];
+    const b = y.path[i];
+    y.at = { x: a.x + (b.x - a.x) * (seg - i), y: a.y + (b.y - a.y) * (seg - i) };
+    if (b.x !== a.x || b.y !== a.y) {
+      y.face = b.x > a.x ? "side-r" : b.x < a.x ? "side-l" : b.y > a.y ? "front" : "back";
     }
   }
 
   function drawYou(g, now) {
     const y = S.you;
-    let at = y.at;
-    if (y.path && y.path.length) {
-      const total = y.path.length;
-      const dur = walkDuration(total);
-      const k = Math.max(0, Math.min(1, (now - y.t0) / dur));
-      const seg = k * total;
-      const i = Math.min(total - 1, Math.max(0, Math.floor(seg)));
-      const f = seg - i;
-      const a = i === 0 ? y.from : y.path[i - 1];
-      const b2 = y.path[i];
-      at = { x: a.x + (b2.x - a.x) * f, y: a.y + (b2.y - a.y) * f };
-      if (k >= 1) {
-        y.at = y.path.at(-1);
-        y.path = null;
-      } else {
-        y.at = at;
-      }
-    }
-    const walking = Boolean(y.path);
-    const pose = walking ? "walk" : "idle";
-    const dir = walking
-      ? Math.abs(y.dirX) > Math.abs(y.dirY)
-        ? "side"
-        : y.dirY > 0
-          ? "front"
-          : "back"
-      : y.face || "front";
-    const frame = walking ? Math.floor(now / 150) % 4 : Math.floor(now / 640) % 2;
-    const p = iso(at.x, at.y);
-    drawShadow(g, p.x, p.y + 4, 12);
-    const spr = charSprite(y.look, pose, dir, frame);
-    const flip = dir === "side" && y.dirX < 0;
-    if (flip) {
-      g.save();
-      g.translate(p.x, 0);
-      g.scale(-1, 1);
-      g.drawImage(spr, -(SPRITE_W * SCALE) / 2, p.y - SPRITE_H * SCALE + 10);
-      g.restore();
-    } else {
-      g.drawImage(spr, p.x - (SPRITE_W * SCALE) / 2, p.y - SPRITE_H * SCALE + 10);
-    }
+    const p = spot(y.at);
+    g.strokeStyle = ROOM.brass;
+    g.lineWidth = 2;
+    g.beginPath();
+    g.ellipse(p.x, p.y + 1, 19, 9.5, 0, 0, Math.PI * 2);
+    g.stroke();
+    drawShadow(g, p.x, p.y + 1, 13);
+    const frame = y.path ? Math.floor(now / 140) % 4 : still ? 0 : Math.floor(now / 900) % 2;
+    drawSprite(g, y.look, y.path ? "walk" : "idle", y.face, frame, p);
   }
 
+  // ---------- labels, in screen pixels so they stay readable at any zoom ----------
+
+  function wrap(g, text, maxWidth, maxLines) {
+    const lines = [];
+    let cur = "";
+    for (const word of text.split(" ")) {
+      const next = cur ? `${cur} ${word}` : word;
+      if (cur && g.measureText(next).width > maxWidth) {
+        lines.push(cur);
+        cur = word;
+      } else cur = next;
+    }
+    lines.push(cur);
+    const shown = lines.slice(0, maxLines).map((line) => {
+      let s = line;
+      while (s.length > 1 && g.measureText(s).width > maxWidth) s = s.slice(0, -1);
+      return s;
+    });
+    if (lines.length > maxLines) shown[maxLines - 1] = `${shown[maxLines - 1].replace(/[\s.,;:]+$/, "")}…`;
+    return shown;
+  }
+
+  function drawTag(g, box, tag) {
+    g.font = LABEL_FONT;
+    g.fillStyle = tag.fill;
+    roundRect(g, box.x, box.y, box.w, box.h, 5);
+    g.fill();
+    g.fillStyle = tag.color;
+    g.textAlign = "center";
+    g.fillText(tag.text, box.x + box.w / 2, box.y + 12);
+  }
+
+  function drawBubble(g, box, bubble) {
+    g.font = BUBBLE_FONT;
+    g.fillStyle = "#f4f1e6";
+    roundRect(g, box.x, box.y, box.w, box.h, 7);
+    g.fill();
+    const tipX = Math.max(box.x + 10, Math.min(box.x + box.w - 10, bubble.x));
+    poly(
+      g,
+      [
+        { x: tipX - 5, y: box.y + box.h - 0.5 },
+        { x: tipX + 5, y: box.y + box.h - 0.5 },
+        { x: tipX, y: box.y + box.h + 5 },
+      ],
+      "#f4f1e6",
+    );
+    g.fillStyle = "#1c2b24";
+    g.textAlign = "left";
+    bubble.lines.forEach((line, i) => g.fillText(line, box.x + 9, box.y + 17 + i * 15));
+  }
+
+  function drawLabels(g, now) {
+    const tags = [];
+    const bubbles = [];
+    const dark = "rgba(16,32,26,0.86)";
+    g.font = LABEL_FONT;
+    const tag = (p, text, color, fill = dark) =>
+      tags.push({ x: p.x, y: p.y, w: g.measureText(text).width + 12, h: 17, text, color, fill });
+    for (const d of S.doors) tag(toScreen(at3(d.slot.x + 0.5, 0, DOOR.h + 4)), `#${d.label}`, "#f4f1e6");
+    const people = S.members.map((m) => ({ m, p: spot(m.at) })).sort((a, b) => b.p.y - a.p.y);
+    for (const { m, p } of people) {
+      tag(toScreen({ x: p.x, y: p.y - HEAD_TOP }), m.name, m.lead ? "#f1cf8b" : "#eef2ea");
+    }
+    const you = spot(S.you.at);
+    tag(toScreen({ x: you.x, y: you.y - HEAD_TOP - 4 }), "You", "#241a05", ROOM.brass);
+
+    g.font = BUBBLE_FONT;
+    const small = canvas.clientWidth < 520;
+    for (const { m, p } of people) {
+      const said = S.bubbles.get(m.id);
+      const age = said ? now - said.t0 : Infinity;
+      let text = m.activityShort;
+      if (said && age < said.keepMs) text = still ? said.text : said.text.slice(0, Math.ceil((age / 1000) * 45));
+      if (!text) continue;
+      const lines = wrap(g, text, small ? 124 : 190, small ? 1 : 3);
+      const w = Math.max(...lines.map((l) => g.measureText(l).width)) + 18;
+      const top = toScreen({ x: p.x, y: p.y - HEAD_TOP });
+      bubbles.push({ x: top.x, y: top.y - 23, w, h: lines.length * 15 + 9, lines });
+    }
+
+    const size = { width: canvas.clientWidth, height: canvas.clientHeight };
+    const boxes = placeLabels([...tags, ...bubbles], size);
+    tags.forEach((t, i) => drawTag(g, boxes[i], t));
+    bubbles.forEach((b, i) => drawBubble(g, boxes[tags.length + i], b));
+  }
+
+  // ---------- frame ----------
+
   let lastFrameAt = 0;
+  let lastPaintAt = 0;
   let inTick = false;
   function tick(now) {
     if (inTick) return;
     inTick = true;
     lastFrameAt = now;
-    S.frames = (S.frames || 0) + 1;
     try {
-      tickInner(now);
+      // People at rest move twice a second. Only walking and dragging need every frame.
+      const lively = S.you.path || S.dragging || S.dirty || S.bubbles.size;
+      if (lively || now - lastPaintAt > 90) {
+        lastPaintAt = now;
+        S.dirty = false;
+        tickInner(now);
+      }
     } catch (err) {
       console.error("floor game error", err);
-      try {
-        const g = ctx;
-        g.setTransform(1, 0, 0, 1, 0, 0);
-        g.fillStyle = "#0d0f15";
-        g.fillRect(0, 0, canvas.width, canvas.height);
-        g.fillStyle = "#ff9a7a";
-        g.font = "12px monospace";
-        g.fillText("floor error: " + (err && err.message ? err.message : err), 12, 20);
-      } catch {}
     }
     inTick = false;
     requestAnimationFrame(tick);
@@ -888,133 +874,95 @@ export function createFloor(canvas, handlers = {}) {
   }, 32);
 
   function tickInner(now) {
-    S.t = now;
     resizeIfNeeded();
     const g = ctx;
-    const W = canvas.clientWidth;
-    const H = canvas.clientHeight;
-    g.clearRect(0, 0, W, H);
-    const bg = g.createLinearGradient(0, 0, 0, H);
-    bg.addColorStop(0, "#221812");
-    bg.addColorStop(1, "#120d09");
-    g.fillStyle = bg;
-    g.fillRect(0, 0, W, H);
+    g.clearRect(0, 0, canvas.clientWidth, canvas.clientHeight);
+    for (const [id, b] of S.bubbles) if (now - b.t0 > b.keepMs) S.bubbles.delete(id);
+    stepYou(now);
+
     g.save();
-    const cx = W / 2;
-    const cy = H / 2;
-    g.translate(cx, cy);
+    g.translate(canvas.clientWidth / 2, canvas.clientHeight / 2);
     g.scale(S.cam.z, S.cam.z);
     g.translate(-S.cam.x, -S.cam.y);
+    g.drawImage(roomShell(), bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top);
 
-    // bookshelf + cooler against the back/left walls
-    const shelfSpot = iso(1, 0);
-    drawShelf(g, shelfSpot.x + 16, shelfSpot.y - 2);
-    const coolerSpot = iso(COLS - 2, 0);
-    drawCooler(g, coolerSpot.x - 10, coolerSpot.y + 4);
-
-    drawTileFloor(g);
-    // window light shaft on the floor
-    const shaftBase = iso(2, 3);
-    g.fillStyle = "rgba(255,236,180,0.22)";
-    g.beginPath();
-    g.moveTo(shaftBase.x - 26, shaftBase.y - 40);
-    g.lineTo(shaftBase.x + 40, shaftBase.y - 64);
-    g.lineTo(shaftBase.x + 96, shaftBase.y + 40);
-    g.lineTo(shaftBase.x - 6, shaftBase.y + 92);
-    g.closePath();
-    g.fill();
-    drawWalls(g, S.doors);
-    drawTable(g);
+    const rugs = S.furniture.filter((f) => f.kind === "rug");
+    for (const rug of rugs) drawFurniture(g, rug);
 
     if (S.hover?.kind === "tile") {
-      const p = iso(S.hover.x, S.hover.y);
-      g.fillStyle = S.hold ? "rgba(224,164,88,0.25)" : "rgba(255,214,150,0.14)";
-      g.beginPath();
-      g.moveTo(p.x, p.y);
-      g.lineTo(p.x + TILE_W / 2, p.y + TILE_H / 2);
-      g.lineTo(p.x, p.y + TILE_H);
-      g.lineTo(p.x - TILE_W / 2, p.y + TILE_H / 2);
-      g.closePath();
-      g.fill();
+      const { x, y } = S.hover;
+      poly(g, [at3(x, y), at3(x + 1, y), at3(x + 1, y + 1), at3(x, y + 1)], S.hold ? "rgba(230,182,86,0.45)" : "rgba(255,240,205,0.28)");
     }
+
+    // Painter's order. The table is long, so it goes between what is behind it and what is in front.
+    const things = [
+      ...S.furniture.filter((f) => f.kind !== "rug").map((f) => ({ at: f, draw: () => drawFurniture(g, f) })),
+      ...S.members.map((m) => ({ at: m.at, draw: () => drawMember(g, m, now) })),
+      { at: S.you.at, draw: () => drawYou(g, now) },
+    ].sort((a, b) => a.at.x + a.at.y - (b.at.x + b.at.y));
+    const behindTable = ({ at }) => at.x + 0.5 < TABLE.x0 || at.y + 0.5 < TABLE.y0;
+    for (const t of things.filter(behindTable)) t.draw();
+    drawTable(g, S.members);
+    for (const t of things.filter((t) => !behindTable(t))) t.draw();
+
     if (S.hold && S.hover?.kind === "tile") {
-      const p = iso(S.hover.x, S.hover.y);
-      g.globalAlpha = 0.6;
-      drawFurniture(g, { kind: S.hold }, p.x, p.y + TILE_H / 2, true);
+      g.globalAlpha = 0.65;
+      drawFurniture(g, { kind: S.hold, x: S.hover.x, y: S.hover.y });
       g.globalAlpha = 1;
     }
-
-    const drawables = [];
-    for (const f of S.furniture) {
-      const p = iso(f.x, f.y);
-      drawables.push({
-        depth: f.x + f.y,
-        draw: () => drawFurniture(g, f, p.x, p.y + TILE_H / 2, S.hover?.kind === "furniture" && S.hover.id === f.id),
-      });
-    }
-    for (const m of S.members) {
-      drawables.push({ depth: m.at.x + m.at.y + 0.1, draw: () => drawMember(g, m, now) });
-    }
-    drawables.push({ depth: S.you.at.x + S.you.at.y + 0.2, draw: () => drawYou(g, now) });
-    drawables.sort((a, b) => a.depth - b.depth);
-    for (const d of drawables) d.draw();
-
-    const vig = g.createRadialGradient(S.cam.x, S.cam.y - 20, 90, S.cam.x, S.cam.y, Math.max(W, H) / S.cam.z);
-    vig.addColorStop(0, "rgba(255,214,150,0.06)");
-    vig.addColorStop(1, "rgba(10,6,4,0.5)");
-    g.fillStyle = vig;
-    g.fillRect(S.cam.x - W, S.cam.y - H, W * 2, H * 2);
-
     g.restore();
+    drawLabels(g, now);
+  }
 
-    g.save();
-    g.translate(cx, cy);
-    g.scale(S.cam.z, S.cam.z);
-    g.translate(-S.cam.x, -S.cam.y);
+  // ---------- input ----------
+
+  function entityAt(w) {
+    let best = null;
+    let bestD = Infinity;
     for (const m of S.members) {
-      const p = iso(m.at.x, m.at.y);
-      const b = S.bubbles.get(m.id);
-      if (b && b.text) {
-        const age = now - b.t0;
-        const typed = Math.floor((age / 1000) * 30);
-        if (age < b.keepMs) drawBubble(g, p.x, p.y - 52, b.text, { typed });
-      } else if (m.pose !== "idle" && m.activityShort) {
-        drawBubble(g, p.x, p.y - 52, m.activityShort, { typed: 1e9 });
+      const p = spot(m.at);
+      const dx = Math.abs(w.x - p.x);
+      const dy = p.y - w.y;
+      if (dx < 20 && dy > -6 && dy < HEAD_TOP + 22 && dx < bestD) {
+        bestD = dx;
+        best = { kind: "person", id: m.id };
       }
-      g.font = "bold 10px ui-monospace, monospace";
-      g.textAlign = "center";
-      const label = (m.lead ? "â˜… " : "@") + m.name;
-      const tw = g.measureText(label).width;
-      g.fillStyle = "rgba(20,14,8,0.72)";
-      roundRect(g, p.x - tw / 2 - 5, p.y + 10, tw + 10, 15, 7);
-      g.fill();
-      g.fillStyle = m.lead ? "#ffd9a0" : "#e6d9c4";
-      g.fillText(label, p.x, p.y + 21);
     }
-    const yp = iso(S.you.at.x, S.you.at.y);
-    g.font = "bold 10px ui-monospace, monospace";
-    g.textAlign = "center";
-    const yw = g.measureText("you").width;
-    g.fillStyle = "rgba(20,14,8,0.72)";
-    roundRect(g, yp.x - yw / 2 - 5, yp.y + 10, yw + 10, 15, 7);
-    g.fill();
-    g.fillStyle = "#9fd1ff";
-    g.fillText("you", yp.x, yp.y + 21);
-    g.restore();
+    if (best) return best;
+    for (const d of S.doors) {
+      const p = at3(d.slot.x + 0.5, 0);
+      const dy = p.y + (w.x - p.x) / 2 - w.y;
+      if (Math.abs(w.x - p.x) < DOOR.w / 2 + 3 && dy > -4 && dy < DOOR.h + 24) return { kind: "door", id: d.id };
+    }
+    if (S.hold) return null;
+    for (const f of S.furniture) {
+      const p = spot(f);
+      const dy = p.y - w.y;
+      const tall = f.kind === "rug" ? 8 : f.kind === "sofa" ? 30 : 60;
+      if (Math.abs(w.x - p.x) < 16 && dy > -10 && dy < tall) return { kind: "furniture", id: f.id };
+    }
+    return null;
+  }
+
+  function pointer(e) {
+    const r = canvas.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
   }
 
   canvas.addEventListener("pointerdown", (e) => {
-    const pt = toCanvas(e);
+    const pt = pointer(e);
     S.dragging = { x0: pt.x, y0: pt.y, camx: S.cam.x, camy: S.cam.y, moved: false };
   });
   canvas.addEventListener("pointermove", (e) => {
-    const pt = toCanvas(e);
+    const pt = pointer(e);
+    S.dirty = true;
     if (S.dragging) {
       const dx = pt.x - S.dragging.x0;
       const dy = pt.y - S.dragging.y0;
       if (Math.abs(dx) + Math.abs(dy) > 6) S.dragging.moved = true;
       if (S.dragging.moved) {
         userMoved = true;
+        canvas.style.cursor = "grabbing";
         S.cam.x = S.dragging.camx - dx / S.cam.z;
         S.cam.y = S.dragging.camy - dy / S.cam.z;
       }
@@ -1022,47 +970,46 @@ export function createFloor(canvas, handlers = {}) {
     }
     const w = worldFromScreen(pt.x, pt.y);
     const t = screenToTile(w.x, w.y);
-    S.hover = entityAt(w.x, w.y);
+    S.hover = entityAt(w);
     if (!S.hover && inRoom(t.x, t.y)) S.hover = { kind: "tile", x: t.x, y: t.y };
-    canvas.style.cursor =
-      S.hover?.kind === "person" || S.hover?.kind === "door" ? "pointer" : S.hold ? "copy" : "default";
+    canvas.style.cursor = S.hold ? "copy" : S.hover && S.hover.kind !== "tile" ? "pointer" : "default";
   });
   canvas.addEventListener("pointerup", (e) => {
     const drag = S.dragging;
     S.dragging = null;
     if (!drag || drag.moved) return;
-    const pt = toCanvas(e);
+    const pt = pointer(e);
     const w = worldFromScreen(pt.x, pt.y);
-    const hit = entityAt(w.x, w.y);
-    if (hit?.kind === "person") {
-      handlers.onPersonClick?.(hit.id);
-      return;
-    }
-    if (hit?.kind === "door") {
-      handlers.onDoorClick?.(hit.id);
-      return;
-    }
-    if (hit?.kind === "furniture") {
-      if (!S.hold) handlers.onFurnitureClick?.(hit.id);
-      return;
-    }
+    const hit = entityAt(w);
+    if (hit?.kind === "person") return handlers.onPersonClick?.(hit.id);
+    if (hit?.kind === "door") return handlers.onDoorClick?.(hit.id);
+    if (hit?.kind === "furniture") return handlers.onFurnitureClick?.(hit.id);
     const t = screenToTile(w.x, w.y);
-    if (inRoom(t.x, t.y)) {
-      if (S.hold) handlers.onPlace?.({ x: t.x, y: t.y });
-      else handlers.onTileClick?.(t);
-    }
+    if (!inRoom(t.x, t.y)) return;
+    if (S.hold) handlers.onPlace?.({ x: t.x, y: t.y });
+    else handlers.onTileClick?.(t);
   });
-  canvas.addEventListener("wheel", (e) => {
-    e.preventDefault();
-    userMoved = true;
-    const before = worldFromScreen(e.offsetX, e.offsetY);
-    S.cam.z = clampZoom(S.cam.z * (e.deltaY < 0 ? 1.12 : 0.89));
-    const after = worldFromScreen(e.offsetX, e.offsetY);
-    S.cam.x += before.x - after.x;
-    S.cam.y += before.y - after.y;
-  }, { passive: false });
+  canvas.addEventListener(
+    "wheel",
+    (e) => {
+      e.preventDefault();
+      userMoved = true;
+      S.dirty = true;
+      const before = worldFromScreen(e.offsetX, e.offsetY);
+      S.cam.z = clampZoom(S.cam.z * (e.deltaY < 0 ? 1.12 : 0.89));
+      const after = worldFromScreen(e.offsetX, e.offsetY);
+      S.cam.x += before.x - after.x;
+      S.cam.y += before.y - after.y;
+    },
+    { passive: false },
+  );
+  canvas.addEventListener("dblclick", () => {
+    userMoved = false;
+    fitFloor(true);
+  });
   canvas.addEventListener("pointerleave", () => {
     S.hover = null;
+    S.dragging = null;
   });
 
   resize();
@@ -1071,73 +1018,60 @@ export function createFloor(canvas, handlers = {}) {
   window.addEventListener("resize", resizeIfNeeded);
 
   return {
+    /** Only the keys present in `next` change. */
     setState(next) {
-      const memberIds = (next.members ?? []).map((m) => m.id);
-      const seats = SEATS;
-      S.members = (next.members ?? []).map((m, i) => {
-        const seat = seats[i % seats.length];
-        return {
-          ...m,
-          at: { x: seat.x, y: seat.y },
-          dir: seat.dir,
-          pose: m.pose || "idle",
-          activityShort:
-            (m.activity || "").length > 30 ? `${m.activity.slice(0, 28)}â€¦` : m.activity || "",
-        };
-      });
-      S.doors = (next.doors ?? []).map((d, i) => ({ ...d, slot: doorSlots(next.doors.length)[i] }));
-      S.furniture = next.furniture ?? [];
-      S.mode = memberIds.length ? "channel" : "desk";
-      if (next.you) {
-        const moved = JSON.stringify(next.you.look) !== JSON.stringify(S.you.look);
-        S.you.look = next.you.look || {};
-        if (next.you.home && !S.you.path) {
-          const target = next.you.home;
-          if (S.you.at.x !== target.x || S.you.at.y !== target.y) this.walkTo(target, false);
-        }
-        if (moved) S.you.face = "front";
+      S.dirty = true;
+      if (next.members) {
+        S.members = next.members.map((m, i) => {
+          const { x, y, dir } = seatSlot(i);
+          return {
+            ...m,
+            at: { x, y },
+            dir,
+            atTable: i < 6,
+            pose: m.pose || "idle",
+            activityShort: plain(m.activity || ""),
+          };
+        });
       }
-      S.roomLabel = next.roomLabel ?? S.roomLabel;
+      if (next.doors) {
+        const slots = doorSlots(next.doors.length);
+        S.doors = next.doors.map((d, i) => ({ ...d, slot: slots[i] })).filter((d) => d.slot.x < COLS);
+      }
+      if (next.furniture) S.furniture = next.furniture;
+      if (next.roomLabel !== undefined) S.roomLabel = next.roomLabel;
+      if (next.you) S.you.look = next.you.look || {};
     },
-    walkTo(tile, instant) {
+    walkTo(tile) {
       if (!inRoom(tile.x, tile.y)) return;
       const from = { x: Math.round(S.you.at.x), y: Math.round(S.you.at.y) };
+      const table = [];
+      for (let x = TABLE.x0; x < TABLE.x1; x++) for (let y = TABLE.y0; y < TABLE.y1; y++) table.push({ x, y });
       const blocked = buildBlocked({
-        members: S.members.map((m) => ({ x: m.at.x, y: m.at.y })),
-        furniture: [...S.furniture, ...TABLE_TILES],
-        doors: S.doors.map((d) => d.slot),
+        members: S.members.map((m) => ({ seat: m.at })),
+        furniture: [...S.furniture.filter((f) => f.kind !== "rug"), ...table, ...DECOR_TILES],
       });
+      if (blocked.has(`${tile.x},${tile.y}`)) return;
       const path = findPath(from, tile, blocked);
       if (!path || path.length < 2) return;
-      S.you.dirX = tile.x - from.x;
-      S.you.dirY = tile.y - from.y;
-      if (S.you.dirX) S.you.face = "side";
-      else if (S.you.dirY > 0) S.you.face = "front";
-      else if (S.you.dirY < 0) S.you.face = "back";
       S.you.from = { ...S.you.at };
-      S.you.path = instant ? [tile] : path;
+      S.you.path = path;
       S.you.t0 = performance.now();
     },
-    sitAt(tile) {
-      this.walkTo(tile, false);
-    },
     say(id, text) {
-      if (!text) return;
-      const clean = String(text).replace(/\s+/g, " ").trim().slice(0, 140);
+      const clean = plain(text || "").slice(0, 160);
+      if (!clean) return;
       const prev = S.bubbles.get(id);
-      if (prev && clean.startsWith(prev.text)) {
-        S.bubbles.set(id, { text: clean, t0: prev.t0, keepMs: 7000 });
-      } else {
-        S.bubbles.set(id, { text: clean, t0: performance.now(), keepMs: 7000 });
-      }
+      const t0 = prev && clean.startsWith(prev.text) ? prev.t0 : performance.now();
+      S.bubbles.set(id, { text: clean, t0, keepMs: 7000 });
     },
     setHold(kind) {
       S.hold = kind || "";
+      S.dirty = true;
     },
-    debugTick(t) {
-      try {
-        tickInner(t);
-      } catch {}
+    focus() {
+      userMoved = false;
+      fitFloor(true);
     },
     debugState() {
       return {
@@ -1147,17 +1081,9 @@ export function createFloor(canvas, handlers = {}) {
         doors: S.doors,
       };
     },
-    debugBubble(id) {
-      const b = S.bubbles.get(id);
-      return b ? b.text : "";
-    },
-    debugWorldToScreen(wx, wy) {
-      const p = iso(wx, wy);
-      return { x: (p.x - S.cam.x) * S.cam.z + canvas.clientWidth / 2, y: (p.y - S.cam.y) * S.cam.z + canvas.clientHeight / 2 };
-    },
-    focus() {
-      userMoved = false;
-      fitFloor(true);
+    /** The middle of a tile, in canvas pixels. */
+    debugWorldToScreen(x, y) {
+      return toScreen(spot({ x, y }));
     },
   };
 }

@@ -1,8 +1,8 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { spawnSync } from "node:child_process";
 import type { Tool } from "@crew/core";
 import { browserTools, type BrowserDriver } from "./browser";
+import { runShell } from "./shell";
 export { MemoryBrowser, browserTools, type BrowserDriver, type A11yNode } from "./browser";
 export { lazyPlaywrightBrowser } from "./playwright-browser";
 
@@ -29,7 +29,7 @@ export function shellLockPath(command: string, root: string): string | undefined
   const m = cmd.match(/>>?\s*(?:"([^"]+)"|'([^']+)'|(\S+))/);
   if (!m) return undefined;
   const rel = (m[1] || m[2] || m[3] || "").trim();
-  if (!rel || rel.startsWith("&")) return undefined;
+  if (!rel || rel.startsWith("&") || /^(nul|\/dev\/null)$/i.test(rel)) return undefined;
   return resolve(root, rel);
 }
 
@@ -114,7 +114,8 @@ export function nativeTools(opts?: { shellTimeoutMs?: number; browser?: BrowserD
               "old_text matched more than once — re-read the file and pass a unique hunk",
             );
           }
-          writeFileSync(path, body.replace(oldText, newText), "utf8");
+          // a replacer function: as a string, `$&` and `$$` in code would be expanded
+          writeFileSync(path, body.replace(oldText, () => newText), "utf8");
           return `patched ${args.path}`;
         });
       },
@@ -145,25 +146,15 @@ export function nativeTools(opts?: { shellTimeoutMs?: number; browser?: BrowserD
       async execute(args, ctx) {
         const command = String(args.command ?? "").trim();
         if (!command) throw new Error("command is required");
-        const run = () => {
-          const result = spawnSync(command, {
+        const run = async () => {
+          const { code, stdout, stderr, timedOut } = await runShell(command, {
             cwd: ctx.workspaceRoot,
-            shell: true,
-            encoding: "utf8",
-            timeout: shellTimeoutMs,
-            maxBuffer: 1024 * 1024,
-            killSignal: "SIGKILL",
+            timeoutMs: shellTimeoutMs,
           });
-          const timedOut =
-            (result.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT" ||
-            /ETIMEDOUT/i.test(String(result.error ?? ""));
-          if (timedOut) {
-            return `timed out after ${shellTimeoutMs}ms: ${command}`.slice(0, 8000);
-          }
-          const stdout = result.stdout ?? "";
-          const stderr = result.stderr ?? "";
-          const code = result.status ?? (result.error ? 1 : 0);
-          return [`exit ${code}`, stdout, stderr].filter(Boolean).join("\n").slice(0, 8000);
+          const report = timedOut
+            ? `timed out after ${shellTimeoutMs}ms: ${command}`
+            : [`exit ${code}`, stdout, stderr].filter(Boolean).join("\n");
+          return report.slice(0, 8000);
         };
         const lock = shellLockPath(command, ctx.workspaceRoot);
         return lock ? withFileLock(lock, run) : run();

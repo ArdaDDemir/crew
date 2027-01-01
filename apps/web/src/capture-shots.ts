@@ -34,9 +34,9 @@ async function waitPort(port: number, ms = 20000) {
 async function main() {
   const cwd = await mkdtemp(join(tmpdir(), "crew-shots-"));
   const ws = new FsWorkspace(join(cwd, ".crew"));
-  ws.addBot({ id: "lead", name: "Lead", icon: "🧭" });
-  ws.addBot({ id: "coder", name: "Coder", icon: "💻" });
-  ws.addBot({ id: "designer", name: "Designer", icon: "🎨" });
+  ws.addBot({ id: "lead", name: "Lead", icon: "🧭", soul: "I split work and assign it." });
+  ws.addBot({ id: "coder", name: "Coder", icon: "💻", soul: "I write plain HTML and CSS." });
+  ws.addBot({ id: "designer", name: "Designer", icon: "🎨", soul: "I write short copy." });
   ws.addChannel({
     id: "landing",
     title: "Landing",

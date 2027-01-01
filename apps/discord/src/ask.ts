@@ -25,6 +25,7 @@ export function askCardPayload(
   botId: string,
   tool: string,
   args: Record<string, unknown>,
+  askId: string,
 ): AskCard {
   return {
     content: `Crew: @${botId} wants ${toolHint(tool, args)}`,
@@ -32,27 +33,27 @@ export function askCardPayload(
       {
         type: 1,
         components: [
-          { type: 2, style: 3, custom_id: "crew:allow", label: "Allow" },
-          { type: 2, style: 2, custom_id: "crew:always", label: "Always" },
-          { type: 2, style: 4, custom_id: "crew:deny", label: "Deny" },
+          { type: 2, style: 3, custom_id: `crew:allow:${askId}`, label: "Allow" },
+          { type: 2, style: 2, custom_id: `crew:always:${askId}`, label: "Always" },
+          { type: 2, style: 4, custom_id: `crew:deny:${askId}`, label: "Deny" },
         ],
       },
     ],
   };
 }
 
-export function decisionFromCustomId(customId: string): AskDecision | undefined {
-  if (customId === "crew:allow") return "allow";
-  if (customId === "crew:always") return "always";
-  if (customId === "crew:deny") return "deny";
-  return undefined;
+export type AskClick = { decision: AskDecision; askId: string };
+
+export function decisionFromCustomId(customId: string): AskClick | undefined {
+  const match = /^crew:(allow|always|deny):(.+)$/.exec(customId);
+  return match ? { decision: match[1] as AskDecision, askId: match[2]! } : undefined;
 }
 
 export function decideAskClick(input: {
   customId: string;
   clickerId: string;
   authorId: string;
-}): AskDecision | undefined {
+}): AskClick | undefined {
   if (input.clickerId !== input.authorId) return undefined;
   return decisionFromCustomId(input.customId);
 }

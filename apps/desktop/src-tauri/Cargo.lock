@@ -617,7 +617,7 @@ dependencies = [
 
 [[package]]
 name = "crew-desktop"
-version = "0.12.9"
+version = "0.13.0"
 dependencies = [
  "rfd",
  "serde",
@@ -628,6 +628,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
  "url",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

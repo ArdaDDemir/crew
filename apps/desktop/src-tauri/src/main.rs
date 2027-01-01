@@ -1,5 +1,7 @@
-﻿#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(windows)]
+mod child_job;
 mod last_project;
 mod listen_url;
 
@@ -139,6 +141,10 @@ fn spawn_office(cwd: &Path) -> Result<(Child, String), String> {
         cmd.creation_flags(0x0800_0000);
     }
     let mut child = cmd.spawn().map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    if let Err(err) = child_job::end_with_us(&child) {
+        log_line(&format!("engine is not tied to the window: {err}"));
+    }
     let url = wait_for_url(&mut child)?;
     Ok((child, url))
 }
@@ -243,7 +249,7 @@ fn show_main(app: &AppHandle) {
 
 fn install_tray(app: &AppHandle) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, "show", "Show Crew", true, None::<&str>)?;
-    let open = MenuItem::with_id(app, "open", "Open projectâ€¦", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", "Open project…", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show, &open, &quit])?;
     let mut builder = TrayIconBuilder::new()

@@ -108,10 +108,13 @@ export function parseUpdateManifest(raw: unknown, source?: string): UpdateManife
   return { version, notes: String(row.notes ?? "").trim(), url };
 }
 
+/** The slice of fetch we use, so a test can pass a plain function. */
+export type FetchFn = (url: string, init?: RequestInit) => Promise<Response>;
+
 export async function checkCrewUpdate(input: {
   current: string;
   updateUrl: string;
-  fetchImpl?: typeof fetch;
+  fetchImpl?: FetchFn;
   timeoutMs?: number;
 }): Promise<UpdateCheck> {
   const url = asUpdateUrl(input.updateUrl);
@@ -169,7 +172,7 @@ export function changelogNotesForVersion(md: string, version: string): string {
   const esc = version.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const m = md.match(new RegExp(`## \\[${esc}\\][^\\n]*\\n([\\s\\S]*?)(?=\\n## \\[|$)`));
   if (!m) return "";
-  const bullets = m[1]
+  const bullets = m[1]!
     .split(/\r?\n/)
     .map((line) => line.match(/^[-*]\s+(.+)$/)?.[1] ?? "")
     .map((text) => text.replace(/\*\*/g, "").replace(/`/g, "").trim())

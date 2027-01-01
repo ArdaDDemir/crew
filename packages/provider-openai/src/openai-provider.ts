@@ -31,10 +31,13 @@ export function toOpenAiMessages(messages: ChatMessage[]): unknown[] {
   });
 }
 
+/** The slice of fetch we use, so a test can pass a plain function. */
+export type FetchFn = (url: string, init?: RequestInit) => Promise<Response>;
+
 export type OpenAICompatOptions = {
   apiKey: string;
   baseUrl?: string;
-  fetch?: typeof fetch;
+  fetch?: FetchFn;
   retries?: number;
   sleep?: (ms: number) => Promise<void>;
   timeoutMs?: number;
@@ -43,7 +46,7 @@ export type OpenAICompatOptions = {
 export class OpenAICompatProvider implements Provider {
   private readonly apiKey: string;
   private readonly baseUrl: string;
-  private readonly fetchFn: typeof fetch;
+  private readonly fetchFn: FetchFn;
   private readonly retries: number;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly timeoutMs: number;

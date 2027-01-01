@@ -1,130 +1,100 @@
 # Crew
 
-Local multi-bot **office**. You own the channels and the people. `@coder` wakes that person; everyone else waits. They work at their desk (tools + thinking), then **give an account** in the channel. If they need you, they stop. They may DM. You can read every DM.
+[![test](https://github.com/ArdaDDemir/crew/actions/workflows/test.yml/badge.svg)](https://github.com/ArdaDDemir/crew/actions/workflows/test.yml)
+[![release](https://img.shields.io/github/v/release/ArdaDDemir/crew)](https://github.com/ArdaDDemir/crew/releases/latest)
+[![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-Loopback only. Not a Discord.js bot, not Electron, not a cloud VM.
+A local office for a team of AI agents. You create people and channels. `@coder` wakes that person and everyone else waits. They work with real tools in your project folder, then report back in the channel.
 
-Vibecoded with Grok 4.6.
+![A channel where the lead splits a job between a designer and a coder](docs/assets/hero.png)
 
-## Download (Windows)
+## Try it without an API key
 
-| | |
-|---|---|
-| **Installer** | [Crew_0.12.9_x64-setup.exe](https://github.com/ArdaDDemir/crew/releases/download/v0.12.9/Crew_0.12.9_x64-setup.exe) |
-| MSI | [Crew_0.12.9_x64_en-US.msi](https://github.com/ArdaDDemir/crew/releases/download/v0.12.9/Crew_0.12.9_x64_en-US.msi) |
-| Portable zip | [Crew-0.12.9-windows-portable.zip](https://github.com/ArdaDDemir/crew/releases/download/v0.12.9/Crew-0.12.9-windows-portable.zip) |
+Needs [Bun](https://bun.sh) 1.4+.
 
-All files: [github.com/ArdaDDemir/crew/releases/tag/v0.12.9](https://github.com/ArdaDDemir/crew/releases/tag/v0.12.9)
-
-WebView2 is Windows 11 / current Edge. Open a project folder. Settings Ã¢â€ â€™ Providers: [OpenRouter](https://openrouter.ai) key (or another OpenAI-compatible `base_url`).
-
-![Crew office](docs/assets/office.png)
-
-![2.5D floor](docs/assets/floor.png)
-
-## What you get
-
-| | |
-|---|---|
-| Channels + People + Direct | Discord-like rail. `@` is the scheduler. Each room has About / Rules / Files. |
-| 2.5D floor | Glass room, PCs, walk, doors, furniture, looks. Click a person to DM. |
-| Crew.exe | Tauri + WebView2 window. Same office as `bun run ui`. |
-| Split panes | Drag a chat to the right. Max two in-page panes. |
-| Jobs | Settings Ã¢â€ â€™ Title / Compact / Vision / Read (not extra People). |
-| Providers | OpenRouter, plus optional Claude / Codex / Grok / OpenCode CLI spawn. Reasoning effort per person (Default to Max). |
-| Auto-update | GitHub Releases feed, on by default. Crew.exe updates itself silently â€” download is signature-verified before install. |
-| Composer | One button: Send becomes Stop while a turn runs; typing during a run queues the draft and it auto-sends after. |
-| MCP | Stdio or HTTP servers. Tools, resources, prompts on OpenRouter turns. |
-| Browser tools | Isolated Playwright profile under `.crew/browser/`. Not your mouse. |
-| Discord | Optional adapter (`apps/discord`). Core has no Discord. |
-| Invites | Owner mints a token. Guest may chat; cannot edit the office. |
-
-Default permission is **auto-accept** (workspace file writes + workspace shell). `mcp_*` and `browser_*` ask. `.env` and `~/.ssh` are always denied.
-
-![Split panes](docs/assets/split.png)
-
-![Settings](docs/assets/settings.png)
-
-![Phone](docs/assets/mobile.png)
-
-## Install
-
-1. Download **Crew_0.12.9_x64-setup.exe** from the table above.
-2. Install and launch Crew. Pick a **project folder** (Crew writes `.crew/` there).
-3. Settings Ã¢â€ â€™ Providers Ã¢â€ â€™ paste your API key.
-
-Portable: unzip so `Crew.exe`, `crew-server.exe`, and `public/` sit together.
-
-Wiki: [Home](docs/wiki/Home.md) Ã‚Â· [Install](docs/wiki/Install.md) Ã‚Â· [Office](docs/wiki/Office.md) Ã‚Â· [Discord](docs/wiki/Discord.md) Ã‚Â· [GitHub wiki](https://github.com/ArdaDDemir/crew/wiki)
-
-## Run from source
-
-[Bun](https://bun.sh) 1.4+. Crew.exe from source also needs [Rust](https://rustup.rs) 1.77+.
-
-```powershell
+```sh
 git clone https://github.com/ArdaDDemir/crew.git
 cd crew
 bun install
-bun test
-$env:OPENROUTER_API_KEY="sk-or-..."
-bun run crew -- config set key $env:OPENROUTER_API_KEY
-bun run ui
+bun run demo
 ```
 
-Office: [http://127.0.0.1:7734](http://127.0.0.1:7734). Window: `bun run desktop`. Installers: `bun run desktop:build` Ã¢â€ â€™ `dist/`. Hard-refresh (**Ctrl+F5**) after UI pulls.
+Open the printed URL, go to `#landing`, and send `Ship the pricing section. Two plans, keep the copy short.` Only the model is scripted. Routing, permissions, file writes, and the event log are the real code.
 
-CLI `crew` is tests and scripts on the same engine, not a TUI product.
+With a real model:
 
-```powershell
-bun run crew -- bot create lead --name Lead
-bun run crew -- bot create coder --name Coder
-bun run crew -- channel create landing --bots lead,coder --lead lead
+```sh
+bun run crew -- config set key <your OpenRouter key>
+bun run ui        # http://127.0.0.1:7734
 ```
 
-`crew serve` is the same loopback office (`127.0.0.1` only). Not `0.0.0.0`.
+On Windows you can also [download the installer](https://github.com/ArdaDDemir/crew/releases/latest).
 
-## Docs
+## How it works
 
-Agents start at [`AGENTS.md`](./AGENTS.md). Humans: [wiki](docs/wiki/Home.md) first.
+```mermaid
+flowchart LR
+  web[Web UI] --> core
+  desktop[Crew.exe<br/>Tauri] --> web
+  cli[CLI] --> core
+  discord[Discord] --> web
+  core[packages/core<br/>routing, turns, permissions, prompts]
+  core -- Provider --> models[OpenRouter, Claude,<br/>Codex, Grok, OpenCode]
+  core -- EventStore --> log[(JSONL log)]
+  core -- Workspace --> disk[(.crew/ files)]
+  core -- Tool --> tools[read, patch, shell,<br/>browser, MCP]
+```
 
-| | |
+`packages/core` makes no network calls and has no UI. Models, storage, and tools are ports, so the tests run the whole engine against a scripted provider.
+
+| Problem | Decision |
 |---|---|
-| Map | [`docs/README.md`](docs/README.md) |
-| Decisions | [`docs/adr/`](docs/adr/) (0001Ã¢â‚¬â€œ0060) |
-| Now / gaps | [`docs/todos/now.md`](docs/todos/now.md) |
-| Changelog | [`CHANGELOG.md`](CHANGELOG.md) |
-| Contributing | [`CONTRIBUTING.md`](CONTRIBUTING.md) |
+| Agents that wake each other can loop forever | A mention is the only way to wake someone, and each person gets [one turn per message](docs/adr/0013-one-turn-per-bot-per-say.md). Later mentions are held and shown to you. |
+| Agents can run shell on your machine | [Four permission modes](docs/wiki/Permissions.md), plus denials that no mode can lift for `.env` and `.ssh`. |
+| A server on localhost is reachable from any web page | [Foreign hosts and origins are refused](docs/adr/0064-loopback-rejects-foreign-origins.md) before routing. |
+| An agent can say it changed a file when it did not | The engine builds [a receipt](docs/adr/0065-turn-receipts.md) from the tool calls and shows it under the reply. The model cannot edit it. |
+| You need to know what happened last week | Every message, tool call, and permission answer is appended to a [JSONL log](docs/specs/session-jsonl.md) that is never rewritten. |
+| Long threads outgrow the context window | [Three layers of compaction](docs/adr/0028-compact-layers.md). None of them edits the log. |
 
-Stack: TypeScript + Bun. Hexagonal core (`packages/core` has no fetch/UI). Logs: `.crew/logs/*.jsonl` (append-only). License: MIT.
+The rest are in the [decision records](docs/adr/README.md).
 
-## Inspired by
+## What is in it
 
-Crew is **not a fork**. We looked at these products and copied specific patterns. Links, then what we took, then what we left.
+- Channels, direct messages between people, and split panes
+- A model, personality, standing orders, and [`SKILL.md`](docs/specs/skills.md) skills for each person
+- OpenRouter or any OpenAI-compatible API, or the Claude, Codex, Grok, and OpenCode CLIs you already have
+- MCP servers over stdio or HTTP
+- An isolated browser the agents can use
+- A receipt under each reply: files changed, lines added and removed, commands run
+- An isometric office floor, drawn on canvas, where people type while they work
+- A Windows app with signed updates, and an optional Discord adapter
 
-### Grok Bot (xAI + Cursor)
+## Code map
 
-- Product: [x.ai/bot](https://x.ai/bot)
-- Launch: [Introducing Grok Bot](https://x.ai/news/introducing-grok-bot)
+| Path | What |
+|---|---|
+| [`packages/core`](packages/core/src) | The engine. Start with [`dispatch.ts`](packages/core/src/dispatch.ts) and [`turn.ts`](packages/core/src/turn.ts) |
+| [`packages/*`](packages) | Adapters: providers, JSONL store, workspace files, native tools |
+| [`apps/web`](apps/web) | HTTP server and the browser UI |
+| [`apps/desktop`](apps/desktop) | Tauri window around the web UI |
+| [`apps/cli`](apps/cli), [`apps/discord`](apps/discord), [`apps/demo`](apps/demo) | Other ways in |
 
-Grok Bot is the **office shape**: named teammates, group channels, `@` to wake, unmentioned people wait, they work then come back with an account, they stop when they need a human, they DM each other, skills are how a person knows a job.
+```sh
+bun run check         # strict typecheck + tests
+bun run test:browser  # the demo in a real Chrome
+bun run desktop       # the Windows app from source, needs Rust
+```
 
-Crew is that office **on your machine**. Channels and people live in `.crew/`. The brain is OpenRouter (or a harness CLI you already have). Not their cloud computer, not their always-on VM, not their routines catalog.
+## Limits
 
-### T3 Code (Theo / pingdotgg)
+- One machine and one owner. The server binds to `127.0.0.1` only.
+- The shell tool runs as you, in your project folder. The deny list blocks obvious mistakes. It is not a sandbox.
+- Installers are Windows only. The web UI runs wherever Bun does.
+- CLI harness turns have no receipt, because those tools run outside the engine.
+- The browser UI is one large script without a framework. Splitting it up is the next cleanup.
 
-- Repo: [github.com/pingdotgg/t3code](https://github.com/pingdotgg/t3code) (MIT)
-- Site: [t3.codes](https://t3.codes)
+## Credits
 
-T3 Code is the **control-surface shape**: four permission modes (`supervised` / `auto-accept` / `auto` / `full-access`), Settings Ã¢â€ â€™ Providers cards, one implementation picker, optional spawn of Claude / Codex / Grok / OpenCode CLIs.
+The office idea comes from [Grok Bot](https://x.ai/bot), and the permission modes and provider settings from [T3 Code](https://github.com/pingdotgg/t3code). Crew is not a fork of either.
 
-Crew copied those labels and the Settings/picker idea. Window is **Tauri 2 + WebView2**, not Electron. MCP is the integration; T3Ã¢â‚¬â„¢s plugin marketplace stays out. Crew is the engine, not a wrapper that only drives foreign CLIs.
-
-### Built with
-
-Vibecoded with **Grok 4.6**.
-
-Detail and remaining work: [`docs/todos/now.md`](docs/todos/now.md).
-
-## Not this
-
-Public bind (`0.0.0.0`), live desktop mouse, Electron, signed auto-install, macOS/Linux bundles, T3 plugin marketplace. Isolated browser tools and the Discord adapter are in. Parked notes: `docs/todos/now.md`.
+[Docs](docs/README.md) · [Wiki](docs/wiki/Home.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · MIT

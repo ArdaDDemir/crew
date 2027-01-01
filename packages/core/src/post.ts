@@ -56,10 +56,12 @@ export async function postToChannel(input: PostToChannelInput) {
   });
   input.store.append(posted);
 
+  const [first, ...others] = decision.woken;
   const leadFallback =
-    decision.woken.length === 1 &&
-    channel.leadBotId === decision.woken[0] &&
-    !decision.mentions.includes(decision.woken[0]) &&
+    first !== undefined &&
+    others.length === 0 &&
+    channel.leadBotId === first &&
+    !decision.mentions.includes(first) &&
     !decision.mentions.includes("everyone");
 
   for (const botId of decision.woken) {

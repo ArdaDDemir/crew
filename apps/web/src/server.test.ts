@@ -1,9 +1,9 @@
-﻿import { expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ScriptedProvider } from "@crew/core";
+import { ScriptedProvider, type ChatRequest } from "@crew/core";
 import { FsWorkspace } from "@crew/workspace-fs";
 import { ndjsonStream, startServer } from "./server";
 
@@ -13,8 +13,8 @@ test("ndjsonStream pings during silence so idle timeouts cannot cut a turn", asy
     push({ type: "done", value: 1 });
   }, 40);
   const text = await res.text();
-  const rows = text.split("\n").filter(Boolean).map((l) => JSON.parse(l) as { type: string });
-  expect(rows.filter((r) => r.type === "ping").length).toBeGreaterThanOrEqual(2);
+  const rows: unknown[] = text.split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  expect(rows.filter((r) => (r as { type: string }).type === "ping").length).toBeGreaterThanOrEqual(2);
   expect(rows.at(-1)).toEqual({ type: "done", value: 1 });
 });
 
@@ -314,7 +314,7 @@ test("PATCH channel and bot persist customization", async () => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         title: "Landing",
-        icon: "ÃƒÂ¢Ã…â€™Ã¢â‚¬Å¡",
+        icon: "⌂",
         folders: "src\npublic",
         context: "Ship the marketing page.",
       }),
@@ -322,14 +322,14 @@ test("PATCH channel and bot persist customization", async () => {
     expect(ch.ok).toBe(true);
     const got = await (await fetch(`${url}/api/channel/landing`)).json();
     expect(got.title).toBe("Landing");
-    expect(got.icon).toBe("ÃƒÂ¢Ã…â€™Ã¢â‚¬Å¡");
+    expect(got.icon).toBe("⌂");
     expect(got.folders).toEqual(["src", "public"]);
     const bot = await fetch(`${url}/api/bot/coder`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         name: "Frontend",
-        icon: "ÃƒÅ½Ã‚Â»",
+        icon: "λ",
         soul: "Write HTML.",
         titleModel: "z-ai/glm-5.3-flash",
       }),
@@ -1116,7 +1116,7 @@ test("floor hint and holding cursor are in the office", async () => {
     expect(page).toContain('id="floor-hint"');
     const js = await (await fetch(url + "/app.js")).text();
     expect(js).toContain("paintFloorHint");
-    expect(js).toContain("Click carpet to walk");
+    expect(js).toContain("Click floor to walk");
     expect(js).toContain("drag to pan, wheel to zoom");
     expect(js).toContain("Esc to cancel");
     const css = await (await fetch(url + "/app.css")).text();
@@ -1630,7 +1630,7 @@ test("POST /api/attach captions when vision job is an agent with empty model slo
     [{ type: "text-delta", text: "A red square on a desk." }, { type: "done" }],
   ]);
   const provider = {
-    async *complete(req: { model: string }) {
+    async *complete(req: ChatRequest) {
       seen.push(req.model);
       yield* inner.complete(req);
     },

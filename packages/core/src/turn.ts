@@ -22,6 +22,7 @@ import { maybeCompact } from "./compact";
 import { buildHistory, buildSystemPrompt } from "./prompt";
 import { buildCrossThreadNote } from "./orders";
 import type { Participant } from "./router";
+import { buildTurnReceipt, type ToolRun, type TurnReceipt } from "./receipt";
 import { ORG_TOOL_NAMES, orgNeedsAsk, orgToolSpecs, runOrgTool } from "./org";
 
 export type Tool = ToolSpec & {
@@ -61,6 +62,7 @@ export type RunBotTurnInput = Clock & {
   onEvent?: (event: ChatEvent) => void;
   onToolDone?: (row: { name: string; output: string }) => void;
   onStatus?: (message: string) => void;
+  onReceipt?: (receipt: TurnReceipt) => void;
   sendDm?: (toBotId: string, text: string) => Promise<string>;
   shouldStop?: () => boolean;
   permissionMode?: PermissionMode;
@@ -261,6 +263,7 @@ export async function runBotTurn(input: RunBotTurnInput): Promise<{
   if (cross) messages.push({ role: "user", content: cross });
 
   const toolNames: string[] = [];
+  const toolRuns: ToolRun[] = [];
   let finalText = "";
   let error: string | undefined;
   const maxRounds = input.maxRounds ?? 4;
@@ -441,6 +444,7 @@ export async function runBotTurn(input: RunBotTurnInput): Promise<{
         output: output.slice(0, 8000),
       });
       input.onToolDone?.({ name: call.name, output: output.slice(0, 8000) });
+      toolRuns.push({ name: call.name, args, output });
       messages.push({
         role: "tool",
         tool_call_id: call.id,
@@ -468,6 +472,11 @@ export async function runBotTurn(input: RunBotTurnInput): Promise<{
     input.onEvent?.({ type: "text-delta", text: finalText });
   }
 
+  if (!input.provider.runsOwnTools) {
+    const receipt = buildTurnReceipt(toolRuns);
+    append(input, input.thread, "turn.receipt", { botId: input.botId, ...receipt });
+    input.onReceipt?.(receipt);
+  }
   append(input, input.thread, "bot.turn.completed", {
     botId: input.botId,
     text: finalText,

@@ -20,6 +20,7 @@ export type HarnessCliOptions = {
 };
 
 export class HarnessCliProvider implements Provider {
+  readonly runsOwnTools = true;
   private readonly kind: HarnessKind;
   private readonly binary: string;
   private readonly cwd: string;

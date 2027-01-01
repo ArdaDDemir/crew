@@ -55,8 +55,8 @@ test("human @designer @coder posts one message and wakes both, not tester", asyn
       mentions: ["designer", "coder"],
     },
   });
-  expect(events[1].payload).toEqual({ botId: "designer", reason: "mention" });
-  expect(events[2].payload).toEqual({ botId: "coder", reason: "mention" });
+  expect(events[1]?.payload).toEqual({ botId: "designer", reason: "mention" });
+  expect(events[2]?.payload).toEqual({ botId: "coder", reason: "mention" });
 });
 
 test("human post with no mention wakes the lead", async () => {
