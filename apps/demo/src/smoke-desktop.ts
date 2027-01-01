@@ -7,7 +7,7 @@
  * permission is asked with a Windows notification and answered, a file lands on
  * disk, and the receipt shows the cost.
  */
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { FsWorkspace } from "@crew/workspace-fs";
@@ -166,5 +166,10 @@ try {
   // the engine is a child of Crew.exe, so end the tree we started
   Bun.spawnSync(["taskkill", "/PID", String(app.pid), "/T", "/F"], { stdout: "ignore", stderr: "ignore" });
   model.stop(true);
+  try {
+    rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); // a copy of the app, 100 MB
+  } catch (err) {
+    console.error(`could not remove ${tmp}: ${err}`);
+  }
 }
 process.exit(failed ? 1 : 0);
