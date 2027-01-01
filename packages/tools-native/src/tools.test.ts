@@ -2,11 +2,23 @@ import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import type { Tool } from "@crew/core";
 import { MemoryBrowser, nativeTools, shellLockPath } from "./tools";
+
+type ToolName =
+  | "read"
+  | "apply_patch"
+  | "list_dir"
+  | "shell"
+  | `browser_${"open" | "snapshot" | "click" | "type" | "screenshot"}`;
+
+function toolset(opts?: Parameters<typeof nativeTools>[0]) {
+  return Object.fromEntries(nativeTools(opts).map((t) => [t.name, t])) as Record<ToolName, Tool>;
+}
 
 async function tmp() {
   const root = await mkdtemp(join(tmpdir(), "crew-tools-"));
-  const tools = Object.fromEntries(nativeTools().map((t) => [t.name, t]));
+  const tools = toolset();
   return { root, tools };
 }
 
@@ -79,6 +91,9 @@ test("shellLockPath locks redirects and git, not bun test", async () => {
   expect(shellLockPath("echo hi > src/a.ts", root)).toBe(resolve(root, "src/a.ts"));
   expect(shellLockPath("git commit -m ok", root)).toBe(resolve(root, ".git"));
   expect(shellLockPath("bun test", root)).toBeUndefined();
+  // discarding output is not writing a shared file
+  expect(shellLockPath("bun test >NUL", root)).toBeUndefined();
+  expect(shellLockPath("bun test > /dev/null 2>&1", root)).toBeUndefined();
 });
 
 test("apply_patch old_text miss tells the model to re-read", async () => {
@@ -116,7 +131,7 @@ test("apply_patch duplicate old_text tells the model to pass a unique hunk", asy
 
 test("shell timeout reports timed out after the deadline", async () => {
   const root = await mkdtemp(join(tmpdir(), "crew-tools-"));
-  const tools = Object.fromEntries(nativeTools({ shellTimeoutMs: 80 }).map((t) => [t.name, t]));
+  const tools = toolset({ shellTimeoutMs: 80 });
   const hang = process.platform === "win32" ? 'powershell -Command "Start-Sleep -Seconds 5"' : "sleep 5";
   const out = await tools.shell.execute({ command: hang }, { workspaceRoot: root });
   expect(out.toLowerCase()).toMatch(/timed out/);
@@ -132,6 +147,42 @@ test("shell runs a command in the workspace", async () => {
   expect(out).toContain("crew-ok");
 });
 
+test("apply_patch writes $ sequences literally", async () => {
+  const { root, tools } = await tmp();
+  await writeFile(join(root, "a.ts"), "const price = OLD;");
+  const next = "'$$' + s.replace(/x/, '$&') + `$1`";
+  await tools.apply_patch.execute(
+    { path: "a.ts", old_text: "OLD", new_text: next },
+    { workspaceRoot: root },
+  );
+  expect(await readFile(join(root, "a.ts"), "utf8")).toBe(`const price = ${next};`);
+});
+
+test("shell does not block the event loop, so two bots can run programs at once", async () => {
+  const { root, tools } = await tmp();
+  const wait = process.platform === "win32" ? "ping -n 2 127.0.0.1" : "sleep 1";
+  let ticks = 0;
+  const timer = setInterval(() => (ticks += 1), 50);
+  const started = performance.now();
+  const outs = await Promise.all(
+    [1, 2].map(() => tools.shell.execute({ command: wait }, { workspaceRoot: root })),
+  );
+  clearInterval(timer);
+  expect(outs.every((out) => out.startsWith("exit 0"))).toBe(true);
+  expect(ticks).toBeGreaterThan(5);
+  expect(performance.now() - started).toBeLessThan(1900);
+}, 10_000);
+
+test("shell reports a non-zero exit with stderr", async () => {
+  const { root, tools } = await tmp();
+  const out = await tools.shell.execute(
+    { command: "echo broken 1>&2 && exit 3" },
+    { workspaceRoot: root },
+  );
+  expect(out).toStartWith("exit 3");
+  expect(out).toContain("broken");
+});
+
 test("browser tools open snapshot click type on a memory page and deny file urls", async () => {
   const root = await mkdtemp(join(tmpdir(), "crew-tools-"));
   const browser = new MemoryBrowser();
@@ -142,9 +193,7 @@ test("browser tools open snapshot click type on a memory page and deny file urls
       { ref: "e2", role: "textbox", name: "Search" },
     ],
   });
-  const tools = Object.fromEntries(
-    nativeTools({ browser }).map((t) => [t.name, t]),
-  );
+  const tools = toolset({ browser });
   const opened = await tools.browser_open.execute(
     { url: "https://example.test/pricing" },
     { workspaceRoot: root },
