@@ -5,10 +5,18 @@ import {
   deskSlot,
   doorSlots,
   findPath,
+  clampToRoom,
   inRoom,
   iso,
+  placeLabels,
+  ROWS,
+  COLS,
   screenToTile,
+  seatSlot,
+  skyFor,
+  TABLE,
   tableSlot,
+  youHome,
 } from "../public/floor-iso.js";
 
 test("iso projection and inverse pick roundtrip on tile centers", () => {
@@ -86,4 +94,64 @@ test("assignDesks is stable across member order", () => {
   const b = assignDesks(["a", "b"]);
   expect(a.map((r) => r.id)).toEqual(["a", "b"]);
   expect(a.map((r) => r.desk.x)).toEqual(b.map((r) => r.desk.x));
+});
+
+const onTable = (p: { x: number; y: number }) =>
+  p.x >= TABLE.x0 && p.x < TABLE.x1 && p.y >= TABLE.y0 && p.y < TABLE.y1;
+
+test("every person gets their own seat, off the table and off the door row", () => {
+  const seen = new Set([`${youHome(4).x},${youHome(4).y}`]);
+  for (let i = 0; i < 40; i++) {
+    const seat = seatSlot(i);
+    const key = `${seat.x},${seat.y}`;
+    expect(seen.has(key)).toBe(false);
+    seen.add(key);
+    expect(inRoom(seat.x, seat.y)).toBe(true);
+    expect(onTable(seat)).toBe(false);
+    expect(seat.y).toBeGreaterThan(0);
+  }
+});
+
+test("the first six sit around the table, far enough apart to tell them apart", () => {
+  const spots = [0, 1, 2, 3, 4, 5].map((i) => iso(seatSlot(i).x, seatSlot(i).y));
+  for (const [i, a] of spots.entries()) {
+    for (const b of spots.slice(i + 1)) {
+      expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(50);
+    }
+  }
+});
+
+test("furniture saved outside the grid is pulled back into the room", () => {
+  expect(clampToRoom({ x: 15, y: 7 })).toEqual({ x: COLS - 1, y: 7 });
+  expect(clampToRoom({ x: -2, y: 99 })).toEqual({ x: 0, y: ROWS - 1 });
+});
+
+test("labels never overlap and stay inside the canvas", () => {
+  const size = { width: 300, height: 200 };
+  const items = [
+    { x: 100, y: 120, w: 90, h: 16 },
+    { x: 110, y: 122, w: 90, h: 16 },
+    { x: 120, y: 118, w: 120, h: 30 },
+    { x: 2, y: 120, w: 60, h: 16 },
+    { x: 299, y: 5, w: 60, h: 16 },
+  ];
+  const boxes = placeLabels(items, size);
+  expect(boxes.length).toBe(items.length);
+  for (const [i, a] of boxes.entries()) {
+    expect(a.x).toBeGreaterThanOrEqual(0);
+    expect(a.y).toBeGreaterThanOrEqual(0);
+    expect(a.x + a.w).toBeLessThanOrEqual(size.width);
+    for (const b of boxes.slice(i + 1)) {
+      const apart = a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y;
+      expect(apart).toBe(true);
+    }
+  }
+});
+
+test("the window follows the clock", () => {
+  expect(skyFor(12).name).toBe("day");
+  expect(skyFor(19).name).toBe("dusk");
+  expect(skyFor(23).name).toBe("night");
+  expect(skyFor(3).name).toBe("night");
+  expect(skyFor(7).name).toBe("dusk");
 });

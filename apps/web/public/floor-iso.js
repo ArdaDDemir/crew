@@ -45,8 +45,89 @@ export function tableSlot(i) {
   return spots[i % spots.length];
 }
 
-export function youHome(memberCount) {
-  return { x: 5, y: memberCount > 4 ? 2 : 3 };
+export function youHome(_memberCount) {
+  return { x: 3, y: 7 };
+}
+
+// The meeting table, in grid units.
+export const TABLE = { x0: 5, y0: 4, x1: 10, y1: 6, height: 24 };
+
+// Around the table first, then chairs along the walls. `dir` is where the person looks.
+const SEATS = [
+  { x: 5, y: 3, dir: "front" },
+  { x: 8, y: 3, dir: "front" },
+  { x: 4, y: 5, dir: "side-r" },
+  { x: 7, y: 6, dir: "back" },
+  { x: 10, y: 5, dir: "side-l" },
+  { x: 9, y: 6, dir: "back" },
+  { x: 11, y: 2, dir: "front" },
+  { x: 1, y: 6, dir: "side-r" },
+  { x: 4, y: 1, dir: "front" },
+  { x: 11, y: 7, dir: "side-l" },
+  { x: 5, y: 8, dir: "back" },
+  { x: 7, y: 1, dir: "front" },
+];
+
+let overflow;
+/** Any other free tile, nearest the camera first. */
+function overflowSeats() {
+  if (overflow) return overflow;
+  const home = youHome(0);
+  const taken = new Set([...SEATS, home].map((s) => `${s.x},${s.y}`));
+  overflow = [];
+  for (let y = ROWS - 1; y > 0; y--) {
+    for (let x = COLS - 1; x >= 0; x--) {
+      const table = x >= TABLE.x0 && x < TABLE.x1 && y >= TABLE.y0 && y < TABLE.y1;
+      if (!table && !taken.has(`${x},${y}`)) overflow.push({ x, y, dir: "front" });
+    }
+  }
+  return overflow;
+}
+
+export function seatSlot(i) {
+  if (i < SEATS.length) return SEATS[i];
+  const rest = overflowSeats();
+  return rest[(i - SEATS.length) % rest.length];
+}
+
+export function clampToRoom({ x, y }) {
+  return { x: Math.min(COLS - 1, Math.max(0, x)), y: Math.min(ROWS - 1, Math.max(0, y)) };
+}
+
+/**
+ * Places labels above their anchor (`x` centre, `y` bottom), in order. A label
+ * that would cover an earlier one moves up, then down if the top is full.
+ */
+export function placeLabels(items, size) {
+  const gap = 2;
+  const placed = [];
+  for (const { x, y, w, h } of items) {
+    const left = Math.max(0, Math.min(size.width - w, x - w / 2));
+    const clash = (top) =>
+      placed.find((b) => left < b.x + b.w && left + w > b.x && top < b.y + b.h && top + h > b.y);
+    const start = Math.max(0, y - h);
+    let top = start;
+    let hit = clash(top);
+    while (hit && top >= 0) {
+      top = hit.y - h - gap;
+      hit = clash(top);
+    }
+    if (top < 0) {
+      top = start;
+      while ((hit = clash(top))) top = hit.y + hit.h + gap;
+    }
+    placed.push({ x: left, y: top, w, h });
+  }
+  return placed;
+}
+
+/** What the office windows show at an hour of the day (0-23). */
+export function skyFor(hour) {
+  if (hour >= 8 && hour < 18) return { name: "day", top: "#8cc7e6", bottom: "#dff0f2", light: "rgba(255,240,190,0.20)" };
+  if (hour === 6 || hour === 7 || (hour >= 18 && hour < 21)) {
+    return { name: "dusk", top: "#5b6aa0", bottom: "#f0a26b", light: "rgba(255,170,100,0.17)" };
+  }
+  return { name: "night", top: "#0e1a33", bottom: "#27406b", light: "rgba(140,170,230,0.07)" };
 }
 
 // Doors along the back wall (y = -1 visually), one per other channel.
@@ -113,7 +194,7 @@ export function assignDesks(memberIds) {
 }
 
 export function clampZoom(z) {
-  return Math.min(2.2, Math.max(0.55, z));
+  return Math.min(2.4, Math.max(0.35, z));
 }
 
 export function walkDuration(tiles) {
