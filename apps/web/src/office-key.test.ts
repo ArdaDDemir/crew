@@ -23,7 +23,7 @@ function office(provider: Provider = new ScriptedProvider([]), permissionMode: P
   workspace.addBot({ id: "lead", name: "Lead" });
   workspace.addBot({ id: "coder", name: "Coder" });
   workspace.addChannel({ id: "landing", leadBotId: "lead", memberBotIds: ["lead", "coder"], permissionMode });
-  const { server, url, link, host } = startServer({ cwd, home: cwd, port: 0, provider });
+  const { server, url, link, host } = startServer({ cwd, home: mkdtempSync(join(tmpdir(), "crew-key-home-")), port: 0, provider });
   agreeToAll(host);
   stop = () => server.stop(true);
   const as = (credential: string): Call => (method, path, body) =>

@@ -34,6 +34,8 @@ export type Tool = ToolSpec & {
     args: Record<string, unknown>,
     ctx: {
       workspaceRoot: string;
+      /** The command may leave the sandbox: the owner allowed this one, or the mode is `full-access` (ADR-0086). */
+      outside?: boolean;
       /** What `target` said before the question, so a link that changed since leads nowhere else. */
       target?: string;
       /** A tool that patches a file says where, so the turn can be undone (ADR-0069). */
@@ -456,6 +458,7 @@ async function playTurn(input: RunBotTurnInput, enter: () => DiskVisit | undefin
             absPath: target,
             command: String(args.command ?? ""),
             url: String(args.url ?? ""),
+            outside: args.outside === true,
             workspaceRoot: input.workspaceRoot,
           });
           // the question, and the rule that an answer can become, name the real place
@@ -465,6 +468,7 @@ async function playTurn(input: RunBotTurnInput, enter: () => DiskVisit | undefin
             output = await tool.execute(args, {
               workspaceRoot: input.workspaceRoot,
               target,
+              outside: mode === "full-access" || args.outside === true,
               onPatched: (at) => {
                 place = at;
               },

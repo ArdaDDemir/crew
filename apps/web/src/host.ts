@@ -45,7 +45,7 @@ import {
   type CrewPermissionMode,
   type HarnessRunner,
 } from "@crew/provider-harness";
-import { lazyPlaywrightBrowser, nativeTools, realPlace } from "@crew/tools-native";
+import { lazyPlaywrightBrowser, nativeTools, realPlace, windowsSandbox } from "@crew/tools-native";
 import {
   defaultHome,
   maskKey,
@@ -179,7 +179,7 @@ export function createHost(input: {
   rmSync(join(cwd, ".crew", "harness-mcp.json"), { force: true }); // with secrets, from 0.18 and older
   const tools =
     input.tools ??
-    nativeTools({ browser: lazyPlaywrightBrowser(browserProfile({ cwd, home })) });
+    nativeTools({ browser: lazyPlaywrightBrowser(browserProfile({ cwd, home })), sandbox: windowsSandbox({ home }) });
   const model = cfg.model ?? "z-ai/glm-5.3-flash";
   const provider = input.provider ?? providerFor(cfg);
   return {

@@ -108,3 +108,4 @@ Format: MADR-lite in `docs/adr/`. Numbers are monotonic. Never reuse a number. A
 | 0083 | A program comes from your PATH, not from the project | accepted; qualifies 0035, 0036, 0054, 0078 |
 | 0084 | Packages and updates are checked | accepted; qualifies 0062 |
 | 0085 | What Git starts waits for your OK too | accepted; qualifies 0078 |
+| 0086 | Commands run in a sandbox | accepted; qualifies 0050, 0079, 0080 |

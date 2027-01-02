@@ -4,9 +4,9 @@ Ranked. The first item is next. Shipped work is in the [changelog](../CHANGELOG.
 
 ## Next
 
-### 1. Run commands in a sandbox
+### 1. Finish the sandbox
 
-The largest hole that is left: a command runs as you (see [SECURITY.md](../SECURITY.md)). It should write only in the project, and ask before it uses the network. On Windows, Codex runs commands as a separate user with few rights, or with a restricted token where nobody can be asked for administrator rights. Start with a trial on Windows: do Git, Bun, and npm still work in it?
+Commands on Windows write only in the project ([ADR-0086](adr/0086-commands-run-in-a-sandbox.md)). Two things are open. The network: a command can still send away what it reads, and closing that on Windows needs a second user, set up once by an administrator. Linux and macOS: `bubblewrap` and Seatbelt can close both, without one.
 
 ### 2. Test what the page does, not what its code says
 

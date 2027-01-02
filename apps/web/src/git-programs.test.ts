@@ -65,7 +65,7 @@ test("a person's `git status` does not start it before that", async () => {
   rmSync(ran, { force: true });
   const office = new OwnWorkspace(at);
   office.addBot({ id: "coder", name: "Coder" });
-  office.addChannel({ id: "landing", leadBotId: "coder", memberBotIds: ["coder"], permissionMode: "auto-accept" });
+  office.addChannel({ id: "landing", leadBotId: "coder", memberBotIds: ["coder"], permissionMode: "full-access" }); // without the sandbox
   const provider = new ScriptedProvider([
     [{ type: "tool-call", id: "1", name: "shell", arguments: '{"command":"git status"}' }, { type: "done" }],
     [{ type: "text-delta", text: "Clean." }, { type: "done" }],

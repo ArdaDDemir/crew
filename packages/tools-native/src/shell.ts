@@ -24,14 +24,29 @@ function killTree(pid: number): void {
 }
 
 /** Runs without blocking: the server keeps streaming and other bots keep working. */
-export function runShell(
-  command: string,
-  opts: { cwd: string; timeoutMs: number },
+export function runShell(command: string, opts: { cwd: string; timeoutMs: number }): Promise<ShellResult> {
+  return collect(command, [], { ...opts, shell: true });
+}
+
+/** The same for a program, without a shell in between. */
+export function runProgram(
+  file: string,
+  args: string[],
+  opts: { cwd: string; timeoutMs: number; env?: NodeJS.ProcessEnv },
+): Promise<ShellResult> {
+  return collect(file, args, opts);
+}
+
+function collect(
+  file: string,
+  args: string[],
+  opts: { cwd: string; timeoutMs: number; env?: NodeJS.ProcessEnv; shell?: boolean },
 ): Promise<ShellResult> {
   return new Promise((done) => {
-    const child = spawn(command, {
+    const child = spawn(file, args, {
       cwd: opts.cwd,
-      shell: true,
+      env: opts.env ?? process.env,
+      shell: opts.shell ?? false,
       windowsHide: true,
       // its own process group on POSIX, so killTree reaches the grandchildren
       detached: process.platform !== "win32",
