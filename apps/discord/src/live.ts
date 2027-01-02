@@ -42,7 +42,8 @@ export async function startDiscordGateway(input: {
     }
     if (typeof payload.s === "number") seq = payload.s;
     if (payload.op === 10) {
-      const interval = Number((payload.d as { heartbeat_interval?: number })?.heartbeat_interval ?? 41250);
+      const asked = Number(payload.d?.heartbeat_interval) || 41_250;
+      const interval = Math.min(Math.max(asked, 1000), 60_000); // Discord asks for about 41 seconds
       heartbeat = setInterval(() => {
         ws.send(JSON.stringify({ op: 1, d: seq }));
       }, interval);
