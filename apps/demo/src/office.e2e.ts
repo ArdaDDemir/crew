@@ -568,8 +568,8 @@ test("a symbol picked for a person replaces their character", async () => {
     await symbol.click();
     await page.getByRole("button", { name: "Save" }).click();
     await page.locator("#bot-modal").waitFor({ state: "hidden" });
-    const avatar = page.locator('.person[data-id="tester"] .avatar');
-    expect(await avatar.textContent()).toBe(picked);
+    const avatar = page.locator('.person[data-id="tester"] .avatar', { hasText: picked });
+    await avatar.waitFor(); // the list is drawn again a moment after the sheet closes
     expect(await avatar.evaluate((el) => getComputedStyle(el).backgroundImage)).toBe("none");
   });
 });
