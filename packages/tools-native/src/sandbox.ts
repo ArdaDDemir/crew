@@ -1,18 +1,28 @@
-/** Commands that can write only in the project, and cannot read Crew's keys (ADR-0086). Windows only, so far. */
+/** Commands that can write only in the project, and cannot read Crew's keys: the one for this system (ADR-0086, ADR-0087). */
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, resolve, isAbsolute } from "node:path";
-import { runProgram, type ShellResult } from "./shell";
+import { dirname, join, resolve } from "node:path";
+import { linuxSandbox } from "./linux-sandbox";
+import { networkOff } from "./network-off";
+import { cachesIn, checkRoot, closedIn, idOf, keptIn, type Sandbox } from "./sandbox-rules";
+import { runProgram } from "./shell";
 import { SANDBOX_CALL, SANDBOX_FAILED, type Label, type SandboxCall } from "./win-sandbox";
 
-export type Sandbox = { run(command: string, opts: { cwd: string; timeoutMs: number }): Promise<ShellResult> };
+export const NO_SANDBOX =
+  process.platform === "linux"
+    ? "Commands run without a sandbox, because bubblewrap is missing or may not work here. See docs/wiki/Permissions.md"
+    : "Commands run without a sandbox: there is none for this system yet.";
+
+/** Nothing on a system without one: macOS, and a Linux without bubblewrap. */
+export function commandSandbox(at: { home: string }): Sandbox | undefined {
+  return process.platform === "win32" ? windowsSandbox(at) : linuxSandbox(at);
+}
 
 /**
  * Bun links the packages of a workspace to folders that do not exist yet. Windows forbids that in the sandbox,
  * and an install that stops in the middle leaves `node_modules` broken.
  */
-export function cannotRun(command: string, root: string): string | undefined {
+function cannotRun(command: string, root: string): string | undefined {
   if (!/\bbun\s+(i|install|ci|add|a|remove|rm|update)\b/i.test(command)) return undefined;
   try {
     const { workspaces } = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { workspaces?: unknown };
@@ -22,34 +32,8 @@ export function cannotRun(command: string, root: string): string | undefined {
   }
 }
 
-/** They start a program later, outside the sandbox, or say what the people may do. */
-const KEPT = [
-  ".crew",
-  ".git/config",
-  ".git/hooks",
-  ".github/workflows",
-  ".husky",
-  ".vscode",
-  ".idea",
-  ".claude",
-  ".cursor",
-  ".opencode",
-  ".codex",
-  ".grok",
-  ".mcp.json",
-  "opencode.json",
-  "opencode.jsonc",
-];
-/** Keys, and everyone's private messages. */
-const CLOSED = ["config.json", "mcp.json", "discord.json", "humans.json", "logs"].map((name) => join(".crew", name));
-
 /** The labels stay for a moment, because a job has more than one command and a large project takes seconds. */
 const IDLE_MS = 20_000;
-
-const inside = (folder: string, path: string) => {
-  const way = relative(folder, path);
-  return !way.startsWith("..") && !isAbsolute(way);
-};
 
 /** The same program as this one: the source with Bun, or crew-server.exe. Never started in the project (ADR-0083). */
 function helper(call: SandboxCall): { file: string; args: string[]; cwd: string } {
@@ -58,14 +42,12 @@ function helper(call: SandboxCall): { file: string; args: string[]; cwd: string 
   return { file: process.execPath, args, cwd: dirname(process.execPath) };
 }
 
-export function windowsSandbox({ home }: { home: string }): Sandbox | undefined {
-  if (process.platform !== "win32") return undefined;
+function windowsSandbox({ home }: { home: string }): Sandbox {
   const notes = join(home, ".crew", "sandbox");
   /** The projects that have the low level right now. */
   const open = new Map<string, { users: number; ready: Promise<void>; timer?: ReturnType<typeof setTimeout> }>();
   const raising = new Map<string, Promise<void>>();
 
-  const idOf = (root: string) => createHash("sha256").update(root.toLowerCase()).digest("hex").slice(0, 16);
   const noteOf = (root: string) => join(notes, `${idOf(root)}.json`);
   /** Temporary files and downloads of the commands. What they leave there is not used by your own programs. */
   const tempOf = (root: string) => join(home, "AppData", "LocalLow", "Crew", idOf(root));
@@ -78,13 +60,18 @@ export function windowsSandbox({ home }: { home: string }): Sandbox | undefined 
 
   const lower = async (root: string) => {
     await raising.get(root);
-    if (inside(root, home)) throw new Error("sandbox: this project has your home folder in it, so a command could write anywhere. Work in a smaller folder, or use outside: true, which asks the owner");
+    checkRoot(root, home);
     const temp = tempOf(root);
     for (const dir of [notes, temp]) mkdirSync(dir, { recursive: true });
     writeFileSync(noteOf(root), JSON.stringify({ root, pid: process.pid }));
-    const here = (names: string[], name: Label) =>
-      names.map((file) => join(root, file)).filter((path) => existsSync(path)).map((path): [string, Label] => [path, name]);
-    await label([[join(home, ".crew"), "closed"], ...here(KEPT, "read-only"), ...here(CLOSED, "closed"), [temp, "low"], [root, "low"]]);
+    const here = (names: string[], name: Label) => names.map((file): [string, Label] => [join(root, file), name]);
+    await label([
+      [join(home, ".crew"), "closed"],
+      ...here(keptIn(root), "read-only"),
+      ...here(closedIn(root), "closed"),
+      [temp, "low"],
+      [root, "low"],
+    ]);
   };
 
   const raiseCall = (root: string) => helper({ do: "label", paths: [[root, "read-only"]] });
@@ -118,7 +105,9 @@ export function windowsSandbox({ home }: { home: string }): Sandbox | undefined 
   }
 
   return {
-    async run(command, { cwd, timeoutMs }) {
+    note: "Git Bash and hooks of Git that are scripts do not run in it.",
+    refuses: cannotRun,
+    async run(command, { cwd, timeoutMs, network = false }) {
       const root = resolve(cwd);
       if (!leaving) process.on("exit", raiseAll);
       leaving = true;
@@ -131,24 +120,19 @@ export function windowsSandbox({ home }: { home: string }): Sandbox | undefined 
       }
       clearTimeout(entry.timer);
       entry.users += 1;
+      let off: Awaited<ReturnType<typeof networkOff>> | undefined;
       try {
         await entry.ready;
-        const keep = KEPT.map((name) => join(root, name)).filter((path) => existsSync(path));
+        if (!network) off = await networkOff();
+        const keep = keptIn(root).map((name) => join(root, name));
         const call = helper({ do: "run", command, cwd: root, keep });
         const temp = tempOf(root);
-        const env = {
-          ...process.env,
-          TEMP: temp,
-          TMP: temp,
-          npm_config_cache: join(temp, "npm"),
-          BUN_INSTALL_CACHE_DIR: join(temp, "bun"),
-          PIP_CACHE_DIR: join(temp, "pip"),
-          YARN_CACHE_FOLDER: join(temp, "yarn"),
-        };
+        const env = { ...process.env, TEMP: temp, TMP: temp, ...cachesIn(temp), ...off?.env };
         const result = await runProgram(call.file, call.args, { cwd: call.cwd, timeoutMs, env });
         if (result.code === SANDBOX_FAILED) throw new Error(result.stderr.trim());
-        return result;
+        return { ...result, wantedNetwork: off?.wanted() };
       } finally {
+        off?.close();
         entry.users -= 1;
         if (!entry.users && open.get(root) === entry) entry.timer = setTimeout(() => raise(root), IDLE_MS).unref();
       }

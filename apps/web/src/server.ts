@@ -1,5 +1,5 @@
 import { join, resolve, sep } from "node:path";
-import { SANDBOX_CALL, sandboxMain } from "@crew/tools-native";
+import { NO_SANDBOX, SANDBOX_CALL, sandboxMain } from "@crew/tools-native";
 import { flagsFromArgv, parseServerArgv, resolvePublicDir } from "./argv";
 import { attachDiscordHost } from "./discord-attach";
 import { HOW_TO_AGREE, isAgreed } from "./project-trust";
@@ -123,6 +123,7 @@ if (import.meta.main) {
   // A later line must not end the office: console.log does not fail then, process.stdout does.
   console.log(`crew ui  ${link}`);
   if (!isAgreed(host)) console.log(HOW_TO_AGREE);
+  if (!host.sandboxed) console.log(NO_SANDBOX);
   void attachDiscordHost(host).then((got) => {
     if (got.started) console.log("crew discord  attached");
     else if (loadDiscordConfig(host.cwd)) console.log(`crew discord  off: ${got.reason}`);

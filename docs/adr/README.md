@@ -109,3 +109,4 @@ Format: MADR-lite in `docs/adr/`. Numbers are monotonic. Never reuse a number. A
 | 0084 | Packages and updates are checked | accepted; qualifies 0062 |
 | 0085 | What Git starts waits for your OK too | accepted; qualifies 0078 |
 | 0086 | Commands run in a sandbox | accepted; qualifies 0050, 0079, 0080 |
+| 0087 | Commands ask for the network, and Linux has the sandbox | accepted; qualifies 0050, 0086 |

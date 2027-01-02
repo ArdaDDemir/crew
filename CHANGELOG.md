@@ -4,6 +4,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [`do
 
 ## [Unreleased]
 
+### Security
+
+- **Commands ask before they use the network**, also in `auto-accept`: `npm install`, `git push`, and the like. The card says "with the network", and Always remembers it. On Linux no program gets past this. On Windows it stops npm, Git, curl, pip, Bun, and Node, but not a program that means harm ([ADR-0087](docs/adr/0087-commands-ask-for-the-network.md)).
+- **Linux has the sandbox too**, with `bubblewrap`. There, commands also cannot read the keys in your home folder, such as `.ssh`. Crew says at the start if a system has no sandbox.
+- In a worktree, a command can no longer lead `.git` to another folder.
+
 ### Fixed
 
 - A `SKILL.md` with an empty `name:` no longer takes the line below it as its name.

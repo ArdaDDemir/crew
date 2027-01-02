@@ -221,3 +221,16 @@ test("Crew's source brings the browser package", async () => {
   expect(pw.chromium).toBeDefined();
 });
 
+
+test("a hint about the sandbox comes only with a command that failed", async () => {
+  const root = await mkdtemp(join(tmpdir(), "crew-tools-"));
+  const told = async (code: number, stdout: string, wantedNetwork = false) => {
+    const sandbox = { note: "", run: async () => ({ code, stdout, stderr: "", timedOut: false, wantedNetwork }) };
+    const out = await toolset({ sandbox }).shell.execute({ command: "x" }, { workspaceRoot: root });
+    return out.match(/(network|outside): true/)?.[1];
+  };
+  expect(await told(0, "(pass) .env is denied")).toBeUndefined();
+  expect(await told(1, "Access is denied.")).toBe("outside");
+  expect(await told(128, "error: could not write config file .git/config: Device or resource busy")).toBe("outside");
+  expect(await told(0, "nothing", true)).toBe("network"); // a script can go on without it
+});

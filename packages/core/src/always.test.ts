@@ -70,3 +70,12 @@ test("Always for a command does not let it out of the sandbox", () => {
   expect(matchesAlways([rule({ command, outside: true })], "shell", { command, outside: true })).toBe(true);
   expect(matchesAlways([rule({ command })], "shell", { command, outside: false })).toBe(true);
 });
+
+test("Always for a command does not give it the network, and the network is not the way out of the sandbox", () => {
+  const rule = (args: Record<string, unknown>) => [{ tool: "shell", key: fingerprint("shell", args) }];
+  const command = "npm install";
+  expect(matchesAlways(rule({ command }), "shell", { command, network: true })).toBe(false);
+  expect(matchesAlways(rule({ command, network: true }), "shell", { command, network: true })).toBe(true);
+  expect(matchesAlways(rule({ command, network: true }), "shell", { command, outside: true })).toBe(false);
+  expect(matchesAlways(rule({ command, network: true }), "shell", { command, network: true, outside: true })).toBe(false);
+});
