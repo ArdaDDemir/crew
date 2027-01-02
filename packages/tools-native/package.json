@@ -8,6 +8,6 @@
   },
   "dependencies": {
     "@crew/core": "workspace:*",
-    "playwright": "^1.62.1"
+    "playwright": "^1.66.1"
   }
 }
