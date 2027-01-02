@@ -4,6 +4,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [`do
 
 ## [Unreleased]
 
+## [0.21.0] - 2027-01-02
+
 ### Security
 
 - **Commands ask before they use the network**, also in `auto-accept`: `npm install`, `git push`, and the like. The card says "with the network", and Always remembers it. On Linux no program gets past this. On Windows it stops npm, Git, curl, pip, Bun, and Node, but not a program that means harm ([ADR-0087](docs/adr/0087-commands-ask-for-the-network.md)).
