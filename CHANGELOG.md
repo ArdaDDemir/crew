@@ -4,6 +4,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [`do
 
 ## [Unreleased]
 
+## [0.19.0] - 2027-01-02
+
 ### Changed
 
 - The card of a question shows what would change, and everything else that goes to the tool. In the terminal and on Discord it does too, where a long command was cut without a word.
