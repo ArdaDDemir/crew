@@ -24,7 +24,9 @@ export function alwaysPath(crewRoot: string): string {
 
 export function fingerprint(tool: string, args: Record<string, unknown>): string {
   const key = KEY_ARG[tool];
-  return `${tool}:${JSON.stringify(sorted(key ? { [key]: args[key] } : args))}`;
+  // the same command outside the sandbox is another question
+  const outside = args.outside === true ? { outside: true } : {};
+  return `${tool}:${JSON.stringify(sorted(key ? { [key]: args[key], ...outside } : args))}`;
 }
 
 /** Up to 0.18 a path was kept as it was typed. Now it is named from the project on, as in the question. */

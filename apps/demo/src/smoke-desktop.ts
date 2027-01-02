@@ -5,7 +5,7 @@
  * server standing in for the model API. A script added to a copy of the office
  * page then uses the real WebView2 window: the engine starts, a job runs, a
  * permission is asked with a Windows notification and answered, a file lands on
- * disk, and the receipt shows the cost. Then the script tries to leave the
+ * disk, a command runs in the sandbox, and the receipt shows the cost. Then the script tries to leave the
  * office, and uses what the page may ask of Crew.exe. The project carries a
  * setting that needs an OK, and files that Bun would run or read by itself:
  * none of those may have an effect.
@@ -72,6 +72,8 @@ async function drive(elsewhere: string) {
     const card = await until("permission card", () => document.querySelector(".ask-card"));
     report.ask = card.querySelector("span")?.textContent;
     (await until("Allow", () => button("Allow"))).click();
+    await until("the card of the command", () => document.querySelector(".ask-card")?.textContent?.includes("wants to run"));
+    (await until("Allow for the command", () => button("Allow"))).click();
     await until("receipt", () => button("index.html"));
     report.cost = document.querySelector(".receipt-cost")?.textContent;
     report.version = (await (await fetch("/api/health")).json()).version;
@@ -139,6 +141,8 @@ let reached = false;
 const modelsAsked = new Set<string>();
 
 const PATCH = { path: "index.html", old_text: "", new_text: "<h1>Hi</h1>\n" };
+/** The second half must fail: it is beside the project. */
+const COMMAND = { command: "echo in> made.txt & echo out> ..\\beside.txt" };
 const model = Bun.serve({
   port: 0,
   hostname: "127.0.0.1",
@@ -148,14 +152,15 @@ const model = Bun.serve({
     if (!req.url.endsWith("/chat/completions")) return Response.json({ data: [] });
     const body = (await req.json()) as { model: string; messages: { role: string }[] };
     modelsAsked.add(body.model);
-    const wrote = body.messages.some((m) => m.role === "tool");
+    const calls = [
+      { name: "apply_patch", arguments: JSON.stringify(PATCH) },
+      { name: "shell", arguments: JSON.stringify(COMMAND) },
+    ];
+    const done = body.messages.filter((m) => m.role === "tool").length;
+    const wrote = done >= calls.length;
     const delta = wrote
       ? { content: "I wrote `index.html`." }
-      : {
-          tool_calls: [
-            { index: 0, id: "c1", type: "function", function: { name: "apply_patch", arguments: JSON.stringify(PATCH) } },
-          ],
-        };
+      : { tool_calls: [{ index: 0, id: `c${done}`, type: "function", function: calls[done] }] };
     const chunks = [
       { choices: [{ index: 0, delta }] },
       { choices: [{ index: 0, delta: {}, finish_reason: wrote ? "stop" : "tool_calls" }] },
@@ -198,7 +203,7 @@ try {
   const report = await readReport();
   if (report.problems.length) throw new Error(report.problems.join("\n"));
   if (report.ask !== "Coder wants to edit index.html") throw new Error(`unexpected card: ${report.ask}`);
-  if (report.cost !== "2,100 tokens, $0.0040") throw new Error(`unexpected cost: ${report.cost}`);
+  if (report.cost !== "3,150 tokens, $0.0060") throw new Error(`unexpected cost: ${report.cost}`);
   if (!/^notified$/m.test(log())) throw new Error("no Windows notification for the question");
   if (!report.desktop) throw new Error("the page does not know it runs in the desktop shell");
   if (!report.waits) throw new Error("the address of the project was not in the list for the OK");
@@ -209,9 +214,11 @@ try {
   if (/not allowed/.test(report.update!)) throw new Error(`the page may not update: ${report.update}`);
   if (!/not allowed/.test(report.hidden!)) throw new Error("the page may do more than it needs");
   if (readFileSync(join(project, "index.html"), "utf8") !== PATCH.new_text) throw new Error("wrong file on disk");
+  if (!existsSync(join(project, "made.txt"))) throw new Error("the command did not run");
+  if (existsSync(join(tmp, "beside.txt"))) throw new Error("the command wrote outside the project");
   if (existsSync(planted)) throw new Error("opening the project ran its bunfig.toml");
   if (modelsAsked.has("model-of-the-project")) throw new Error("the engine read the .env of the project");
-  console.log(`ok  Crew ${report.version}: engine up, OK asked, notification sent, permission answered, file written, window stays on the office, ${report.frames} frames in 1 s`);
+  console.log(`ok  Crew ${report.version}: engine up, OK asked, notification sent, permission answered, file written, command kept in the sandbox, window stays on the office, ${report.frames} frames in 1 s`);
   await Bun.sleep(holdSeconds * 1000);
 
   // The updater ends Crew.exe without asking. An engine that outlives it keeps

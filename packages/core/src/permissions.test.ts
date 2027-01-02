@@ -225,3 +225,10 @@ test("the stricter of two modes", () => {
   expect(stricterMode("auto", "auto-accept")).toBe("auto");
   expect(stricterMode("auto-accept", "full-access")).toBe("auto-accept");
 });
+
+test("a command that wants to leave the sandbox asks in every mode but full-access", () => {
+  const verdict = (mode: PermissionMode, outside: boolean) =>
+    decidePermission({ mode, tool: "shell", command: "cargo build", outside, workspaceRoot: "/p" });
+  expect((["supervised", "auto", "auto-accept", "full-access"] as const).map((mode) => verdict(mode, true))).toEqual(["ask", "ask", "ask", "allow"]);
+  expect(verdict("auto-accept", false)).toBe("allow");
+});

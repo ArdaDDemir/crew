@@ -66,6 +66,12 @@ Hard-denied shell (every mode, reviewer skipped): command mentions `.env` or `.s
 
 A name without a folder, in a command, in `mcp.json`, or for a CLI, means a program from PATH and never one from the project (`ownEnv`, `whichBinary`, `ADR-0083`). A script of the project needs `./` or `.\` in front.
 
+## Sandbox
+
+On Windows, `shell` runs at the low integrity level (`windowsSandbox`, `ADR-0086`) in every mode but `full-access`. The project and `AppData/LocalLow/Crew/<project>` are writable. `~/.crew` and the keys, settings, and logs in `.crew` are closed. `KEPT` in `sandbox.ts` lists what stays read-only. `outside: true` leaves the sandbox: `supervised` and `auto-accept` ask, `auto` asks the reviewer. An Always rule for a command has `outside` in its key. Without a working sandbox the tool fails.
+
+The labels are set by a process of their own (`win-sandbox.ts`, started as `--crew-sandbox`). `~/.crew/sandbox/` notes which project is open to commands, so the next start can close it.
+
 ## Secrets
 
 Crew takes `OPENROUTER_API_KEY`, `CREW_API_KEY`, `DISCORD_BOT_TOKEN` (or the variable that `discord.json` names) out of its environment at the start, so commands, MCP servers, and CLIs do not get them. OpenCode and Codex get `OPENROUTER_API_KEY` back (`cliEnv`, `ADR-0080`).

@@ -71,6 +71,8 @@ export function decidePermission(input: {
   absPath?: string;
   command?: string;
   url?: string;
+  /** The command wants to leave the sandbox (ADR-0086). */
+  outside?: boolean;
   workspaceRoot: string;
 }): PermissionVerdict {
   const { mode, tool, absPath, command = "", url = "", workspaceRoot } = input;
@@ -85,7 +87,7 @@ export function decidePermission(input: {
   if (tool === "apply_patch") {
     return absPath && RUNS_LATER.test(shortPath(workspaceRoot, absPath).toLowerCase()) ? "ask" : "allow";
   }
-  return tool === "shell" && !ABOUT_CREW.test(command) ? "allow" : "ask";
+  return tool === "shell" && !input.outside && !ABOUT_CREW.test(command) ? "allow" : "ask";
 }
 
 const LEAST_FIRST: PermissionMode[] = ["supervised", "auto", "auto-accept", "full-access"];

@@ -62,3 +62,11 @@ test("a path saved by an older version still counts", async () => {
   const rules = loadAlways(crew);
   expect(["src/a.ts", "src/b.ts", "src/c.ts"].map((path) => matchesAlways(rules, "apply_patch", { path }))).toEqual([true, true, false]);
 });
+
+test("Always for a command does not let it out of the sandbox", () => {
+  const rule = (args: Record<string, unknown>) => ({ tool: "shell", key: fingerprint("shell", args) });
+  const command = "cargo build";
+  expect(matchesAlways([rule({ command })], "shell", { command, outside: true })).toBe(false);
+  expect(matchesAlways([rule({ command, outside: true })], "shell", { command, outside: true })).toBe(true);
+  expect(matchesAlways([rule({ command })], "shell", { command, outside: false })).toBe(true);
+});

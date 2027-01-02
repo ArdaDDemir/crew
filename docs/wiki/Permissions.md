@@ -23,7 +23,13 @@ Always-deny: files with keys or passwords (`.env`, `~/.ssh`, `.netrc`, …), the
 
 Crew decides by the file that is really opened. If a folder in the project is a link to somewhere else, the card shows the other place and says that it is outside this project. That asks in every mode.
 
-These rules are for the file tools. A command runs as you and can read and write everything that you can, so use **supervised** for work that you do not trust.
+These rules are for the file tools. Commands have the sandbox.
+
+## The sandbox
+
+On Windows, a command can write only in the project. It cannot read Crew's keys, and cannot change what starts programs later, such as `.git/hooks`. If a command needs more, the person asks you to run it **outside the sandbox**. That is normal for Git Bash, `git push -u`, `bun install` in a workspace, and a commit in a project with Husky. **full-access** does not use the sandbox.
+
+A command can still read your other files and use the network, so use **supervised** for work that you do not trust. Linux and macOS have no sandbox yet.
 
 ## Invited people
 

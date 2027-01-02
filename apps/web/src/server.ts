@@ -1,4 +1,5 @@
 import { join, resolve, sep } from "node:path";
+import { SANDBOX_CALL, sandboxMain } from "@crew/tools-native";
 import { flagsFromArgv, parseServerArgv, resolvePublicDir } from "./argv";
 import { attachDiscordHost } from "./discord-attach";
 import { HOW_TO_AGREE, isAgreed } from "./project-trust";
@@ -110,6 +111,9 @@ export function startServer(opts: ServerOpts = {}) {
 }
 
 if (import.meta.main) {
+  // crew-server.exe starts itself for this, because Crew.exe brings no other program (ADR-0086)
+  const sandboxCall = process.argv.indexOf(SANDBOX_CALL);
+  if (sandboxCall > 0) sandboxMain(process.argv[sandboxCall + 1]!);
   const flags = parseServerArgv(flagsFromArgv(process.argv));
   const publicDir =
     flags.publicDir ??
