@@ -68,9 +68,19 @@ A name without a folder, in a command, in `mcp.json`, or for a CLI, means a prog
 
 ## Sandbox
 
-On Windows, `shell` runs at the low integrity level (`windowsSandbox`, `ADR-0086`) in every mode but `full-access`. The project and `AppData/LocalLow/Crew/<project>` are writable. `~/.crew` and the keys, settings, and logs in `.crew` are closed. `KEPT` in `sandbox.ts` lists what stays read-only. `outside: true` leaves the sandbox: `supervised` and `auto-accept` ask, `auto` asks the reviewer. An Always rule for a command has `outside` in its key. Without a working sandbox the tool fails.
+`shell` runs in `commandSandbox` in every mode but `full-access` (`ADR-0086`, `ADR-0087`). `sandbox-rules.ts` says what both systems keep: `keptIn` stays read-only, `closedIn` cannot be read, and neither can `~/.crew`.
 
-The labels are set by a process of their own (`win-sandbox.ts`, started as `--crew-sandbox`). `~/.crew/sandbox/` notes which project is open to commands, so the next start can close it.
+| | Windows | Linux |
+|---|---|---|
+| How | low integrity level, `sandbox.ts` and `win-sandbox.ts` | bubblewrap, `linux-sandbox.ts` |
+| Writable | the project, `AppData/LocalLow/Crew/<project>` | the project, `/tmp` (kept in `~/.cache/crew/<project>`) |
+| Network | a proxy that answers 403, `network-off.ts` | none |
+| Also closed | | keys in the home folder (`KEYS`), `/run` |
+| If it cannot start | the tool fails | no sandbox, and a line at the start |
+
+`network: true` opens the network, `outside: true` leaves the sandbox. For both, `supervised` and `auto-accept` ask, and `auto` asks the reviewer. An Always rule for a command has both in its key.
+
+On Windows the labels are set by a process of their own, started as `--crew-sandbox`. `~/.crew/sandbox/` notes which project is open to commands, so the next start can close it.
 
 ## Secrets
 

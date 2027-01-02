@@ -17,8 +17,14 @@ const answered = new Set();
 
 const FILE_VERBS = { apply_patch: "edit", read: "read", list_dir: "look into" };
 
+/** What a command gets that it does not have by itself. */
+function withMore(args) {
+  if (args?.outside) return ", outside the sandbox";
+  return args?.network ? ", with the network" : "";
+}
+
 export function askLabel(tool, args) {
-  if (tool === "shell") return `run ${args?.command ?? "a command"}${args?.outside ? ", outside the sandbox" : ""}`;
+  if (tool === "shell") return `run ${args?.command ?? "a command"}${withMore(args)}`;
   const verb = FILE_VERBS[tool];
   if (!verb) return `use ${toolLabel(tool, args)}`;
   const path = args?.path ?? "a file";
@@ -30,7 +36,7 @@ export function askLabel(tool, args) {
 const fromWhom = ({ by }) => (by ? `. The job is from ${by}.` : "");
 
 /** What the sentence on the card leaves out. Nobody should have to allow words they cannot read. */
-function askText(tool, { path, command, outside, ...rest }) {
+function askText(tool, { path, command, outside, network, ...rest }) {
   const marked = (sign, text) => (text ? String(text).split("\n").map((line) => sign + line) : []);
   if (tool === "apply_patch") return [...marked("-", rest.old_text), ...marked("+", rest.new_text)].join("\n");
   return Object.entries(rest)

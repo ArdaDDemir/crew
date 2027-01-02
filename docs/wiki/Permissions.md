@@ -27,9 +27,26 @@ These rules are for the file tools. Commands have the sandbox.
 
 ## The sandbox
 
-On Windows, a command can write only in the project. It cannot read Crew's keys, and cannot change what starts programs later, such as `.git/hooks`. If a command needs more, the person asks you to run it **outside the sandbox**. That is normal for Git Bash, `git push -u`, `bun install` in a workspace, and a commit in a project with Husky. **full-access** does not use the sandbox.
+On Windows and Linux, a command can write only in the project. It cannot read Crew's keys, and cannot change what starts programs later, such as `.git/hooks`. A person can ask you for more, and the card says what:
 
-A command can still read your other files and use the network, so use **supervised** for work that you do not trust. Linux and macOS have no sandbox yet.
+- **with the network**: for `npm install`, `git push`, and other downloads and uploads. The command stays in the sandbox.
+- **outside the sandbox**: for a command that has to write somewhere else. On Windows that is normal for Git Bash, `git push -u`, `bun install` in a workspace, and a commit in a project with Husky. On Linux it is normal for `git push` over SSH.
+
+**Always** counts for that command with exactly what it asked for. **full-access** does not use the sandbox.
+
+A command can still read most of your other files. On Windows, a program that means harm can also use the network without asking. So use **supervised** for work that you do not trust. macOS has no sandbox yet.
+
+### On Linux
+
+Install `bubblewrap` with your package manager. If Crew says at the start that there is no sandbox, your system forbids it. Ubuntu 24.04 does. It has a profile that allows only bubblewrap:
+
+```sh
+sudo apt install bubblewrap apparmor-profiles
+sudo cp /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/
+sudo systemctl reload apparmor
+```
+
+To take it back, delete the copy in `/etc/apparmor.d/` and start the computer again.
 
 ## Invited people
 

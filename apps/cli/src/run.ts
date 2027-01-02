@@ -30,7 +30,7 @@ import {
   type CrewPermissionMode,
   type HarnessRunner,
 } from "@crew/provider-harness";
-import { lazyPlaywrightBrowser, nativeTools, windowsSandbox } from "@crew/tools-native";
+import { commandSandbox, lazyPlaywrightBrowser, nativeTools, NO_SANDBOX } from "@crew/tools-native";
 import { bindHarness } from "../../web/src/harness";
 import { loadMcp, type McpServer } from "../../web/src/mcp";
 import { collectMcpSessions, type McpRpc } from "../../web/src/mcp-client";
@@ -333,7 +333,7 @@ export async function runCli(
   const store = new JsonlEventStore(join(root, "logs"));
   const tools =
     deps.tools ??
-    nativeTools({ browser: lazyPlaywrightBrowser(browserProfile(at)), sandbox: windowsSandbox({ home }) });
+    nativeTools({ browser: lazyPlaywrightBrowser(browserProfile(at)), sandbox: commandSandbox({ home }) });
   const env = ownEnv(io.cwd, io.env);
   const withMcp = (more: Tool[]) => hidingTools([...tools, ...more], secretsAt({ ...at, env }));
   const bindCli = (botId: string, mode: CrewPermissionMode) => {
@@ -861,6 +861,7 @@ export async function runCli(
       const { link, server, host } = startServer({ ...opts, env });
       io.writeOut(`crew ui  ${link}\n`);
       if (!isAgreed(host)) io.writeOut(`${HOW_TO_AGREE}\n`);
+      if (!host.sandboxed) io.writeOut(`${NO_SANDBOX}\n`);
       void attachDiscordHost(host).then(({ started }) => {
         if (started) io.writeOut("crew discord  attached\n");
       });

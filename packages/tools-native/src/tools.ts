@@ -3,10 +3,11 @@ import { dirname, join, resolve } from "node:path";
 import { isDeniedPath, placeOf, type Tool } from "@crew/core";
 import { browserTools, type BrowserDriver } from "./browser";
 import { realPlace } from "./place";
-import { cannotRun, type Sandbox } from "./sandbox";
+import type { Sandbox, SandboxResult } from "./sandbox-rules";
 import { runShell } from "./shell";
 export { realPlace } from "./place";
-export { windowsSandbox, type Sandbox } from "./sandbox";
+export { commandSandbox, NO_SANDBOX } from "./sandbox";
+export type { Sandbox } from "./sandbox-rules";
 export { SANDBOX_CALL, sandboxMain } from "./win-sandbox";
 export { MemoryBrowser, browserTools, type BrowserDriver, type A11yNode } from "./browser";
 export { lazyPlaywrightBrowser } from "./playwright-browser";
@@ -54,9 +55,9 @@ function fileExcerpt(body: string): string {
 }
 
 const SANDBOX_RULES =
-  " It runs in a sandbox: it can write only in this folder, and not to what starts programs later, such as .git/hooks. If a command needs more, or fails because it may not write, run it again with outside: true. Then the owner is asked. Git Bash and hooks of Git that are scripts do not run in the sandbox.";
+  " It runs in a sandbox without a network: it can write only in this folder, and not to what starts programs later, such as .git/hooks. A command that downloads or sends something needs network: true. One that needs more than this folder needs outside: true. Both ask the owner, so use them only for commands that need them. ";
 
-const DENIED = /denied|EPERM|EACCES|not permitted|0xC0000022|Win32 error 5\b/i;
+const DENIED = /denied|EPERM|EACCES|not permitted|read-only file system|EROFS|resource busy|0xC0000022|Win32 error 5\b/i;
 
 export function nativeTools(opts?: { shellTimeoutMs?: number; browser?: BrowserDriver; sandbox?: Sandbox }): Tool[] {
   const shellTimeoutMs = opts?.shellTimeoutMs ?? 30_000;
@@ -145,12 +146,17 @@ export function nativeTools(opts?: { shellTimeoutMs?: number; browser?: BrowserD
       name: "shell",
       description:
         "Run a program (tests, npm, build). Do NOT use for writing files or listing — use apply_patch and list_dir. A script of this folder needs ./ in front of its name, on Windows .\\." +
-        (opts?.sandbox ? SANDBOX_RULES : ""),
+        (opts?.sandbox ? SANDBOX_RULES + opts.sandbox.note : ""),
       parameters: {
         type: "object",
         properties: {
           command: { type: "string" },
-          ...(opts?.sandbox ? { outside: { type: "boolean", description: "Run it outside the sandbox. The owner is asked." } } : {}),
+          ...(opts?.sandbox
+            ? {
+                network: { type: "boolean", description: "Let it use the network. The owner is asked." },
+                outside: { type: "boolean", description: "Run it outside the sandbox. The owner is asked." },
+              }
+            : {}),
         },
         required: ["command"],
       },
@@ -158,15 +164,22 @@ export function nativeTools(opts?: { shellTimeoutMs?: number; browser?: BrowserD
         const command = String(args.command ?? "").trim();
         if (!command) throw new Error("command is required");
         const sandbox = ctx.outside ? undefined : opts?.sandbox;
-        const stop = sandbox && cannotRun(command, ctx.workspaceRoot);
+        const stop = sandbox?.refuses?.(command, ctx.workspaceRoot);
         if (stop) return stop;
         const run = async () => {
           const at = { cwd: ctx.workspaceRoot, timeoutMs: shellTimeoutMs };
-          const { code, stdout, stderr, timedOut } = await (sandbox ? sandbox.run(command, at) : runShell(command, at));
-          if (timedOut) return `timed out after ${shellTimeoutMs}ms: ${command}`;
-          const report = [`exit ${code}`, stdout, stderr].filter(Boolean).join("\n").slice(0, 8000);
-          const why = sandbox && DENIED.test(stdout + stderr);
-          return why ? `${report}\nThe sandbox may be the reason. outside: true asks the owner to run this command without it.` : report;
+          const ran: SandboxResult = await (sandbox ? sandbox.run(command, { ...at, network: ctx.network }) : runShell(command, at));
+          const said = ran.stdout + ran.stderr;
+          const report = ran.timedOut
+            ? `timed out after ${shellTimeoutMs}ms: ${command}`
+            : [`exit ${ran.code}`, ran.stdout, ran.stderr].filter(Boolean).join("\n").slice(0, 8000);
+          if (!sandbox) return report;
+          if (ran.wantedNetwork) {
+            return `${report}\nThe network is off for this command. network: true asks the owner to allow it.`;
+          }
+          return ran.code && DENIED.test(said)
+            ? `${report}\nThe sandbox may be the reason. outside: true asks the owner to run this command without it.`
+            : report;
         };
         const lock = shellLockPath(command, ctx.workspaceRoot);
         return lock ? withFileLock(lock, run) : run();

@@ -4,9 +4,9 @@ Ranked. The first item is next. Shipped work is in the [changelog](../CHANGELOG.
 
 ## Next
 
-### 1. Finish the sandbox
+### 1. Close the network on Windows for good
 
-Commands on Windows write only in the project ([ADR-0086](adr/0086-commands-run-in-a-sandbox.md)). Two things are open. The network: a command can still send away what it reads, and closing that on Windows needs a second user, set up once by an administrator. Linux and macOS: `bubblewrap` and Seatbelt can close both, without one.
+A command has to ask before it uses the network ([ADR-0087](adr/0087-commands-ask-for-the-network.md)). On Linux no program gets past that. On Windows a program that means harm does, because only an administrator can close it. That takes a second user and a firewall rule, set up once, and a way to remove both. macOS has no sandbox yet: Seatbelt could do all of it, but nobody here can test that.
 
 ### 2. Test what the page does, not what its code says
 

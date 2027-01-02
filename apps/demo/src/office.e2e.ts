@@ -251,6 +251,19 @@ test("a question says when the file is not in the project, and what goes to a to
   });
 });
 
+test("a question says what a command gets that it does not have by itself", async () => {
+  await office(async (page) => {
+    const label = (more: Record<string, boolean>) =>
+      page.evaluate(async (more) => {
+        const file = "/office/ask-card.js";
+        return (await import(file)).askLabel("shell", { command: "npm install", ...more }) as string;
+      }, more);
+    expect(await label({})).toBe("run npm install");
+    expect(await label({ network: true })).toBe("run npm install, with the network");
+    expect(await label({ network: true, outside: true })).toBe("run npm install, outside the sandbox");
+  });
+});
+
 test("a waiting question survives leaving the room and a reload", async () => {
   await office(async (page, demo) => {
     await supervised(demo);
@@ -555,8 +568,8 @@ test("a symbol picked for a person replaces their character", async () => {
     await symbol.click();
     await page.getByRole("button", { name: "Save" }).click();
     await page.locator("#bot-modal").waitFor({ state: "hidden" });
-    const avatar = page.locator('.person[data-id="tester"] .avatar');
-    expect(await avatar.textContent()).toBe(picked);
+    const avatar = page.locator('.person[data-id="tester"] .avatar', { hasText: picked });
+    await avatar.waitFor(); // the list is drawn again a moment after the sheet closes
     expect(await avatar.evaluate((el) => getComputedStyle(el).backgroundImage)).toBe("none");
   });
 });

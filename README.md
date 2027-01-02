@@ -96,7 +96,7 @@ bun run desktop       # the Windows app from source, needs Rust
 ## Limits
 
 - One machine and one owner. The server binds to `127.0.0.1` only.
-- On Windows, commands run in a [sandbox](docs/adr/0086-commands-run-in-a-sandbox.md): they write only in the project. They can still read other files and use the network, and Linux and macOS have no sandbox yet. [What protects you, and what does not](SECURITY.md).
+- On Windows and Linux, commands run in a [sandbox](docs/adr/0086-commands-run-in-a-sandbox.md): they write only in the project, and [ask before they use the network](docs/adr/0087-commands-ask-for-the-network.md). On Windows a program that means harm can get past the second part. macOS has no sandbox yet. [What protects you, and what does not](SECURITY.md).
 - Installers are Windows only. The web UI runs wherever Bun does.
 - People on a CLI get a receipt from [comparing the folder](docs/adr/0074-cli-receipts-from-the-disk.md) before and after. It has no commands or cost, and it cannot tell your own edits during the turn from theirs.
 - The browser UI is plain JavaScript modules, without a framework or a build step.

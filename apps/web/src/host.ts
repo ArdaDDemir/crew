@@ -45,7 +45,7 @@ import {
   type CrewPermissionMode,
   type HarnessRunner,
 } from "@crew/provider-harness";
-import { lazyPlaywrightBrowser, nativeTools, realPlace, windowsSandbox } from "@crew/tools-native";
+import { commandSandbox, lazyPlaywrightBrowser, nativeTools, realPlace } from "@crew/tools-native";
 import {
   defaultHome,
   maskKey,
@@ -100,6 +100,8 @@ export type Host = {
   /** One for the office, so that turns in different threads know of each other. */
   disk: FolderWatch;
   tools: Tool[];
+  /** Commands run in a sandbox. Not every system has one (ADR-0087). */
+  sandboxed: boolean;
   model: string;
   fallbackModel?: string;
   cfg: ReturnType<typeof mergeConfig>;
@@ -177,9 +179,8 @@ export function createHost(input: {
   const workspace = new OwnWorkspace({ cwd, home });
   const store = new JsonlEventStore(join(cwd, ".crew", "logs"));
   rmSync(join(cwd, ".crew", "harness-mcp.json"), { force: true }); // with secrets, from 0.18 and older
-  const tools =
-    input.tools ??
-    nativeTools({ browser: lazyPlaywrightBrowser(browserProfile({ cwd, home })), sandbox: windowsSandbox({ home }) });
+  const sandbox = input.tools ? undefined : commandSandbox({ home });
+  const tools = input.tools ?? nativeTools({ browser: lazyPlaywrightBrowser(browserProfile({ cwd, home })), sandbox });
   const model = cfg.model ?? "z-ai/glm-5.3-flash";
   const provider = input.provider ?? providerFor(cfg);
   return {
@@ -191,6 +192,7 @@ export function createHost(input: {
     store,
     disk: new FolderWatch(cwd),
     tools,
+    sandboxed: Boolean(sandbox),
     model,
     fallbackModel: cfg.fallbackModel,
     cfg,

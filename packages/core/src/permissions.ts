@@ -73,6 +73,8 @@ export function decidePermission(input: {
   url?: string;
   /** The command wants to leave the sandbox (ADR-0086). */
   outside?: boolean;
+  /** The command wants to use the network (ADR-0087). */
+  network?: boolean;
   workspaceRoot: string;
 }): PermissionVerdict {
   const { mode, tool, absPath, command = "", url = "", workspaceRoot } = input;
@@ -87,7 +89,7 @@ export function decidePermission(input: {
   if (tool === "apply_patch") {
     return absPath && RUNS_LATER.test(shortPath(workspaceRoot, absPath).toLowerCase()) ? "ask" : "allow";
   }
-  return tool === "shell" && !input.outside && !ABOUT_CREW.test(command) ? "allow" : "ask";
+  return tool === "shell" && !input.outside && !input.network && !ABOUT_CREW.test(command) ? "allow" : "ask";
 }
 
 const LEAST_FIRST: PermissionMode[] = ["supervised", "auto", "auto-accept", "full-access"];

@@ -232,3 +232,8 @@ test("a command that wants to leave the sandbox asks in every mode but full-acce
   expect((["supervised", "auto", "auto-accept", "full-access"] as const).map((mode) => verdict(mode, true))).toEqual(["ask", "ask", "ask", "allow"]);
   expect(verdict("auto-accept", false)).toBe("allow");
 });
+
+test("a command that wants the network asks in every mode but full-access", () => {
+  const verdict = (mode: PermissionMode) => decidePermission({ mode, tool: "shell", command: "npm install", network: true, workspaceRoot: "/p" });
+  expect((["supervised", "auto", "auto-accept", "full-access"] as const).map(verdict)).toEqual(["ask", "ask", "ask", "allow"]);
+});
