@@ -51,6 +51,14 @@ function textIn(dir: string, name: string): string {
   return at(path)?.isFile() ? readFileSync(path, "utf8") : "";
 }
 
+function parsed<T>(dir: string, name: string, json: string): T {
+  try {
+    return JSON.parse(json) as T;
+  } catch (err) {
+    throw new Error(`${join(dir, name)} is not valid JSON: ${(err as Error).message}`);
+  }
+}
+
 /** In place of a link, not through it: people write their own soul and skills. */
 function put(dir: string, name: string, text: string): void {
   const path = join(dir, name);
@@ -121,7 +129,7 @@ export class FsWorkspace implements Workspace {
     const json = dir && textIn(dir, "bot.json");
     if (!json) return undefined;
     return {
-      ...(JSON.parse(json) as BotRecord),
+      ...parsed<BotRecord>(dir, "bot.json", json),
       id,
       soul: textIn(dir, "SOUL.md"),
       standingOrders: textIn(dir, "AGENTS.md"),
@@ -165,7 +173,7 @@ export class FsWorkspace implements Workspace {
     const dir = this.folder("channels", id);
     const json = dir && textIn(dir, "channel.json");
     if (!json) return undefined;
-    const channel = JSON.parse(json) as ChannelRecord;
+    const channel = parsed<ChannelRecord>(dir, "channel.json", json);
     const mode = channel.permissionMode ?? "auto-accept";
     return {
       ...channel,

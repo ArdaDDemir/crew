@@ -66,6 +66,15 @@ export function waiting(at: Project): Power[] {
   return agreed.has(GIT) ? powers : [...gitPower(at.cwd), ...powers];
 }
 
+/** For the start of Crew. A file that is not readable must not keep the office shut: the work stops at it later. */
+export function isAgreed(at: Project): boolean {
+  try {
+    return !waiting(at).length;
+  } catch {
+    return false;
+  }
+}
+
 /** The owner agrees to these. By id, because something may have been added since they read the list. */
 export function agree(at: Project, ids: string[]): void {
   const here = new Set([GIT, ...projectPowers(at.cwd).map((power) => power.id)]);

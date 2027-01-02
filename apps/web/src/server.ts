@@ -1,7 +1,8 @@
 import { join, resolve, sep } from "node:path";
 import { flagsFromArgv, parseServerArgv, resolvePublicDir } from "./argv";
 import { attachDiscordHost } from "./discord-attach";
-import { HOW_TO_AGREE, waiting } from "./project-trust";
+import { HOW_TO_AGREE, isAgreed } from "./project-trust";
+import { loadDiscordConfig } from "../../discord/src/config";
 import { closedToOthers, foreignRequest } from "./guard";
 import { createHost, type Host } from "./host";
 import { dispatch, json, messageOf, type Route } from "./http";
@@ -117,8 +118,9 @@ if (import.meta.main) {
   // Crew.exe reads this line from stdout to find the office and its key, and then closes the pipe.
   // A later line must not end the office: console.log does not fail then, process.stdout does.
   console.log(`crew ui  ${link}`);
-  if (waiting(host).length) console.log(HOW_TO_AGREE);
+  if (!isAgreed(host)) console.log(HOW_TO_AGREE);
   void attachDiscordHost(host).then((got) => {
     if (got.started) console.log("crew discord  attached");
+    else if (loadDiscordConfig(host.cwd)) console.log(`crew discord  off: ${got.reason}`);
   });
 }

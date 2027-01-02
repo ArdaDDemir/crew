@@ -31,7 +31,7 @@ Qualifies 0035, 0036, 0054, 0078.
 ### Consequences
 
 - In a command on Windows, a script of the project needs `.\` in front, as in PowerShell. The card then shows where it comes from. The tool tells this to the model.
-- An MCP server that is a script of the project needs `./` in `mcp.json`.
+- An MCP server that is a script of the project needs `./` in front in `mcp.json`. On Windows both slashes work there.
 - Crew.exe does not use a `playwright` that the project has. The error of the tool says what to run, and where.
 
 ### Alternatives

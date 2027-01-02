@@ -54,6 +54,7 @@ import {
   OwnWorkspace,
   waiting,
   type Project,
+  isAgreed,
 } from "../../web/src/project-trust";
 
 function setThreadMode(at: Project, workspace: OwnWorkspace, id: string, mode: PermissionMode): void {
@@ -348,7 +349,7 @@ export async function runCli(
       run: deps.harnessRun,
     });
   };
-  const cfg = mergeConfig({ ...at, env, agreed: !waiting(at).length });
+  const cfg = mergeConfig({ ...at, env, agreed: isAgreed(at) });
   const model = deps.model ?? cfg.model ?? "z-ai/glm-5.3-flash";
   const ask = deps.ask ?? defaultAsk(io, at, yes);
   const liveFlags = { thinking: showThinking, verbose };
@@ -859,7 +860,7 @@ export async function runCli(
       const { attachDiscordHost } = await import("../../web/src/discord-attach.ts");
       const { link, server, host } = startServer({ ...opts, env });
       io.writeOut(`crew ui  ${link}\n`);
-      if (waiting(host).length) io.writeOut(`${HOW_TO_AGREE}\n`);
+      if (!isAgreed(host)) io.writeOut(`${HOW_TO_AGREE}\n`);
       void attachDiscordHost(host).then(({ started }) => {
         if (started) io.writeOut("crew discord  attached\n");
       });

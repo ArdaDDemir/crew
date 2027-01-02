@@ -53,6 +53,7 @@ import {
   projectConfigPath,
   userConfigPath,
   writeConfigFile,
+  type CrewConfig,
 } from "./config";
 import {
   lastTitled,
@@ -70,7 +71,7 @@ import { loadHumans, maySee, OWNER, type Viewer } from "./humans";
 import { loadMcp, parseMcpBody, saveMcp, type McpFile, type McpServer } from "./mcp";
 import { collectMcpSessions, type McpRpc } from "./mcp-client";
 import { newOfficeKey } from "./office-key";
-import { agree, agreedBefore, agreedRules, NOT_AGREED, ownChange, OwnWorkspace, waiting } from "./project-trust";
+import { agree, agreedBefore, agreedRules, isAgreed, NOT_AGREED, ownChange, OwnWorkspace, waiting } from "./project-trust";
 import {
   healthProviders,
   listAllProviderModels,
@@ -102,6 +103,8 @@ export type Host = {
   model: string;
   fallbackModel?: string;
   cfg: ReturnType<typeof mergeConfig>;
+  /** What the owner typed in Settings. Until Crew ends it counts more than the environment and the files. */
+  typed: Pick<CrewConfig, "apiKey" | "baseUrl">;
   provider: Provider;
   live: boolean;
   /** False only for an injected provider that did not opt in, so unit tests never wait for a person. */
@@ -170,7 +173,7 @@ export function createHost(input: {
   const cwd = input.cwd;
   const home = input.home ?? defaultHome();
   const env = ownEnv(cwd, input.env);
-  const cfg = mergeConfig({ cwd, home, env, agreed: !waiting({ cwd, home }).length });
+  const cfg = mergeConfig({ cwd, home, env, agreed: isAgreed({ cwd, home }) });
   const workspace = new OwnWorkspace({ cwd, home });
   const store = new JsonlEventStore(join(cwd, ".crew", "logs"));
   rmSync(join(cwd, ".crew", "harness-mcp.json"), { force: true }); // with secrets, from 0.18 and older
@@ -191,6 +194,7 @@ export function createHost(input: {
     model,
     fallbackModel: cfg.fallbackModel,
     cfg,
+    typed: {},
     provider,
     live: !input.provider,
     asksHuman: input.asksHuman ?? !input.provider,
@@ -205,7 +209,7 @@ export function createHost(input: {
 /** What a project decides only once the owner agreed. Read again, because the OK can come from a terminal. */
 function takeAgreedConfig(host: Host): void {
   const { baseUrl, apiKey, defaultPermissionMode } = mergeConfig({ ...host, agreed: true });
-  Object.assign(host.cfg, { baseUrl, apiKey, defaultPermissionMode });
+  Object.assign(host.cfg, { baseUrl, apiKey, defaultPermissionMode }, host.typed);
   if (host.live) host.provider = providerFor(host.cfg);
 }
 
@@ -1222,7 +1226,7 @@ export async function listCatalog(
 export function setApiKey(host: Host, key: string) {
   const id = key.trim();
   if (!id) throw new Error("key required");
-  host.cfg.apiKey = id;
+  host.cfg.apiKey = host.typed.apiKey = id;
   writeConfigFile(userConfigPath(host.home), { apiKey: id });
   if (host.live) host.provider = providerFor(host.cfg);
   catalogCache = { at: 0, models: [] };
@@ -1277,7 +1281,7 @@ export function setModel(
 
 export function setBaseUrl(host: Host, baseUrl: string) {
   const id = baseUrl.trim();
-  host.cfg.baseUrl = id || undefined;
+  host.cfg.baseUrl = host.typed.baseUrl = id || undefined;
   writeConfigFile(projectConfigPath(host.cwd), { baseUrl: id || undefined });
   if (host.live) host.provider = providerFor(host.cfg);
   catalogCache = { at: 0, models: [] };

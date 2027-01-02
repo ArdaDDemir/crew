@@ -9,10 +9,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [`do
 - The card of a question shows what would change, and everything else that goes to the tool. In the terminal and on Discord it does too, where a long command was cut without a word.
 - On Discord only your own account can press Allow and Always. Map it to `human` in `discord.json`. The person who asked can press Deny.
 - A job from an invited person asks you before it changes a file or runs a command, in every room. The question says whose job it is.
-- In a command on Windows, a script of the project needs `.\` in front of its name, as in PowerShell.
+- In a command on Windows, a script of the project needs `.\` in front of its name, as in PowerShell. A script that is an MCP server needs it in `mcp.json` too.
 - The browser tools of Crew.exe take Playwright from `.crew\browser` in your home folder, and no longer from the project. The first try says what to run there.
 - In `supervised` and `auto`, people ask before they change their own soul and skills.
-- The people's browser keeps its sign-ins in your home folder. They have to sign in once more, and you can delete the old `.crew/browser` in your projects.
+- The people's browser keeps its sign-ins in your home folder. They have to sign in once more, and you can delete what is in the old `.crew/browser` of a project, except `shots/` with the pictures of your chats.
+- Crew.exe no longer takes its settings from the `.env` of a project. Put your key into Settings → Providers. Others, such as `CREW_MODEL` or `DISCORD_BOT_TOKEN`, can be environment variables of your Windows account.
 
 ### Fixed
 
@@ -20,6 +21,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [`do
 - Links in messages did nothing in Crew.exe. They open in your browser, and show their address when you point at them.
 - When you and an invited person had a job at the same time, Stop could end the wrong one, and the questions of one job were answered with no when the other one ended.
 - A Discord message that failed could end the office.
+- A room or a person whose file is not valid JSON, for example after a merge conflict, is named in the error.
 - Crew.exe lost its office when the engine printed a second line. Discord did that as soon as it was connected.
 
 ### Security

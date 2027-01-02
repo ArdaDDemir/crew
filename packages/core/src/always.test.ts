@@ -53,3 +53,12 @@ test("removeAlwaysRule deletes one fingerprint and leaves the rest", async () =>
   expect(matchesAlways(left, "apply_patch", { path: "src/a.ts" })).toBe(false);
   expect(matchesAlways(left, "shell", { command: "npm test" })).toBe(true);
 });
+
+test("a path saved by an older version still counts", async () => {
+  const project = await mkdtemp(join(tmpdir(), "crew-always-old-"));
+  const crew = join(project, ".crew");
+  const saved = ["./src/a.ts", join(project, "src", "b.ts")];
+  saveAlways(crew, saved.map((path) => ({ tool: "apply_patch", key: `apply_patch:${JSON.stringify({ path })}` })));
+  const rules = loadAlways(crew);
+  expect(["src/a.ts", "src/b.ts", "src/c.ts"].map((path) => matchesAlways(rules, "apply_patch", { path }))).toEqual([true, true, false]);
+});

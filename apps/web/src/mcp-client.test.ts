@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  collectMcpSessions,
   crewToolsFromMcp,
   fakeMcpRpc,
   httpMcpRpc,
@@ -303,5 +304,15 @@ test("stdio MCP resources list/read and prompts get", async () => {
     await session.close();
   } finally {
     await rpc.close();
+  }
+});
+
+test.if(process.platform === "win32")("a server can be a script of the project, with either slash", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "crew-mcp-script-"));
+  await writeFile(join(cwd, "srv.cmd"), `@"${process.execPath}" "${join(import.meta.dir, "mcp-echo-server.ts")}"\r\n`);
+  for (const command of ["./srv.cmd", ".\\srv.cmd"]) {
+    const { tools, close } = await collectMcpSessions({ servers: [{ name: "s", command, args: [], env: {}, enabled: true }], cwd });
+    await close();
+    expect(tools.length).toBeGreaterThan(0);
   }
 });

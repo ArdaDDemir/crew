@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MemoryEventStore, MemoryWorkspace, runBotTurn, ScriptedProvider, type PermissionMode } from "@crew/core";
+import { MemoryEventStore, MemoryWorkspace, runBotTurn, ScriptedProvider, type PermissionMode, type Tool } from "@crew/core";
 import { realPlace } from "./place";
 import { nativeTools } from "./tools";
 
@@ -24,6 +24,9 @@ function folders() {
   return { base, root, out, link };
 }
 
+/** A tool of an MCP server. Nobody knows what its `path` means. */
+const foreign: Tool = { name: "mcp_notes_get", description: "", parameters: { type: "object", properties: {} }, execute: async () => "found" };
+
 /** One person makes one call. What was asked, and what came back. */
 async function call(root: string, name: string, args: object, answer: "allow" | "deny" = "deny", mode: PermissionMode = "auto-accept") {
   const workspace = new MemoryWorkspace();
@@ -42,7 +45,7 @@ async function call(root: string, name: string, args: object, answer: "allow" | 
       [{ type: "tool-call", id: "1", name, arguments: JSON.stringify(args) }, { type: "done" }],
       [{ type: "text-delta", text: "ok" }, { type: "done" }],
     ]),
-    tools: nativeTools(),
+    tools: [...nativeTools(), foreign],
     model: "test",
     workspaceRoot: root,
     nextId: () => `e${++n}`,
@@ -112,4 +115,17 @@ test("links in a circle end, and a place on the network is not looked at before 
   link("circle", join(root, "circle"));
   expect(() => realPlace(root, "circle/a.txt")).toThrow("links");
   if (windows) expect(realPlace(root, "\\\\crew.invalid\\share\\a.txt")).toBe("\\\\crew.invalid\\share\\a.txt");
+});
+
+test("an MCP tool can have a path that is no file, and a secret file stays shut for it", async () => {
+  const { root } = folders();
+  for (const path of ["https://example.com/page", "/v1/files:batch", "notes:today"]) {
+    const { asked } = await call(root, "mcp_notes_get", { path }, "allow");
+    expect(asked).toHaveLength(1);
+  }
+  for (const path of [".env", ".env::$DATA", ".ssh/id", ".ssh::$INDEX_ALLOCATION/id", "file:///C:/Users/me/.ssh/id"]) {
+    const { asked } = await call(root, "mcp_notes_get", { path }, "allow", "full-access");
+    expect(asked).toHaveLength(0);
+    expect((await call(root, "mcp_notes_get", { path }, "allow", "full-access")).output).toContain("permission denied");
+  }
 });

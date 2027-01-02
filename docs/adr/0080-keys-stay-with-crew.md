@@ -38,7 +38,7 @@ Qualifies 0036, 0037, 0050, 0073.
 - Commands run as you, so one can still find a key, for example in `~/.crew/config.json`. What it prints is searched. If it changes the key first, or sends it over the network, nothing stops it. A sandbox for commands is the next step.
 - Short passwords and plain words are not hidden, because they can be part of any text.
 - A secret in an argument or in the address of an MCP server shows on the settings page as you typed it.
-- Crew does not move an old `.crew/browser`, because a project can bring one. People sign in again, and you can delete that folder.
+- Crew does not move an old `.crew/browser`, because a project can bring one. People sign in again, and you can delete what is in that folder except `shots/`, which has the pictures of old chats.
 
 ### Confirmation
 

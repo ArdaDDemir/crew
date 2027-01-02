@@ -148,7 +148,9 @@ function dmParticipants(store: EventStore, thread: ThreadRef): Participant[] | u
 
 function targetOf(tool: Tool, args: Record<string, unknown>, root: string): string | undefined {
   if (tool.target) return tool.target(args, root);
-  return typeof args.path === "string" && args.path ? resolve(root, args.path) : undefined;
+  if (typeof args.path !== "string" || !args.path) return undefined;
+  // nobody knows if this `path` is a file. An address is fine, and `.env::$DATA` is still `.env`
+  return resolve(root, args.path.replace(/(?<=..):[^/\\]*/g, ""));
 }
 
 /** Tools that can change a file in the project. */

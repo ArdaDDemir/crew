@@ -7,16 +7,20 @@ import { createHost, sayChannel } from "./host";
 import { agree, agreeToAll, OwnWorkspace, waiting, type Project } from "./project-trust";
 
 const own = process.env.GIT_CONFIG_GLOBAL;
+const system = process.env.GIT_CONFIG_NOSYSTEM;
 /** What you set up for yourself on this computer is not a matter of the project. */
 beforeEach(() => {
   const file = join(mkdtempSync(join(tmpdir(), "crew-gitconfig-")), "config");
   writeFileSync(file, "[credential]\n\thelper = mine\n[core]\n\tfsmonitor = ./mine.sh\n");
   process.env.GIT_CONFIG_GLOBAL = file;
+  process.env.GIT_CONFIG_NOSYSTEM = "1"; // the computers of GitHub trust every folder there
 });
 afterEach(() => {
   delete process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER;
   if (own === undefined) delete process.env.GIT_CONFIG_GLOBAL;
   else process.env.GIT_CONFIG_GLOBAL = own;
+  if (system === undefined) delete process.env.GIT_CONFIG_NOSYSTEM;
+  else process.env.GIT_CONFIG_NOSYSTEM = system;
 });
 
 /** A folder with a `.git` of its own, as a zip can bring it. */

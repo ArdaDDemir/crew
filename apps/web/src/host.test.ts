@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,6 +15,8 @@ import {
   resolveAsk,
   sayChannel,
   setApiKey,
+  setBaseUrl,
+  mustBeAgreed,
   setMode,
   setUpdateUrl,
   snapshot,
@@ -25,7 +27,7 @@ import { fakeMcpRpc } from "./mcp-client";
 import { saveMcp } from "./mcp";
 import { defaultHome, writeConfigFile, projectConfigPath } from "./config";
 import { loadJobs, resolveJobModel, saveJobs } from "./jobs";
-import { agreeToAll } from "./project-trust";
+import { agreeToAll, ownChange } from "./project-trust";
 import { defaultProviders, loadProviders, saveProviders } from "./providers";
 
 test("resolveAsk always persists the fingerprint of the ask itself", async () => {
@@ -648,4 +650,25 @@ test("the office opens without an API key, and says what is missing once someone
   setApiKey(host, "sample-key");
   expect(snapshot(host).keySet).toBe(true);
   expect(host.provider).toBeInstanceOf(OpenAICompatProvider);
+});
+
+test("a key and an address typed in Settings stay until Crew ends, whatever the environment says", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "crew-typed-"));
+  const env = { OPENROUTER_API_KEY: "sample-expired", CREW_BASE_URL: "https://old.example/v1" };
+  const host = createHost({ cwd, home: join(cwd, "home"), env });
+  setApiKey(host, "sample-new");
+  ownChange(host, () => setBaseUrl(host, "https://new.example/v1"));
+  mustBeAgreed(host); // every job reads the settings again
+  expect(host.cfg).toMatchObject({ apiKey: "sample-new", baseUrl: "https://new.example/v1" });
+});
+
+test("a settings file that is not JSON does not keep the office shut, and the error names it", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "crew-broken-"));
+  const ws = new FsWorkspace(join(cwd, ".crew"));
+  ws.addBot({ id: "lead", name: "Lead" });
+  ws.addChannel({ id: "landing", leadBotId: "lead", memberBotIds: ["lead"], permissionMode: "supervised" });
+  writeFileSync(join(cwd, ".crew", "channels", "landing", "channel.json"), "<<<<<<< HEAD\n{}");
+  const host = createHost({ cwd, home: cwd, env: {} });
+  expect(() => snapshot(host)).toThrow(/landing.channel\.json is not valid JSON/);
+  expect(() => mustBeAgreed(host)).toThrow(/landing.channel\.json is not valid JSON/);
 });

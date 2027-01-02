@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
-import { mkdtemp } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ScriptedProvider, type Provider } from "@crew/core";
@@ -50,6 +50,16 @@ async function cli(
   );
   return { code, stdout, stderr };
 }
+
+test("a settings file that is not JSON stops the work, and not the help", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "crew-cli-broken-"));
+  await mkdir(join(cwd, ".crew", "channels", "landing"), { recursive: true });
+  await writeFile(join(cwd, ".crew", "channels", "landing", "channel.json"), "<<<<<<< HEAD");
+  expect((await cli(cwd, ["help"])).code).toBe(0);
+  const said = await cli(cwd, ["say", "landing", "hello"]);
+  expect(said.code).toBe(1);
+  expect(said.stderr).toMatch(/landing.channel\.json is not valid JSON/);
+});
 
 function deskThenAccount(): Provider {
   let round = 0;
