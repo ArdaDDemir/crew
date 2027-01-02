@@ -4,6 +4,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [`do
 
 ## [Unreleased]
 
+### Fixed
+
+- A `SKILL.md` with an empty `name:` no longer takes the line below it as its name.
+- A wrong heartbeat interval from Discord no longer makes Crew send without a pause.
+
 ## [0.20.0] - 2027-01-02
 
 ### Security

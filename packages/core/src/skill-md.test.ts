@@ -32,3 +32,8 @@ test("removeSkill drops the catalog entry", () => {
   expect(ws.getSkill("coder", "html")).toBeUndefined();
   expect(() => ws.removeSkill("coder", "html")).toThrow("unknown skill");
 });
+
+test("an empty field does not take the line below it, and a value may stand on a line of its own", () => {
+  expect(parseSkillMd("---\nname:\ndescription: Checks links\n---\nBody")).toEqual({ name: "", description: "Checks links", body: "Body" });
+  expect(parseSkillMd("---\r\nname: links\r\ndescription:\r\n  Checks links\r\n---\r\n").description).toBe("Checks links");
+});
