@@ -1,6 +1,8 @@
+import { askText, OWNER_HUMAN_ID } from "@crew/core";
+
 export type AskDecision = "allow" | "deny" | "always";
 
-export type AskButton = {
+type AskButton = {
   type: 2;
   style: 2 | 3 | 4;
   custom_id: string;
@@ -10,16 +12,11 @@ export type AskButton = {
 export type AskCard = {
   content: string;
   components: [{ type: 1; components: AskButton[] }];
+  allowed_mentions: { parse: [] };
 };
 
-function toolHint(tool: string, args: Record<string, unknown>): string {
-  if (typeof args.path === "string" && args.path.trim()) return `${tool} ${args.path.trim()}`;
-  if (typeof args.url === "string" && args.url.trim()) return `${tool} ${args.url.trim()}`;
-  if (typeof args.command === "string" && args.command.trim()) {
-    return `${tool} ${args.command.trim().slice(0, 80)}`;
-  }
-  return tool;
-}
+/** A message on Discord ends at 2000 characters, and the card has words of its own. */
+const MAX_TEXT = 1700;
 
 export function askCardPayload(
   botId: string,
@@ -27,18 +24,21 @@ export function askCardPayload(
   args: Record<string, unknown>,
   askId: string,
 ): AskCard {
+  // three backticks would end the box, and what follows would look like words of Crew
+  const text = askText(tool, args).replaceAll("``", "`\u200b`");
+  const box = `\`\`\`${tool === "apply_patch" ? "diff" : ""}\n${text.slice(0, MAX_TEXT)}\n\`\`\``;
+  const fits = text.length <= MAX_TEXT;
+  const button = (style: AskButton["style"], decision: AskDecision, label: string): AskButton => ({
+    type: 2,
+    style,
+    custom_id: `crew:${decision}:${askId}`,
+    label,
+  });
+  const yes = [button(3, "allow", "Allow"), button(2, "always", "Always")];
   return {
-    content: `Crew: @${botId} wants ${toolHint(tool, args)}`,
-    components: [
-      {
-        type: 1,
-        components: [
-          { type: 2, style: 3, custom_id: `crew:allow:${askId}`, label: "Allow" },
-          { type: 2, style: 2, custom_id: `crew:always:${askId}`, label: "Always" },
-          { type: 2, style: 4, custom_id: `crew:deny:${askId}`, label: "Deny" },
-        ],
-      },
-    ],
+    content: `Crew: @${botId} wants to use ${tool}.\n${box}${fits ? "" : "\nThat is not all. Open the office to see the rest and to allow it."}`,
+    components: [{ type: 1, components: [...(fits ? yes : []), button(4, "deny", "Deny")] }],
+    allowed_mentions: { parse: [] },
   };
 }
 
@@ -49,11 +49,12 @@ export function decisionFromCustomId(customId: string): AskClick | undefined {
   return match ? { decision: match[1] as AskDecision, askId: match[2]! } : undefined;
 }
 
-export function decideAskClick(input: {
-  customId: string;
-  clickerId: string;
-  authorId: string;
-}): AskClick | undefined {
-  if (input.clickerId !== input.authorId) return undefined;
-  return decisionFromCustomId(input.customId);
+/**
+ * What runs on this computer is the owner's decision (ADR-0082). The other people of the office may say no,
+ * and an account that the office does not know may say nothing.
+ */
+export function decideAskClick(input: { customId: string; humanId?: string }): AskClick | undefined {
+  const click = decisionFromCustomId(input.customId);
+  if (input.humanId === OWNER_HUMAN_ID) return click;
+  return input.humanId && click?.decision === "deny" ? click : undefined;
 }

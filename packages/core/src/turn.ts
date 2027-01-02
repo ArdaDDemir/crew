@@ -6,8 +6,7 @@ import type { PermissionMode, Workspace } from "./workspace";
 import {
   decidePermission,
   effectiveMode,
-  hardDenyCommand,
-  hardDenyUrl,
+  shortPath,
   toolKind,
   type ToolKind,
 } from "./permissions";
@@ -29,10 +28,14 @@ import type { PatchPlace } from "./undo";
 import { ORG_TOOL_NAMES, orgNeedsAsk, orgToolSpecs, runOrgTool } from "./org";
 
 export type Tool = ToolSpec & {
+  /** The file or folder that a call is about, with links followed. The permission is for that one (ADR-0079). */
+  target?: (args: Record<string, unknown>, workspaceRoot: string) => string;
   execute: (
     args: Record<string, unknown>,
     ctx: {
       workspaceRoot: string;
+      /** What `target` said before the question, so a link that changed since leads nowhere else. */
+      target?: string;
       /** A tool that patches a file says where, so the turn can be undone (ADR-0069). */
       onPatched?: (place: PatchPlace) => void;
     },
@@ -143,8 +146,11 @@ function dmParticipants(store: EventStore, thread: ThreadRef): Participant[] | u
   return raw as Participant[];
 }
 
-function asKind(name: string): ToolKind {
-  return toolKind(name);
+function targetOf(tool: Tool, args: Record<string, unknown>, root: string): string | undefined {
+  if (tool.target) return tool.target(args, root);
+  if (typeof args.path !== "string" || !args.path) return undefined;
+  // nobody knows if this `path` is a file. An address is fine, and `.env::$DATA` is still `.env`
+  return resolve(root, args.path.replace(/(?<=..):[^/\\]*/g, ""));
 }
 
 /** Tools that can change a file in the project. */
@@ -432,6 +438,7 @@ async function playTurn(input: RunBotTurnInput, enter: () => DiskVisit | undefin
               workspace: input.workspace,
               botId: input.botId,
               channelId: input.thread.kind === "channel" ? input.thread.id : undefined,
+              mode,
             });
           } catch (err) {
             output = `tool error (${call.name}): ${err instanceof Error ? err.message : String(err)}`;
@@ -440,42 +447,34 @@ async function playTurn(input: RunBotTurnInput, enter: () => DiskVisit | undefin
       } else if (!tool) {
         output = `unknown tool: ${call.name}`;
       } else {
-        const rel = typeof args.path === "string" ? args.path : undefined;
-        const absPath = rel ? resolve(input.workspaceRoot, rel) : undefined;
-        const deniedShell =
-          call.name === "shell" && hardDenyCommand(String(args.command ?? ""));
-        const deniedBrowser =
-          asKind(call.name) === "browser" && hardDenyUrl(String(args.url ?? ""));
-        const verdict = deniedShell || deniedBrowser
-          ? "deny"
-          : decidePermission({
-              mode,
-              tool: asKind(call.name),
-              absPath,
-              workspaceRoot: input.workspaceRoot,
-            });
-        let allowed = verdict === "allow";
-        if (verdict === "ask") {
-          allowed = await settleAsk(input, mode, { name: call.name, args });
-        }
-        if (verdict === "deny") {
-          allowed = false;
-        }
-        if (!allowed) {
-          denials += 1;
-          output = `permission denied for ${call.name}. Do not retry this tool. Use read, list_dir, or apply_patch. Then post your final short channel message now.`;
-        } else {
-          if (WRITERS.has(asKind(call.name))) enter();
-          try {
+        const kind = toolKind(call.name);
+        try {
+          const target = targetOf(tool, args, input.workspaceRoot);
+          const verdict = decidePermission({
+            mode,
+            tool: kind,
+            absPath: target,
+            command: String(args.command ?? ""),
+            url: String(args.url ?? ""),
+            workspaceRoot: input.workspaceRoot,
+          });
+          // the question, and the rule that an answer can become, name the real place
+          const asked = tool.target && target ? { ...args, path: shortPath(input.workspaceRoot, target) } : args;
+          if (verdict === "allow" || (verdict === "ask" && (await settleAsk(input, mode, { name: call.name, args: asked })))) {
+            if (WRITERS.has(kind)) enter();
             output = await tool.execute(args, {
               workspaceRoot: input.workspaceRoot,
+              target,
               onPatched: (at) => {
                 place = at;
               },
             });
-          } catch (err) {
-            output = `tool error (${call.name}): ${err instanceof Error ? err.message : String(err)}`;
+          } else {
+            denials += 1;
+            output = `permission denied for ${call.name}. Do not retry this tool. Use read, list_dir, or apply_patch. Then post your final short channel message now.`;
           }
+        } catch (err) {
+          output = `tool error (${call.name}): ${err instanceof Error ? err.message : String(err)}`;
         }
       }
 

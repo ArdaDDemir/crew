@@ -85,6 +85,7 @@ async function unlinkPromptFile(path: string): Promise<void> {
 
 export function spawnGrok(argv: string[], opts: GrokRunOpts): AsyncIterable<string> & { exited: Promise<number> } {
   const proc = Bun.spawn(argv, {
+    env: process.env,
     cwd: opts.cwd,
     stdout: "pipe",
     stderr: "pipe",

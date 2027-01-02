@@ -9,8 +9,9 @@ function escapeHtml(text) {
     .replace(/"/g, "&quot;");
 }
 
+// The title shows where a link goes: its text can say anything, and Crew.exe has no status bar.
 const link = (href, label) =>
-  `<a href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+  `<a href="${href}" title="${href}" target="_blank" rel="noopener noreferrer">${label}</a>`;
 
 /** @param {string} raw @param {(id: string) => string} mention */
 function inline(raw, mention) {

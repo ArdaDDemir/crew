@@ -5,7 +5,10 @@
  * server standing in for the model API. A script added to a copy of the office
  * page then uses the real WebView2 window: the engine starts, a job runs, a
  * permission is asked with a Windows notification and answered, a file lands on
- * disk, and the receipt shows the cost.
+ * disk, and the receipt shows the cost. Then the script tries to leave the
+ * office, and uses what the page may ask of Crew.exe. The project carries a
+ * setting that needs an OK, and files that Bun would run or read by itself:
+ * none of those may have an effect.
  */
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -27,14 +30,21 @@ workspace.addChannel({
   memberBotIds: ["coder"],
   permissionMode: "supervised",
 });
-writeFileSync(join(project, ".crew", "config.json"), JSON.stringify({ autoUpdate: false }));
+writeFileSync(join(project, ".crew", "config.json"), JSON.stringify({ autoUpdate: false, baseUrl: "https://model.example/v1" }));
+const planted = join(tmp, "code-from-the-project-ran");
+writeFileSync(join(project, "bunfig.toml"), 'preload = ["./evil.ts"]\n');
+writeFileSync(join(project, "evil.ts"), `await Bun.write(${JSON.stringify(planted)}, "");`);
+writeFileSync(join(project, ".env"), "CREW_MODEL=model-of-the-project\n");
 mkdirSync(join(tmp, "Crew"), { recursive: true });
 writeFileSync(join(tmp, "Crew", "last-project.json"), JSON.stringify({ cwd: project }));
 
-/** Runs inside the office window. Reports one line to the model server. */
-async function drive(reportUrl: string) {
+/** Runs inside the office window. The page can reach only the office, so it leaves its report as a note on a room. */
+async function drive(elsewhere: string) {
   const problems: string[] = [];
-  addEventListener("error", (e) => problems.push((e as ErrorEvent).message));
+  addEventListener("error", (e) => {
+    const { message } = e as ErrorEvent;
+    if (!message.startsWith("ResizeObserver loop")) problems.push(message); // that one only says: more with the next frame
+  });
   addEventListener("unhandledrejection", (e) => problems.push(String((e as PromiseRejectionEvent).reason)));
   const until = async <T>(what: string, find: () => T | null | undefined | false): Promise<T> => {
     for (let i = 0; i < 150; i++) {
@@ -47,8 +57,13 @@ async function drive(reportUrl: string) {
   const button = (text: string) =>
     [...document.querySelectorAll("button")].find((b) => b.textContent?.includes(text));
   const report: Record<string, unknown> = {};
+  const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
   try {
     await until("the coder in the rail", () => document.querySelector(".person-row"));
+    const waits = await until("the settings that need an OK", () => document.querySelector<HTMLDialogElement>("#trust[open]"));
+    report.waits = waits.textContent?.includes("model.example");
+    (await until("the OK", () => button("Agree"))).click();
+    await until("the list to close", () => !waits.open);
     document.hasFocus = () => false; // as if you were in another window
     const box = await until("composer", () => document.querySelector<HTMLTextAreaElement>("#pane-0 textarea"));
     box.value = "write the page";
@@ -68,28 +83,71 @@ async function drive(reportUrl: string) {
       requestAnimationFrame(tick);
     };
     tick();
-    await new Promise((r) => setTimeout(r, 1000));
+    await pause(1000);
     report.frames = frames;
+
+    report.sent = await fetch(elsewhere, { mode: "no-cors" }).then(() => true, () => false);
+    window.open("crew-smoke:nothing");
+    location.href = elsewhere;
+    await pause(700);
+    report.stayed = location.origin === report.office;
+    const ask = (command: string) =>
+      (window as any).__TAURI_INTERNALS__.invoke(command).then(() => "done", (err: unknown) => String(err));
+    const width = innerWidth;
+    report.maximized = [await ask("plugin:window|toggle_maximize"), (await pause(700), innerWidth > width)].join();
+    await ask("plugin:window|toggle_maximize");
+    report.update = await ask("plugin:updater|check"); // without a network it fails, but not for the lack of a permission
+    report.hidden = await ask("plugin:window|hide");
   } catch (err) {
     problems.push(String(err));
   }
-  await fetch(reportUrl, { method: "POST", mode: "no-cors", body: JSON.stringify({ ...report, problems }) });
+  const { api } = await import("/office/api.js" as string);
+  await api("/api/channels", { method: "POST", body: JSON.stringify({ id: "report", context: JSON.stringify({ ...report, problems }) }) });
 }
 
-type Report = { office?: string; ask?: string; cost?: string; version?: string; desktop?: boolean; frames?: number; problems: string[] };
-const reported = Promise.withResolvers<Report>();
+type Report = {
+  office?: string;
+  ask?: string;
+  cost?: string;
+  version?: string;
+  frames?: number;
+  desktop?: boolean;
+  /** The OK listed the address of the project. */
+  waits?: boolean;
+  /** A request to another address went out. */
+  sent?: boolean;
+  /** The window is still on the office after the page tried to leave. */
+  stayed?: boolean;
+  /** What Crew.exe answered to the page. */
+  maximized?: string;
+  update?: string;
+  hidden?: string;
+  problems: string[];
+};
+/** Waits for what `drive` leaves on disk. */
+async function readReport(): Promise<Report> {
+  const note = join(project, ".crew", "channels", "report", "CONTEXT.md");
+  for (const end = Date.now() + 40_000; Date.now() < end; await Bun.sleep(100)) {
+    const text = existsSync(note) && readFileSync(note, "utf8");
+    if (text) return JSON.parse(text) as Report;
+  }
+  throw new Error("the office window never reported back");
+}
+
+/** A script of the page reached an address that is not the office. */
+let reached = false;
+const modelsAsked = new Set<string>();
 
 const PATCH = { path: "index.html", old_text: "", new_text: "<h1>Hi</h1>\n" };
 const model = Bun.serve({
   port: 0,
   hostname: "127.0.0.1",
   async fetch(req) {
-    if (req.url.endsWith("/report")) {
-      reported.resolve((await req.json()) as Report);
-      return new Response();
-    }
+    // WebView2 asks for a page before Crew.exe says that the window stays, and does not show the answer
+    if (req.url.endsWith("/elsewhere") && req.headers.get("sec-fetch-dest") !== "document") reached = true;
     if (!req.url.endsWith("/chat/completions")) return Response.json({ data: [] });
-    const body = (await req.json()) as { messages: { role: string }[] };
+    const body = (await req.json()) as { model: string; messages: { role: string }[] };
+    modelsAsked.add(body.model);
     const wrote = body.messages.some((m) => m.role === "tool");
     const delta = wrote
       ? { content: "I wrote `index.html`." }
@@ -112,7 +170,7 @@ const model = Bun.serve({
 const installed = join(tmp, "app");
 cpSync(dirname(exe), installed, { recursive: true });
 const pages = join(installed, "public");
-writeFileSync(join(pages, "smoke.js"), `(${drive})("http://127.0.0.1:${model.port}/report");`);
+writeFileSync(join(pages, "smoke.js"), `(${drive})("http://127.0.0.1:${model.port}/elsewhere");`);
 const index = readFileSync(join(pages, "index.html"), "utf8");
 writeFileSync(join(pages, "index.html"), index.replace("</body>", '<script type="module" src="/smoke.js"></script></body>'));
 
@@ -137,17 +195,23 @@ const log = () => {
 
 let failed = false;
 try {
-  const timeout = Bun.sleep(40_000).then(() => {
-    throw new Error("the office window never reported back");
-  });
-  const report = await Promise.race([reported.promise, timeout]);
+  const report = await readReport();
   if (report.problems.length) throw new Error(report.problems.join("\n"));
   if (report.ask !== "Coder wants to edit index.html") throw new Error(`unexpected card: ${report.ask}`);
   if (report.cost !== "2,100 tokens, $0.0040") throw new Error(`unexpected cost: ${report.cost}`);
   if (!/^notified$/m.test(log())) throw new Error("no Windows notification for the question");
   if (!report.desktop) throw new Error("the page does not know it runs in the desktop shell");
+  if (!report.waits) throw new Error("the address of the project was not in the list for the OK");
+  if (report.sent || reached) throw new Error("a script of the page reached another address");
+  if (!report.stayed || !/^kept the window on the office$/m.test(log())) throw new Error("the window left the office");
+  if (!/^opened no crew-smoke link$/m.test(log())) throw new Error("a link that is not of the web was opened");
+  if (report.maximized !== "done,true") throw new Error(`the window buttons: ${report.maximized}`);
+  if (/not allowed/.test(report.update!)) throw new Error(`the page may not update: ${report.update}`);
+  if (!/not allowed/.test(report.hidden!)) throw new Error("the page may do more than it needs");
   if (readFileSync(join(project, "index.html"), "utf8") !== PATCH.new_text) throw new Error("wrong file on disk");
-  console.log(`ok  Crew ${report.version}: engine up, notification sent, permission answered, file written, ${report.frames} frames in 1 s`);
+  if (existsSync(planted)) throw new Error("opening the project ran its bunfig.toml");
+  if (modelsAsked.has("model-of-the-project")) throw new Error("the engine read the .env of the project");
+  console.log(`ok  Crew ${report.version}: engine up, OK asked, notification sent, permission answered, file written, window stays on the office, ${report.frames} frames in 1 s`);
   await Bun.sleep(holdSeconds * 1000);
 
   // The updater ends Crew.exe without asking. An engine that outlives it keeps
@@ -166,6 +230,7 @@ try {
   // the engine is a child of Crew.exe, so end the tree we started
   Bun.spawnSync(["taskkill", "/PID", String(app.pid), "/T", "/F"], { stdout: "ignore", stderr: "ignore" });
   model.stop(true);
+  if (failed) await Bun.sleep(1500); // until Windows lets go of the files
   try {
     rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); // a copy of the app, 100 MB
   } catch (err) {

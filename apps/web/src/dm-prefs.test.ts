@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   archiveDm,
   deleteDm,
+  dmModeOf,
   ensureDmMode,
   loadDmPrefs,
   parseDmPrefsBody,
@@ -63,4 +64,12 @@ test("modes round-trip and ensureDmMode keeps the first write", async () => {
   expect(loadDmPrefs(cwd).modes["human__coder__n1"]).toBe("auto");
   prefs = archiveDm(prefs, "human__coder");
   expect(prefs.modes["human__coder"]).toBe("supervised");
+});
+
+test("a chat without a mode of its own has the one for new chats, and not full access", () => {
+  const prefs = parseDmPrefsBody({ modes: { human__coder: "full-access" } });
+  expect(dmModeOf(prefs, "human__coder", "supervised")).toBe("full-access");
+  expect(dmModeOf(prefs, "coder__tester", "supervised")).toBe("supervised");
+  expect(dmModeOf(prefs, "coder__tester", "full-access")).toBe("auto-accept");
+  expect(dmModeOf(prefs, "coder__tester")).toBe("auto-accept");
 });

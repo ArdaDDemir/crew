@@ -10,7 +10,7 @@ import {
   signInCommand,
   signInState,
 } from "../accounts";
-import type { Host } from "../host";
+import { mustBeAgreed, type Host } from "../host";
 import { HttpError, type Route } from "../http";
 import { forgetModels, loadProviders, whichBinary } from "../providers";
 
@@ -21,6 +21,7 @@ function kindOf(raw: string | undefined): HarnessKind {
 }
 
 function binaryOf(host: Host, kind: HarnessKind): string | null {
+  mustBeAgreed(host);
   return whichBinary(loadProviders(host.cwd)[kind].binary?.trim() || kind);
 }
 

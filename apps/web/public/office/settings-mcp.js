@@ -1,4 +1,4 @@
-// Settings: MCP servers.
+// Settings: MCP servers. The office sends only the ends of a secret, and takes them back as "not changed".
 
 import { api } from "./api.js";
 import { toast } from "./dom.js";
@@ -89,6 +89,12 @@ function renderMcp() {
       mcpDraft[i].env = next;
     };
     card.append(top, cmd, args, url, env);
+    if (/=(\*{4}|.{4}….{4})$/m.test(env.value)) {
+      const hint = document.createElement("p");
+      hint.className = "field-hint";
+      hint.textContent = "Of a secret you see only the ends. Leave it as it is to keep it.";
+      card.append(hint);
+    }
     box.append(card);
   });
 }

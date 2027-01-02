@@ -12,6 +12,8 @@ import type { ChatEvent, ChatRequest, Provider } from "@crew/core";
 import { FsWorkspace } from "@crew/workspace-fs";
 import { saveFloor } from "../../web/src/floor";
 import { saveLooks } from "../../web/src/looks";
+import { ownerFetch } from "../../web/src/office-key";
+import { agreeToAll } from "../../web/src/project-trust";
 import { startServer } from "../../web/src/server";
 
 export const DEMO_PROMPT = "Ship the pricing section. Two plans, keep the copy short.";
@@ -143,7 +145,8 @@ function seed(cwd: string): void {
 export function startDemo(opts: { port?: number; delayMs?: number } = {}) {
   const cwd = mkdtempSync(join(tmpdir(), "crew-demo-"));
   seed(cwd);
-  const { server, url, host } = startServer({
+  agreeToAll({ cwd, home: cwd });
+  const { server, url, link, host } = startServer({
     cwd,
     home: cwd, // never read the real user's key or settings
     port: opts.port,
@@ -151,12 +154,13 @@ export function startDemo(opts: { port?: number; delayMs?: number } = {}) {
     asksHuman: true,
   });
   host.cfg.autoUpdate = false;
-  return { server, url, cwd, host };
+  const asOwner = ownerFetch(host.key);
+  return { server, url, link, cwd, host, call: (path: string, init?: RequestInit) => asOwner(url + path, init) };
 }
 
 if (import.meta.main) {
-  const { url, cwd } = startDemo();
-  console.log(`crew demo  ${url}`);
+  const { link, cwd } = startDemo();
+  console.log(`crew demo  ${link}`);
   console.log(`project    ${cwd}`);
   console.log(`\nOpen #landing and send:\n  ${DEMO_PROMPT}`);
 }

@@ -8,12 +8,14 @@ import {
   type HarnessKind,
   type HarnessRunner,
 } from "@crew/provider-harness";
-import { pickAccount } from "./accounts";
-import { loadMcp, writeHarnessMcpConfig } from "./mcp";
+import { cliEnv, pickAccount } from "./accounts";
+import { harnessMcpServers, loadMcp } from "./mcp";
+import { NOT_AGREED, waiting } from "./project-trust";
 import { loadProviders, whichBinary } from "./providers";
+import { hidingProvider, secretsAt } from "./secrets";
 
 /** A turn that ends with this error. The reason belongs in the room, where the person was called. */
-function failing(message: string): Provider {
+export function failing(message: string): Provider {
   return {
     async *complete(): AsyncIterable<ChatEvent> {
       yield { type: "error", message };
@@ -22,7 +24,10 @@ function failing(message: string): Provider {
   };
 }
 
-/** The CLI that does a person's turns, or undefined when OpenRouter does them. */
+/**
+ * The CLI that does a person's turns, or undefined when OpenRouter does them.
+ * Nobody starts a turn while a setting of the project waits for the owner: files change while people work.
+ */
 export function bindHarness(input: {
   cwd: string;
   home: string;
@@ -31,10 +36,13 @@ export function bindHarness(input: {
   /** Nothing means the default account of this CLI. */
   account?: string | null;
   mode: CrewPermissionMode;
+  /** With Crew's own keys. */
+  env: NodeJS.ProcessEnv;
   run?: HarnessRunner;
   signal?: AbortSignal;
 }): BotProviderBind | undefined {
   const { cwd, home, mode } = input;
+  if (waiting({ cwd, home }).length) return { provider: failing(NOT_AGREED), fallbackModel: undefined };
   const kind = HARNESS_KINDS.find((id) => id === input.harness) as HarnessKind | undefined;
   if (!kind || !shouldSpawnHarness(mode)) return undefined;
   const slot = loadProviders(cwd)[kind];
@@ -54,7 +62,8 @@ export function bindHarness(input: {
     mode,
     run: input.run,
     signal: input.signal,
-    mcpConfigPath: writeHarnessMcpConfig(cwd, loadMcp(cwd)),
+    env: cliEnv(kind, input.env),
+    mcpServers: harnessMcpServers(loadMcp(cwd)),
   });
-  return { provider, model, fallbackModel: undefined };
+  return { provider: hidingProvider(provider, secretsAt(input)), model, fallbackModel: undefined };
 }

@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
 import { MemoryEventStore } from "./store";
 import { MemoryWorkspace } from "./workspace";
-import { ScriptedProvider, type Provider } from "./provider";
+import { ScriptedProvider, type ChatEvent, type Provider } from "./provider";
 import { dispatchChannelPost } from "./dispatch";
+import type { Tool } from "./turn";
 
 function seq() {
   let n = 0;
@@ -510,4 +511,46 @@ test("lead handoff still runs; a 429 on that wave is returned", async () => {
   });
   expect(result.replies.some((r) => r.error?.includes("429"))).toBe(true);
   expect(result.replies[0]?.botId).toBe("lead");
+});
+
+test.each([
+  ["supervised", "auto-accept"],
+  ["auto-accept", "supervised"],
+] as const)("a private note sent from a room has the stricter of both modes (room %s, chat %s)", async (room, chat) => {
+  const workspace = new MemoryWorkspace();
+  workspace.addBot({ id: "designer", name: "Designer" });
+  workspace.addBot({ id: "tester", name: "Tester" });
+  workspace.addChannel({ id: "landing", memberBotIds: ["designer", "tester"], permissionMode: room });
+  const call = (name: string, args: object): ChatEvent[] => [
+    { type: "tool-call", id: "1", name, arguments: JSON.stringify(args) },
+    { type: "done" },
+  ];
+  const said: ChatEvent[] = [{ type: "text-delta", text: "ok" }, { type: "done" }];
+  const provider = new ScriptedProvider([call("dm_send", { to: "tester", text: "run it" }), said, call("shell", { command: "anything" }), said]);
+  let ran = 0;
+  const shell: Tool = { name: "shell", description: "", parameters: {}, execute: async () => String(ran++) };
+  const bound: string[] = [];
+  const asked: string[] = [];
+  await dispatchChannelPost({
+    store: new MemoryEventStore(),
+    workspace,
+    provider,
+    providerForBot: (botId, mode) => void bound.push(`${botId} ${mode}`),
+    tools: [shell],
+    nextId: seq(),
+    now: () => "t",
+    channelId: "landing",
+    text: "@designer go",
+    model: "test",
+    workspaceRoot: "/proj",
+    permissionModeFor: ({ kind }) => (kind === "channel" ? room : chat),
+    ask: async ({ tool }) => {
+      asked.push(tool);
+      return "deny";
+    },
+    hasReviewer: false,
+  });
+  expect(asked).toEqual(["shell"]);
+  expect(ran).toBe(0);
+  expect(bound).toEqual([`designer ${room}`, "tester supervised"]); // a CLI does not start in a supervised chat either
 });

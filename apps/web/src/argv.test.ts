@@ -6,6 +6,7 @@ import { writeFileSync } from "node:fs";
 import { ScriptedProvider } from "@crew/core";
 import { FsWorkspace } from "@crew/workspace-fs";
 import { flagsFromArgv, parseServerArgv, resolvePublicDir } from "./argv";
+import { ownerFetch } from "./office-key";
 import { startServer } from "./server";
 
 test("parseServerArgv reads cwd port public hostname", () => {
@@ -128,14 +129,14 @@ test("startServer bootstrap cwd is the opted folder", async () => {
     permissionMode: "auto-accept",
   });
   writeFileSync(join(cwd, ".crew", "config.json"), `${JSON.stringify({ apiKey: "sk-test" })}\n`);
-  const { server, url } = startServer({
+  const { server, url, host } = startServer({
     cwd,
     port: 0,
     publicDir: join(import.meta.dir, "..", "public"),
     provider: new ScriptedProvider([[{ type: "done" }]]),
   });
   try {
-    const boot = await (await fetch(`${url}/api/bootstrap`)).json();
+    const boot = await (await ownerFetch(host.key)(`${url}/api/bootstrap`)).json();
     expect(boot.cwd).toBe(cwd);
   } finally {
     server.stop(true);

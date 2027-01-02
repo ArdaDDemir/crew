@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
   HARNESS_KINDS,
@@ -12,6 +12,7 @@ import {
   type OpencodeVendor,
 } from "@crew/provider-harness";
 import { maskKey } from "./config";
+import { writeJson } from "./json-file";
 import { runCli } from "./providers";
 
 /**
@@ -72,8 +73,7 @@ function load(home: string, lenient = false): AccountsFile {
 }
 
 function save(home: string, file: AccountsFile): void {
-  mkdirSync(join(home, ".crew"), { recursive: true });
-  writeFileSync(accountsPath(home), `${JSON.stringify(file, null, 2)}\n`, { mode: 0o600 });
+  writeJson(accountsPath(home), file);
 }
 
 function find(slot: Slot, id: string): Account {
@@ -158,12 +158,23 @@ export function pickAccount(home: string, kind: HarnessKind, chosen?: string | n
   return { name, dir, key, vendor };
 }
 
+/** Every API key in here, so that Crew can find one in the output of a tool. */
+export function accountKeys(home: string): string[] {
+  const file = load(home, true);
+  return HARNESS_KINDS.flatMap((kind) => file[kind].accounts.flatMap(({ key }) => key ?? []));
+}
+
+/** OpenCode and Codex can work with the same variable as Crew. Every other program goes without it (ADR-0080). */
+export function cliEnv(kind: HarnessKind, { OPENROUTER_API_KEY }: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const canUseIt = kind === "opencode" || kind === "codex";
+  return OPENROUTER_API_KEY && canUseIt ? { ...process.env, OPENROUTER_API_KEY } : process.env;
+}
+
 /** Environments in which OpenCode lists its models, one per account. */
-export function opencodeEnvs(home: string): (Record<string, string> | undefined)[] {
-  return listAccounts(home).opencode.accounts.map(({ id }) => {
-    const account = pickAccount(home, "opencode", id);
-    return account && withEnv(process.env, accountEnv("opencode", account));
-  });
+export function opencodeEnvs(home: string, env: NodeJS.ProcessEnv): Record<string, string>[] {
+  return listAccounts(home).opencode.accounts.map(({ id }) =>
+    withEnv(cliEnv("opencode", env), accountEnv("opencode", pickAccount(home, "opencode", id))),
+  );
 }
 
 export type SignInState = { signedIn: boolean | null; plan?: string };

@@ -37,12 +37,19 @@ async function onWatch() {
   }
 }
 
-export function startWatch() {
-  const es = new EventSource("/api/watch");
-  es.onmessage = () => {
-    onWatch();
-  };
-  es.onerror = () => {
-    /* EventSource retries */
-  };
+const RETRY_MS = 2000;
+
+/** Each piece that arrives says that something changed. EventSource cannot send the key, so this is a fetch. */
+async function follow() {
+  const reader = (await api("/api/watch")).body.getReader();
+  while (!(await reader.read()).done) onWatch();
+}
+
+export async function startWatch() {
+  for (;;) {
+    await follow().catch(() => {
+      /* the office is away, or the page is locked */
+    });
+    await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+  }
 }

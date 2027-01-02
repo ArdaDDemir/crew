@@ -10,6 +10,11 @@ import { createDiscordQueue, type DiscordQueue } from "./queue";
 
 export type { DiscordConnect };
 
+/** What goes wrong with one message must not end the office. */
+function guarded<T>(handle: (row: T) => Promise<void>): (row: T) => Promise<void> {
+  return (row) => handle(row).catch((err) => console.warn(`discord: ${err instanceof Error ? err.message : err}`));
+}
+
 export async function attachDiscord(input: {
   cwd: string;
   env?: NodeJS.ProcessEnv;
@@ -35,11 +40,9 @@ export async function attachDiscord(input: {
         console.warn(`discord outbound dropped after rate limits: ${dest}`);
       },
     });
-  const pendingAuthor = new Map<string, string>();
   const onMessage = async (msg: DiscordInbound) => {
     const mapped = mapInbound(cfg, msg);
     const hook = mapped.crewChannelId ? cfg.webhooks[mapped.crewChannelId] : undefined;
-    if (msg.channelId && msg.authorId) pendingAuthor.set(msg.channelId, msg.authorId);
     const onAsk: DiscordAsk = (botId, tool, args, askId) => {
       queue.enqueue(`channel:${msg.channelId}`, () =>
         import("./rest").then(({ postDiscordMessage }) =>
@@ -81,19 +84,12 @@ export async function attachDiscord(input: {
     customId: string;
     channelId: string;
   }) => {
-    const click = decideAskClick({
-      customId: row.customId,
-      clickerId: row.userId,
-      authorId: pendingAuthor.get(row.channelId) ?? "",
-    });
+    const humanId = cfg.humans[row.userId];
+    const click = decideAskClick({ customId: row.customId, humanId });
     const { respondDiscordInteraction } = await import("./rest");
     if (!click) {
-      await respondDiscordInteraction(
-        row.id,
-        row.token,
-        { type: 4, data: { content: "Only the person who sent the message can decide.", flags: 64 } },
-        fetchFn,
-      );
+      const content = humanId ? "Only the owner can allow this." : "Only people of this office can answer.";
+      await respondDiscordInteraction(row.id, row.token, { type: 4, data: { content, flags: 64 } }, fetchFn);
       return;
     }
     const settled = input.onAskDecision?.(click) ?? true;
@@ -106,6 +102,6 @@ export async function attachDiscord(input: {
     );
   };
   const connect = input.connect ?? (await import("./live")).startDiscordGateway;
-  await connect({ token, onMessage, onInteraction });
+  await connect({ token, onMessage: guarded(onMessage), onInteraction: guarded(onInteraction) });
   return { started: true };
 }

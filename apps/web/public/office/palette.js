@@ -1,5 +1,6 @@
 // The list that opens when you type @, / or a file name.
 
+import { call } from "./api.js";
 import { SLASH_CMDS, runSlash } from "./slash.js";
 import { els, state } from "./state.js";
 
@@ -96,7 +97,7 @@ export function renderPalette() {
     if (wantPaths && qPath) {
       pathPending = true;
       pathTimer = setTimeout(() => {
-        fetch(`/api/paths?q=${encodeURIComponent(qPath)}`)
+        call(`/api/paths?q=${encodeURIComponent(qPath)}`)
           .then((r) => r.json())
           .then((data) => {
             if (seq !== pathSeq) return;

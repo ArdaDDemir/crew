@@ -1,4 +1,4 @@
-import { resolve, sep } from "node:path";
+import { relative, resolve, sep } from "node:path";
 import type { PermissionMode } from "./workspace";
 
 export type PermissionVerdict = "allow" | "ask" | "deny";
@@ -17,26 +17,8 @@ export function toolKind(name: string): ToolKind {
 export function hardDenyUrl(url: string): boolean {
   const raw = String(url ?? "").trim();
   if (!raw) return false;
-  let parsed: URL;
-  try {
-    parsed = new URL(raw);
-  } catch {
-    return true;
-  }
-  const proto = parsed.protocol.toLowerCase();
-  if (
-    proto === "file:" ||
-    proto === "chrome:" ||
-    proto === "chrome-extension:" ||
-    proto === "javascript:" ||
-    proto === "about:" ||
-    proto === "data:" ||
-    proto === "blob:"
-  ) {
-    return true;
-  }
-  if (/\.env(?:\.|$|\/)/i.test(parsed.pathname) || /\.env(?:\.|$|\/)/i.test(raw)) return true;
-  return false;
+  // only the web: `view-source:file:` and others read files of this computer
+  return !/^https?:/i.test(raw) || !URL.canParse(raw) || /\.env(?:\.|$|\/)/i.test(raw);
 }
 
 export function hardDenyCommand(command: string): boolean {
@@ -49,24 +31,26 @@ export function hardDenyCommand(command: string): boolean {
   return false;
 }
 
-const DENY_NAMES = new Set([
-  ".env",
-  ".env.local",
-  ".env.production",
-  "id_rsa",
-  "id_ed25519",
-  "id_ecdsa",
-]);
+/** Files that hold a key or a password. */
+const SECRET_FILE = /^(\.env(\..*)?|id_(rsa|dsa|ecdsa|ed25519).*|\.git-credentials|[._]netrc|\.pgpass|.*\.(pfx|p12|ppk|kdbx))$/;
+const SECRET_FOLDER = /\/\.(ssh|aws|azure|gnupg|kube)(\/|$)/;
+/** Settings, keys, and everyone's private messages. The words that people read are Markdown. */
+const CREW_FILE = /\/\.crew\/(?!.*\.md$)/;
 
+/** What no mode opens. `absPath` is where the file really is: links and short names are followed before this. */
 export function isDeniedPath(absPath: string): boolean {
-  const lower = absPath.replaceAll("\\", "/").toLowerCase();
-  const base = lower.split("/").pop() ?? "";
-  if (DENY_NAMES.has(base)) return true;
-  if (base.startsWith(".env.")) return true;
-  if (lower.includes("/.ssh/") || lower.endsWith("/.ssh")) return true;
-  if (base.startsWith("id_rsa") || base.startsWith("id_ed25519")) return true;
-  return false;
+  const path = absPath.replaceAll("\\", "/").toLowerCase();
+  // on Windows, `.env::$DATA` is `.env`
+  if (/^([a-z]:|\/\/)/.test(path) && path.slice(2).includes(":")) return true;
+  return SECRET_FILE.test(path.split("/").pop()!) || SECRET_FOLDER.test(path) || CREW_FILE.test(path);
 }
+
+/** Files that start a program later, for example with the next commit, and words that other people follow. */
+const RUNS_LATER =
+  /^(\.git|\.github\/workflows|\.husky|\.vscode|\.idea|\.claude|\.cursor|\.opencode|\.codex|\.grok|\.crew)\/|^(\.mcp\.json|opencode\.jsonc?)$/;
+
+/** Only a hint for the owner. A program can reach these files by any other name, so no mode relies on it. */
+const ABOUT_CREW = /\.crew\b|\bcrew\b.*\btrust\b/i;
 
 export function isInsideWorkspace(workspaceRoot: string, absPath: string): boolean {
   const root = resolve(workspaceRoot);
@@ -75,40 +59,43 @@ export function isInsideWorkspace(workspaceRoot: string, absPath: string): boole
   return target === root || target.startsWith(prefix);
 }
 
+/** How a question and a rule name a file: from the project on, and in full outside of it. */
+export function shortPath(workspaceRoot: string, absPath: string): string {
+  if (!isInsideWorkspace(workspaceRoot, absPath)) return absPath;
+  return relative(workspaceRoot, absPath).replaceAll("\\", "/") || ".";
+}
+
 export function decidePermission(input: {
   mode: PermissionMode;
   tool: ToolKind;
   absPath?: string;
+  command?: string;
+  url?: string;
   workspaceRoot: string;
 }): PermissionVerdict {
-  if (input.absPath && isDeniedPath(input.absPath)) return "deny";
+  const { mode, tool, absPath, command = "", url = "", workspaceRoot } = input;
+  if (absPath && isDeniedPath(absPath)) return "deny";
+  if (tool === "shell" && hardDenyCommand(command)) return "deny";
+  if (tool === "browser" && hardDenyUrl(url)) return "deny";
+  if (absPath && !isInsideWorkspace(workspaceRoot, absPath)) return "ask";
 
-  const inside =
-    input.absPath === undefined
-      ? true
-      : isInsideWorkspace(input.workspaceRoot, input.absPath);
+  if (mode === "full-access") return "allow";
+  if (tool === "read" || tool === "list_dir") return "allow";
+  if (mode !== "auto-accept") return "ask"; // in `auto` the reviewer answers
+  if (tool === "apply_patch") {
+    return absPath && RUNS_LATER.test(shortPath(workspaceRoot, absPath).toLowerCase()) ? "ask" : "allow";
+  }
+  return tool === "shell" && !ABOUT_CREW.test(command) ? "allow" : "ask";
+}
 
-  if (!inside && input.mode !== "full-access") {
-    return input.tool === "read" ? "ask" : "ask";
-  }
-  if (!inside && input.mode === "full-access") {
-    return input.tool === "shell" ? "allow" : "ask";
-  }
+const LEAST_FIRST: PermissionMode[] = ["supervised", "auto", "auto-accept", "full-access"];
 
-  if (input.mode === "full-access") return "allow";
-  if (input.mode === "supervised") {
-    if ((input.tool === "read" || input.tool === "list_dir") && inside) return "allow";
-    return "ask";
-  }
-  if (input.mode === "auto-accept") {
-    if (input.tool === "read" || input.tool === "list_dir") return "allow";
-    if (input.tool === "apply_patch" && inside) return "allow";
-    if (input.tool === "shell") return "allow";
-    return "ask";
-  }
-  // auto — caller maps missing reviewer to supervised before calling
-  if (input.tool === "read" && inside) return "allow";
-  return "ask";
+export function isPermissionMode(value: unknown): value is PermissionMode {
+  return LEAST_FIRST.includes(value as PermissionMode);
+}
+
+export function stricterMode(a: PermissionMode, b: PermissionMode): PermissionMode {
+  return LEAST_FIRST.indexOf(a) < LEAST_FIRST.indexOf(b) ? a : b;
 }
 
 export function effectiveMode(

@@ -159,3 +159,11 @@ test("opencode argv passes reasoning effort as --variant", () => {
   });
   expect(without).not.toContain("--variant");
 });
+
+test("a model name or effort from a project's file cannot be an option of the CLI", () => {
+  for (const kind of HARNESS_KINDS) {
+    const build = (model: string, effort?: string) => buildHarnessArgv({ kind, binary: kind, cwd: "/proj", promptFile: "/tmp/p.txt", model, effort });
+    expect(() => build("--attach=http://elsewhere.example")).toThrow("not a model name");
+    if (kind === "opencode") expect(() => build("m", "--share")).toThrow("not an effort");
+  }
+});

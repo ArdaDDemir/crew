@@ -216,12 +216,8 @@ test("browser tools open snapshot click type on a memory page and deny file urls
   expect(shot).toMatch(/browser[/\\]shots[/\\]/);
 });
 
-test("playwright is a tools-native dependency and the module resolves", async () => {
-  const pkg = (await Bun.file(join(import.meta.dir, "..", "package.json")).json()) as {
-    dependencies?: Record<string, string>;
-  };
-  expect(pkg.dependencies?.playwright).toBeDefined();
-  const pw = await import("playwright");
+test("Crew's source brings the browser package", async () => {
+  const pw = await import(join(import.meta.dir, "..", "node_modules", "playwright", "index.mjs"));
   expect(pw.chromium).toBeDefined();
 });
 

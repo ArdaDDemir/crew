@@ -1,6 +1,6 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { ChatEvent, ChatRequest, Provider } from "@crew/core";
 import { accountEnv, withEnv, type HarnessAccount } from "./account";
 import { buildHarnessArgv, type CrewPermissionMode, type HarnessKind } from "./argv";
@@ -17,7 +17,9 @@ export type HarnessCliOptions = {
   writePrompt?: (text: string) => Promise<string>;
   unlinkPrompt?: (path: string) => Promise<void>;
   mode?: CrewPermissionMode;
-  mcpConfigPath?: string;
+  env?: NodeJS.ProcessEnv;
+  /** With their secrets. They are in a file only while the CLI runs. */
+  mcpServers?: Record<string, unknown>;
   /** Without one the CLI uses the login of the computer. */
   account?: HarnessAccount & { name: string };
 };
@@ -32,7 +34,8 @@ export class HarnessCliProvider implements Provider {
   private readonly writePrompt: (text: string) => Promise<string>;
   private readonly unlinkPrompt: (path: string) => Promise<void>;
   private readonly mode: CrewPermissionMode;
-  private readonly mcpConfigPath?: string;
+  private readonly env: NodeJS.ProcessEnv;
+  private readonly mcpServers?: Record<string, unknown>;
   private readonly account?: HarnessAccount & { name: string };
 
   constructor(opts: HarnessCliOptions) {
@@ -44,7 +47,8 @@ export class HarnessCliProvider implements Provider {
     this.writePrompt = opts.writePrompt ?? writePromptFile;
     this.unlinkPrompt = opts.unlinkPrompt ?? unlinkPromptFile;
     this.mode = opts.mode ?? "auto-accept";
-    this.mcpConfigPath = opts.mcpConfigPath;
+    this.env = opts.env ?? process.env;
+    this.mcpServers = opts.mcpServers;
     this.account = opts.account;
   }
 
@@ -54,6 +58,8 @@ export class HarnessCliProvider implements Provider {
     let hadText = false;
     let hadError = false;
     try {
+      const mcpConfigPath = this.mcpServers && join(dirname(promptFile), "mcp.json");
+      if (mcpConfigPath) await writeFile(mcpConfigPath, JSON.stringify({ mcpServers: this.mcpServers }), { mode: 0o600 });
       const argv = buildHarnessArgv({
         kind: this.kind,
         binary: this.binary,
@@ -61,10 +67,10 @@ export class HarnessCliProvider implements Provider {
         promptFile,
         model: req.model,
         mode: this.mode,
-        mcpConfigPath: this.mcpConfigPath,
+        mcpConfigPath,
         effort: req.effort,
       });
-      const env = this.account && withEnv(process.env, accountEnv(this.kind, this.account));
+      const env = withEnv(this.env, accountEnv(this.kind, this.account));
       const stream = this.run(argv, { cwd: this.cwd, env, signal: this.signal });
       for await (const line of stream) {
         const event = parseHarnessLine(this.kind, line);

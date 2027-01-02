@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -68,7 +68,8 @@ test("a file you edited since is named, and nothing is touched", async () => {
 
 test("the log cannot send undo outside the project or into secrets", async () => {
   const { host, at } = await office();
-  for (const [i, path] of ["../outside.txt", ".env"].entries()) {
+  symlinkSync(at(".."), at("link"), "junction");
+  for (const [i, path] of ["../outside.txt", ".env", "link/behind.txt"].entries()) {
     const base = { v: 1 as const, ts: "t", thread: { kind: "channel" as const, id: "landing" }, parent: null };
     host.store.append({ ...base, id: `s${i}`, type: "bot.turn.started", payload: { botId: "x" } });
     host.store.append({

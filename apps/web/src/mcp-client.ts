@@ -306,7 +306,10 @@ export function spawnMcpStdio(
   server: McpServer,
   opts: { cwd: string; signal?: AbortSignal },
 ): McpRpc {
-  const proc = Bun.spawn([server.command, ...server.args], {
+  // cmd.exe takes `./srv.cmd` for a program named `.`
+  const script = process.platform === "win32" && /^\.\.?\//.test(server.command);
+  const command = script ? server.command.replaceAll("/", "\\") : server.command;
+  const proc = Bun.spawn([command, ...server.args], {
     cwd: opts.cwd,
     stdin: "pipe",
     stdout: "pipe",

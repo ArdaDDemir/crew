@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ScriptedProvider, type TurnReceipt } from "@crew/core";
 import { createHost, readThread, sayChannel, threadDiff } from "./host";
+import { agreeToAll } from "./project-trust";
 import { defaultProviders, saveProviders } from "./providers";
 import { undoTurn } from "./undo";
 
@@ -26,6 +27,7 @@ function office(people: string[], work: (botId: string, cwd: string) => void | P
   });
   for (const id of people) host.workspace.addBot({ id, name: id, harness: "claude" });
   host.workspace.addChannel({ id: "landing", leadBotId: people[0]!, memberBotIds: people, permissionMode: "auto-accept" });
+  agreeToAll(host);
   const receipts = () =>
     readThread(host, "channel", "landing", { thinking: false, verbose: false }).filter((row) => row?.type === "receipt") as ({
       id: string;

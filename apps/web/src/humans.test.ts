@@ -8,9 +8,7 @@ import {
   defaultHumans,
   hashInvite,
   humanForToken,
-  inviteActor,
   inviteHuman,
-  inviteTokenFrom,
   loadHumans,
   publicHumans,
   revokeInvite,
@@ -54,44 +52,7 @@ test("invite stores sha256 hex, never the raw token; revoke clears the hash", as
   expect(publicHumans(revoked).humans[0]?.invited).toBe(false);
 });
 
-test("inviteActor is owner with no token, guest with a valid invite, invalid otherwise", () => {
-  const invited = inviteHuman(defaultHumans(), { id: "arda", handle: "Arda" });
-  expect(
-    inviteActor(new Request("http://127.0.0.1/api/humans"), {}, invited.file),
-  ).toBe("owner");
-  expect(
-    inviteActor(
-      new Request("http://127.0.0.1/api/humans", {
-        headers: { Authorization: `Bearer ${invited.token}` },
-      }),
-      {},
-      invited.file,
-    ),
-  ).toBe("guest");
-  expect(
-    inviteActor(
-      new Request("http://127.0.0.1/api/humans", {
-        headers: { Authorization: "Bearer nope" },
-      }),
-      {},
-      invited.file,
-    ),
-  ).toBe("invalid");
-});
-
-test("inviteTokenFrom prefers Bearer over body token", () => {
-  const req = new Request("http://127.0.0.1/api/say", {
-    method: "POST",
-    headers: { Authorization: "Bearer abc" },
-  });
-  expect(inviteTokenFrom(req, { token: "body" })).toBe("abc");
-  expect(inviteTokenFrom(new Request("http://127.0.0.1/api/say"), { token: "body" })).toBe(
-    "body",
-  );
-  expect(inviteTokenFrom(new Request("http://127.0.0.1/api/say"), {})).toBe("");
-});
-
-test("invite rejects reserved ids including user; loopback owner needs no token", () => {
+test("invite rejects reserved ids, and no invite is nobody", () => {
   const file = defaultHumans();
   expect(() => inviteHuman(file, { id: "user", handle: "U" })).toThrow("reserved id: user");
   expect(() => inviteHuman(file, { id: "human", handle: "H" })).toThrow("reserved id: human");

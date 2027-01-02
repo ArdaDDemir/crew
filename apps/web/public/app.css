@@ -225,6 +225,9 @@ svg.ico {
 .who-chip:focus-within input { width: 9rem; margin-left: 8px; }
 .who-chip.invalid { box-shadow: inset 0 0 0 1px var(--stop); color: var(--stop); }
 
+/* Someone who was invited talks here. Changing the office is for its owner. */
+.guest :is(#add-channel, #add-person, #app-settings, .person-row .edit, .settings-btn, .title-regen, .attach-menu-wrap) { display: none; }
+
 .win-btns { display: flex; margin-left: 4px; }
 .win-btns[hidden], #win-open-project[hidden] { display: none; }
 .win-btns button { width: 38px; height: 30px; border: 0; border-radius: var(--r-s); background: transparent; color: var(--muted); font-size: var(--t-s); line-height: 1; }
@@ -681,6 +684,10 @@ button.team-member:is(:hover, :focus-visible) canvas { translate: 0 -5px; }
 .retry:hover { background: var(--lift-2); }
 .ask-card { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: 56px; padding: 12px 14px; border-radius: var(--r-m); background: var(--brass-wash); }
 .ask-card > span { flex: 1 1 220px; font-size: 14px; overflow-wrap: anywhere; }
+.ask-actions { display: flex; gap: 8px; }
+.ask-card > .more { flex: 1 0 100%; min-width: 0; margin: 0; }
+/* a long line must not hide its end */
+.ask-card pre.diff { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .msg.miss { display: none; }
 .msg.hit.current { outline: 2px solid var(--brass); outline-offset: 8px; border-radius: 4px; }
 
@@ -1060,6 +1067,27 @@ dialog.modal:not([open]) { display: none; }
 .model-list button { padding: 9px 12px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: 14px; text-align: left; }
 .model-list button:hover { background: var(--bg); color: var(--text); }
 .model-list button.on { background: var(--lift-2); color: var(--text); font-weight: 500; }
+
+/* The way in, when the page has no key. Behind it is nothing to see. */
+/* What a project turns on, before anyone works in it. */
+#trust-open { background: var(--brass-wash); color: var(--brass-soft); }
+#trust-open:hover { background: var(--brass); color: var(--brass-text); }
+#trust .modal-title { font-size: var(--t-xl); }
+#trust-why { max-width: 60ch; margin: 6px 0 24px; color: var(--muted); font-size: 14px; line-height: 1.55; }
+#trust section { margin-bottom: 22px; }
+#trust h2 { margin: 0 0 6px; font-size: var(--t-s); font-weight: 600; color: var(--brass-soft); }
+#trust ul { margin: 0; padding: 0; list-style: none; }
+#trust li { padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+
+#lock { width: min(400px, calc(100vw - 32px)); padding: 32px; }
+#lock::backdrop { background: var(--rail); }
+#lock form { display: grid; }
+#lock p { margin: 10px 0 24px; color: var(--muted); font-size: 14px; line-height: 1.55; }
+#lock .field-label { margin: 0 0 6px; }
+#lock .lock-problem { margin: 10px 0 0; color: var(--stop); }
+#lock .primary { margin-top: 20px; }
+.lock-mark { width: 48px; margin-bottom: 18px; fill: var(--brass); }
+.lock-mark path { fill: var(--brass-text); }
 
 #files-modal { width: min(680px, calc(100vw - 32px)); }
 .files-list { max-height: 60vh; margin: 14px -10px 0; overflow: auto; font-size: 14px; }

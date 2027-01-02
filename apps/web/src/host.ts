@@ -1,4 +1,4 @@
-import { lstatSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { sanitizeFolderHints } from "../public/workspace-path.js";
 import {
@@ -12,11 +12,16 @@ import {
   lastSummary,
   parseDmThreadId,
   humanAuthor,
+  humanIdOf,
+  isDeniedPath,
+  isDmOf,
+  isPermissionMode,
   loadAlways,
   matchesAlways,
   rememberAlways,
   removeAlwaysRule,
   saveAlways,
+  shortPath,
   shortenChatError,
   summarizeThread,
   writtenSoul,
@@ -28,18 +33,19 @@ import {
   type Provider,
   type ReviewFn,
   type ThreadRef,
+  visibleArgs,
   type Tool,
   type TurnReceipt,
   type ChangedFile,
 } from "@crew/core";
 import { JsonlEventStore } from "@crew/store-jsonl";
-import { FolderWatch, FsWorkspace } from "@crew/workspace-fs";
+import { FolderWatch, type FsWorkspace } from "@crew/workspace-fs";
 import { OpenAICompatProvider } from "@crew/provider-openai";
 import {
   type CrewPermissionMode,
   type HarnessRunner,
 } from "@crew/provider-harness";
-import { lazyPlaywrightBrowser, nativeTools } from "@crew/tools-native";
+import { lazyPlaywrightBrowser, nativeTools, realPlace } from "@crew/tools-native";
 import {
   defaultHome,
   maskKey,
@@ -47,6 +53,7 @@ import {
   projectConfigPath,
   userConfigPath,
   writeConfigFile,
+  type CrewConfig,
 } from "./config";
 import {
   lastTitled,
@@ -58,9 +65,13 @@ import {
 } from "./jobs";
 import { dmModeOf, ensureDmMode, loadDmPrefs, saveDmPrefs, setDmMode } from "./dm-prefs";
 import { listAccounts, opencodeEnvs } from "./accounts";
-import { bindHarness } from "./harness";
+import { bindHarness, failing } from "./harness";
+import { HttpError } from "./http";
+import { loadHumans, maySee, OWNER, type Viewer } from "./humans";
 import { loadMcp, parseMcpBody, saveMcp, type McpFile, type McpServer } from "./mcp";
 import { collectMcpSessions, type McpRpc } from "./mcp-client";
+import { newOfficeKey } from "./office-key";
+import { agree, agreedBefore, agreedRules, isAgreed, NOT_AGREED, ownChange, OwnWorkspace, waiting } from "./project-trust";
 import {
   healthProviders,
   listAllProviderModels,
@@ -70,20 +81,20 @@ import {
   parseProvidersBody,
   saveProviders,
 } from "./providers";
+import { browserProfile, hidingTools, maskMcp, secretsAt, ownEnv, unmaskMcp } from "./secrets";
 import { asUpdateUrl, checkCrewUpdate, effectiveUpdateFeed, type FetchFn } from "./update";
 import { installUpdate } from "./update-install";
 import { CREW_VERSION } from "./version";
 
-const MODES = new Set<PermissionMode>([
-  "supervised",
-  "auto-accept",
-  "auto",
-  "full-access",
-]);
+/** The office opens without a key, because its Settings are where you add one. */
+const NO_KEY = "No API key yet. Add one in Settings, under Providers.";
 
 export type Host = {
   cwd: string;
   home: string;
+  env: NodeJS.ProcessEnv;
+  /** Opens this office over HTTP. New at each start (ADR-0077). */
+  key: string;
   workspace: FsWorkspace;
   store: JsonlEventStore;
   /** One for the office, so that turns in different threads know of each other. */
@@ -92,6 +103,8 @@ export type Host = {
   model: string;
   fallbackModel?: string;
   cfg: ReturnType<typeof mergeConfig>;
+  /** What the owner typed in Settings. Until Crew ends it counts more than the environment and the files. */
+  typed: Pick<CrewConfig, "apiKey" | "baseUrl">;
   provider: Provider;
   live: boolean;
   /** False only for an injected provider that did not opt in, so unit tests never wait for a person. */
@@ -100,10 +113,8 @@ export type Host = {
   harnessRun?: HarnessRunner;
   mcpConnect?: (server: McpServer) => McpRpc;
   onHumanDm?: (row: { humanId: string; text: string; threadId: string }) => Promise<void>;
-  run?: {
-    stopped: boolean;
-    abort?: AbortController;
-  };
+  /** The jobs that are going on. You and an invited person can each have one. */
+  jobs: Set<Job>;
   /** Asks waiting for a person, by id. People work in parallel, so there can be several. */
   asks: Map<string, PendingAsk>;
 };
@@ -127,15 +138,26 @@ export type OnAsk = (
   askId: string,
 ) => void;
 
+/** A message, and all the turns that it wakes. */
+type Job = {
+  stop: AbortController;
+  /** The invited person who started it. Undefined is the owner. */
+  humanId?: string;
+};
+
 type PendingAsk = {
   botId: string;
   thread: ThreadRef;
-  /** Stop denies only the questions of the run it stops. */
-  run: NonNullable<Host["run"]>;
+  /** Stop denies only the questions of the job it stops. */
+  job: Job;
   tool: string;
   args: Record<string, unknown>;
   resolve: (decision: AskDecision) => void;
 };
+
+function providerFor({ apiKey, baseUrl }: Host["cfg"]): Provider {
+  return apiKey ? new OpenAICompatProvider({ apiKey, baseUrl }) : failing(NO_KEY);
+}
 
 export function createHost(input: {
   cwd: string;
@@ -150,25 +172,21 @@ export function createHost(input: {
 }): Host {
   const cwd = input.cwd;
   const home = input.home ?? defaultHome();
-  const env = input.env ?? process.env;
-  const cfg = mergeConfig({ cwd, home, env });
-  const workspace = new FsWorkspace(join(cwd, ".crew"));
+  const env = ownEnv(cwd, input.env);
+  const cfg = mergeConfig({ cwd, home, env, agreed: isAgreed({ cwd, home }) });
+  const workspace = new OwnWorkspace({ cwd, home });
   const store = new JsonlEventStore(join(cwd, ".crew", "logs"));
+  rmSync(join(cwd, ".crew", "harness-mcp.json"), { force: true }); // with secrets, from 0.18 and older
   const tools =
     input.tools ??
-    nativeTools({ browser: lazyPlaywrightBrowser(join(cwd, ".crew", "browser")) });
+    nativeTools({ browser: lazyPlaywrightBrowser(browserProfile({ cwd, home })) });
   const model = cfg.model ?? "z-ai/glm-5.3-flash";
-  const provider =
-    input.provider ??
-    (cfg.apiKey
-      ? new OpenAICompatProvider({ apiKey: cfg.apiKey, baseUrl: cfg.baseUrl })
-      : undefined);
-  if (!provider) {
-    throw new Error("no API key: set OPENROUTER_API_KEY or crew config set key");
-  }
+  const provider = input.provider ?? providerFor(cfg);
   return {
     cwd,
     home,
+    env,
+    key: newOfficeKey(),
     workspace,
     store,
     disk: new FolderWatch(cwd),
@@ -176,9 +194,11 @@ export function createHost(input: {
     model,
     fallbackModel: cfg.fallbackModel,
     cfg,
+    typed: {},
     provider,
     live: !input.provider,
     asksHuman: input.asksHuman ?? !input.provider,
+    jobs: new Set(),
     asks: new Map(),
     grokRun: input.grokRun,
     harnessRun: input.harnessRun ?? input.grokRun,
@@ -186,29 +206,51 @@ export function createHost(input: {
   };
 }
 
-async function withMcpTools<T>(host: Host, fn: (tools: Tool[]) => Promise<T>): Promise<T> {
+/** What a project decides only once the owner agreed. Read again, because the OK can come from a terminal. */
+function takeAgreedConfig(host: Host): void {
+  const { baseUrl, apiKey, defaultPermissionMode } = mergeConfig({ ...host, agreed: true });
+  Object.assign(host.cfg, { baseUrl, apiKey, defaultPermissionMode }, host.typed);
+  if (host.live) host.provider = providerFor(host.cfg);
+}
+
+/** Throws while the project asks for something that the owner has not agreed to (ADR-0078). */
+export function mustBeAgreed(host: Host): void {
+  if (waiting(host).length) throw new HttpError(403, NOT_AGREED);
+  takeAgreedConfig(host);
+}
+
+/** What the owner has just read and agreed to. */
+export function agreeTo(host: Host, ids: string[]) {
+  agree(host, ids);
+  const powers = waiting(host);
+  if (!powers.length) takeAgreedConfig(host);
+  return { powers };
+}
+
+async function withMcpTools<T>(host: Host, job: Job, fn: (tools: Tool[]) => Promise<T>): Promise<T> {
   const mcp = await collectMcpSessions({
     servers: loadMcp(host.cwd).servers,
     cwd: host.cwd,
-    signal: host.run?.abort?.signal,
+    signal: job.stop.signal,
     connect: host.mcpConnect,
   });
   try {
-    return await fn([...host.tools, ...mcp.tools]);
+    return await fn(hidingTools([...host.tools, ...mcp.tools], secretsAt(host)));
   } finally {
     await mcp.close();
   }
 }
 
 export function getMcp(host: Host): McpFile {
-  return loadMcp(host.cwd);
+  return maskMcp(loadMcp(host.cwd));
 }
 
 export function putMcp(host: Host, body: unknown): McpFile {
-  return saveMcp(host.cwd, parseMcpBody(body));
+  return maskMcp(saveMcp(host.cwd, unmaskMcp(parseMcpBody(body), loadMcp(host.cwd))));
 }
 
 export async function listMcpTools(host: Host) {
+  mustBeAgreed(host);
   const mcp = await collectMcpSessions({
     servers: loadMcp(host.cwd).servers,
     cwd: host.cwd,
@@ -260,9 +302,15 @@ function allowedList(host: Host): string[] {
   return [...new Set([host.model, ...MODEL_PRESETS])];
 }
 
-function postedCounts(host: Host): Record<string, number> {
+/** "you", or the id of the other person. */
+function humanName(author: { kind?: string; humanId?: string }, me: Viewer): string {
+  const id = humanIdOf(author);
+  return id === me.id ? "you" : id;
+}
+
+function postedCounts(host: Host, sees: (thread: ThreadRef) => boolean): Record<string, number> {
   const out: Record<string, number> = {};
-  for (const thread of host.store.listThreads()) {
+  for (const thread of host.store.listThreads().filter(sees)) {
     out[`${thread.kind}:${thread.id}`] = host.store
       .read(thread)
       .filter((e) => e.type === "message.posted").length;
@@ -271,20 +319,25 @@ function postedCounts(host: Host): Record<string, number> {
 }
 
 /** The questions nobody has answered yet, so any window can show them, also after a reload. */
-function pendingAsks(host: Host) {
-  return [...host.asks].map(([id, { botId, tool, args, thread }]) => ({
+function pendingAsks(host: Host, sees: (thread: ThreadRef) => boolean) {
+  const { humans } = loadHumans(host.cwd);
+  const open = [...host.asks].filter(([, ask]) => sees(ask.thread));
+  return open.map(([id, { botId, tool, args, thread, job }]) => ({
     id,
     kind: thread.kind,
     threadId: thread.id,
     botId,
     tool,
-    args: tool === "apply_patch" ? { path: args.path } : args,
+    args: visibleArgs(args),
+    /** The invited person whose job it is. */
+    by: humans.find((human) => human.id === job.humanId)?.handle ?? job.humanId,
   }));
 }
 
-export function watchPayload(host: Host) {
-  const snap = snapshot(host);
+export function watchPayload(host: Host, me: Viewer = OWNER) {
+  const snap = roomView(host, me);
   return {
+    ...(me.owner ? { powers: waiting(host).map((power) => power.id) } : {}),
     posted: snap.posted,
     asks: snap.asks.map((ask) => ask.id),
     dms: snap.dms.map((d) => ({ id: d.id, posted: d.posted, lastTs: d.lastTs })),
@@ -331,13 +384,15 @@ export function compactStatus(host: Host, kind: "channel" | "dm", id: string) {
   };
 }
 
+/** What the owner's page starts from: the office, and its settings. */
 export function snapshot(host: Host) {
   return {
-    version: CREW_VERSION,
+    ...roomView(host, OWNER),
+    powers: waiting(host),
+    agreedBefore: agreedBefore(host),
     updateUrl: host.cfg.updateUrl ?? "",
     autoUpdate: host.cfg.autoUpdate !== false,
     model: host.model,
-    keep: HISTORY_KEEP,
     fallbackModel: host.fallbackModel ?? "",
     models: allowedList(host),
     key: host.cfg.apiKey ? maskKey(host.cfg.apiKey) : "",
@@ -352,16 +407,26 @@ export function snapshot(host: Host) {
     providers: loadProviders(host.cwd),
     providerCards: listProviderCards(host.cwd),
     accounts: listAccounts(host.home),
-    mcp: loadMcp(host.cwd),
-    posted: postedCounts(host),
-    asks: pendingAsks(host),
+    mcp: getMcp(host),
+  };
+}
+
+/** The rooms, the people, and the threads that this person may see. All that a guest gets. */
+export function roomView(host: Host, me: Viewer) {
+  const sees = (thread: ThreadRef) => maySee(me, thread);
+  return {
+    version: CREW_VERSION,
+    me,
+    keep: HISTORY_KEEP,
+    posted: postedCounts(host, sees),
+    asks: pendingAsks(host, sees),
     channels: host.workspace.listChannels().map((ch) => ({
       id: ch.id,
       title: ch.title ?? ch.id,
       icon: ch.icon ?? "#",
       leadBotId: ch.leadBotId ?? null,
       memberBotIds: ch.memberBotIds,
-      permissionMode: ch.permissionMode,
+      permissionMode: me.owner ? ch.permissionMode : GUEST_MODE,
       brief: firstLine(ch.context),
     })),
     bots: host.workspace.listBots().map((b) => ({
@@ -381,33 +446,34 @@ export function snapshot(host: Host) {
       const archived = new Set(prefs.archived);
       return host.store
         .listThreads()
-        .filter((t) => t.kind === "dm" && !gone.has(t.id))
+        .filter((t) => t.kind === "dm" && !gone.has(t.id) && sees(t))
         .map((t) => {
           const events = host.store.read(t);
           const last = [...events].reverse().find((e) => e.type === "message.posted");
           const first = events.find((e) => e.type === "message.posted");
           const titled = lastTitled(events);
-          const author = last?.payload.author as { kind?: string; botId?: string } | undefined;
+          const author = last?.payload.author as { kind?: string; botId?: string; humanId?: string } | undefined;
           const parsed = parseDmThreadId(t.id);
+          const mine = isDmOf(me.id, t.id);
           const raw = String(first?.payload.text ?? "").replace(/\s+/g, " ").trim();
           const gist = raw ? (raw.length > 42 ? `${raw.slice(0, 40)}…` : raw) : "New chat";
           const titledName = String(titled?.payload.title ?? "").trim();
           const title = titledName || gist;
           return {
             id: t.id,
-            withHuman: parsed.withHuman,
-            a: parsed.withHuman ? "you" : parsed.left,
+            withHuman: mine,
+            a: mine ? "you" : parsed.left,
             b: parsed.right,
-            peerId: parsed.withHuman ? parsed.right : parsed.pair,
+            peerId: mine ? parsed.right : parsed.pair,
             conv: parsed.conv,
             title,
             description: String(titled?.payload.description ?? ""),
             lastText: String(last?.payload.text ?? ""),
-            lastWho: author?.kind === "human" ? "you" : author?.botId ?? null,
+            lastWho: author?.kind === "human" ? humanName(author, me) : author?.botId ?? null,
             lastTs: last?.ts ?? events[events.length - 1]?.ts ?? "",
             posted: events.filter((e) => e.type === "message.posted").length,
             archived: archived.has(t.id),
-            permissionMode: dmModeOf(prefs, t.id, "auto-accept"),
+            permissionMode: me.owner ? dmModeOf(prefs, t.id, host.cfg.defaultPermissionMode) : GUEST_MODE,
           };
         })
         .sort((x, y) => String(y.lastTs).localeCompare(String(x.lastTs)));
@@ -450,6 +516,7 @@ export function readThread(
   kind: "channel" | "dm",
   id: string,
   flags: { thinking: boolean; verbose: boolean; replay?: boolean },
+  me: Viewer = OWNER,
 ) {
   const events = host.store.read({ kind, id });
   const undone = new Set(events.filter((e) => e.type === "turn.undone").map((e) => e.payload.receiptId));
@@ -460,11 +527,12 @@ export function readThread(
         if (row) return row;
       }
       if (event.type === "message.posted") {
-        const author = event.payload.author as { kind?: string; botId?: string };
+        const author = event.payload.author as { kind?: string; botId?: string; humanId?: string };
+        const human = author?.kind === "human" ? humanName(author, me) : undefined;
         return {
           type: "message" as const,
           ts: event.ts,
-          who: author?.kind === "human" ? "you" : `@${author?.botId ?? "bot"}`,
+          who: human === "you" ? human : `@${human ?? author?.botId ?? "bot"}`,
           botId: author?.botId ?? null,
           text: String(event.payload.text ?? ""),
         };
@@ -551,36 +619,82 @@ export function readThread(
     .filter(Boolean);
 }
 
-function harnessBind(host: Host, botId: string, mode: CrewPermissionMode) {
+function harnessBind(host: Host, job: Job, botId: string, mode: CrewPermissionMode) {
   const bot = host.workspace.getBot(botId);
   const own = Boolean(bot?.harness);
   return bindHarness({
     cwd: host.cwd,
     home: host.home,
+    env: host.env,
     harness: own ? bot?.harness : host.cfg.defaultHarness,
     harnessModel: own ? bot?.harnessModel : host.cfg.defaultHarnessModel,
     account: own ? bot?.harnessAccount : null,
     mode,
     run: host.harnessRun ?? host.grokRun,
-    signal: host.run?.abort?.signal,
+    signal: job.stop.signal,
   });
 }
 
 function waitForHuman(
   host: Host,
+  job: Job,
   thread: ThreadRef,
   botId: string,
   tool: string,
   args: Record<string, unknown>,
   onAsk?: OnAsk,
 ): Promise<AskDecision> {
-  const { run } = host;
-  if (!run) return Promise.resolve("deny");
   const askId = crypto.randomUUID();
   return new Promise((resolve) => {
-    host.asks.set(askId, { botId, tool, args, thread, run, resolve });
-    onAsk?.(botId, tool, args, askId);
+    host.asks.set(askId, { botId, tool, args, thread, job, resolve });
+    onAsk?.(botId, tool, visibleArgs(args), askId);
   });
+}
+
+function askIn(host: Host, job: Job, thread: ThreadRef, onAsk?: OnAsk): AskFn {
+  return async ({ tool, args, botId }) => {
+    if (job.stop.signal.aborted) return "deny";
+    if (!host.asksHuman) return "allow";
+    if (matchesAlways(agreedRules(host), tool, args)) return "allow";
+    return await waitForHuman(host, job, thread, botId ?? "", tool, args, onAsk);
+  };
+}
+
+/** What an invited person starts asks the owner first, whatever the mode of the room (ADR-0082). */
+const GUEST_MODE: PermissionMode = "supervised";
+
+/** Does one job. What happens to it leaves the other jobs alone. */
+async function doJob<T>(host: Host, humanId: string | undefined, work: (job: Job) => Promise<T>): Promise<T> {
+  mustBeAgreed(host);
+  const job: Job = { stop: new AbortController(), humanId };
+  host.jobs.add(job);
+  try {
+    return await work(job);
+  } finally {
+    host.jobs.delete(job);
+  }
+}
+
+/** What the turns of a job get, in a room and in a private chat. */
+function turnsOf(host: Host, job: Job, thread: ThreadRef, tools: Tool[], onAsk?: OnAsk) {
+  return {
+    store: host.store,
+    workspace: host.workspace,
+    provider: host.provider,
+    providerForBot: (botId: string, mode: CrewPermissionMode) => harnessBind(host, job, botId, mode),
+    permissionModeFor: ({ kind, id }: ThreadRef) => (job.humanId ? GUEST_MODE : resolveThreadMode(host, kind, id)),
+    tools,
+    model: host.model,
+    fallbackModel: host.fallbackModel,
+    workspaceRoot: host.cwd,
+    ask: askIn(host, job, thread, onAsk),
+    ...bindReview(host),
+    turnGapMs: 0,
+    rateLimitGapMs: host.live ? 8000 : 0,
+    shouldStop: () => job.stop.signal.aborted,
+    disk: host.disk,
+    ...clock(),
+  };
 }
 
 export async function sayChannel(
@@ -596,66 +710,34 @@ export async function sayChannel(
 ) {
   const channel = host.workspace.getChannel(channelId);
   if (!channel) throw new Error(`unknown channel: ${channelId}`);
-  host.run = { stopped: false, abort: new AbortController() };
-  const crewDir = join(host.cwd, ".crew");
-  const ask: AskFn = async ({ tool, args, botId }) => {
-    if (host.run?.stopped) return "deny";
-    if (!host.asksHuman) return "allow";
-    if (matchesAlways(loadAlways(crewDir), tool, args)) return "allow";
-    return await waitForHuman(host, { kind: "channel", id: channelId }, botId ?? "", tool, args, onAsk);
-  };
-  try {
-    return await withMcpTools(host, (tools) =>
+  const thread: ThreadRef = { kind: "channel", id: channelId };
+  return await doJob(host, humanId, (job) =>
+    withMcpTools(host, job, (tools) =>
       dispatchChannelPost({
-      store: host.store,
-      workspace: host.workspace,
-      provider: host.provider,
-      providerForBot: (botId) =>
-        harnessBind(host, botId, (channel.permissionMode as CrewPermissionMode) || "auto-accept"),
-      permissionModeFor: (thread) => {
-        if (thread.kind === "channel") return channel.permissionMode as PermissionMode;
-        const existed = host.store.read(thread).length > 0;
-        return rememberDmMode(host, thread.id, !existed);
-      },
-      tools,
-      model: host.model,
-      fallbackModel: host.fallbackModel,
-      workspaceRoot: host.cwd,
-      ask,
-      ...bindReview(host),
-      turnGapMs: 0,
-      rateLimitGapMs: host.live ? 8000 : 0,
-      shouldStop: () => {
-        if (host.run?.stopped) host.run.abort?.abort();
-        return Boolean(host.run?.stopped);
-      },
-      onEvent,
-      onStatus,
-      onToolDone,
-      onReceipt,
-      disk: host.disk,
-      channelId,
-      text,
-      humanId,
-      onHumanDm: host.onHumanDm,
-      ...clock(),
-    }),
-    );
-  } finally {
-    host.run = undefined;
-  }
+        ...turnsOf(host, job, thread, tools, onAsk),
+        onEvent,
+        onStatus,
+        onToolDone,
+        onReceipt,
+        channelId,
+        text,
+        humanId,
+        onHumanDm: host.onHumanDm,
+      }),
+    ),
+  );
 }
 
-export function stopRun(host: Host) {
-  if (!host.run) return { stopped: false };
-  host.run.stopped = true;
-  host.run.abort?.abort();
+/** A guest stops only what they started. Without `guestId` it is the owner who asks, and everything stops. */
+export function stopRun(host: Host, guestId?: string) {
+  const jobs = [...host.jobs].filter((job) => !guestId || job.humanId === guestId);
+  for (const job of jobs) job.stop.abort();
   for (const [id, ask] of host.asks) {
-    if (ask.run !== host.run) continue;
+    if (!jobs.includes(ask.job)) continue;
     host.asks.delete(id);
     ask.resolve("deny");
   }
-  return { stopped: true };
+  return { stopped: jobs.length > 0 };
 }
 
 export function resolveAsk(host: Host, decision: string, askId: string) {
@@ -693,7 +775,7 @@ export function addAlways(host: Host, tool: string, args: Record<string, unknown
   }
   const pick =
     kind === "apply_patch"
-      ? { path: String(args.path).trim() }
+      ? { path: shortPath(host.cwd, realPlace(host.cwd, String(args.path).trim())) }
       : { command: String(args.command).trim() };
   return { rules: rememberAlways(join(host.cwd, ".crew"), kind, pick) };
 }
@@ -735,7 +817,7 @@ export function createChannel(
     leadBotId?: string;
     memberBotIds?: string[];
     icon?: string;
-    permissionMode?: string;
+    permissionMode?: PermissionMode;
     context?: string;
     rules?: string;
     folders?: string[];
@@ -746,15 +828,12 @@ export function createChannel(
   const bots = host.workspace.listBots().map((b) => b.id);
   const members = input.memberBotIds?.length ? input.memberBotIds : bots;
   const lead = input.leadBotId && members.includes(input.leadBotId) ? input.leadBotId : members[0];
-  const fallback = host.cfg.defaultPermissionMode ?? "auto-accept";
-  const raw = (input.permissionMode?.trim() || fallback) as PermissionMode;
-  const mode = MODES.has(raw) ? raw : fallback;
   host.workspace.addChannel({
     id,
     title: input.title?.trim() || id,
     leadBotId: lead,
     memberBotIds: members,
-    permissionMode: mode,
+    permissionMode: input.permissionMode ?? host.cfg.defaultPermissionMode ?? "auto-accept",
     icon: input.icon,
     context: input.context,
     rules: input.rules,
@@ -895,57 +974,26 @@ export async function sendDm(
   onToolDone?: (row: { botId: string; name: string; output: string }) => void,
   onReceipt?: (row: { id: string; botId: string } & TurnReceipt) => void,
 ) {
-  const previous = host.run;
-  host.run = { stopped: false, abort: new AbortController() };
   const fromParty = party(from, from === "human" || from === "you" ? humanId : undefined);
   const toParty = party(to, to === "human" || to === "you" ? humanId : undefined);
   const tid = threadId?.trim() || dmThreadId(fromParty, toParty);
-  const existed = host.store.read({ kind: "dm", id: tid }).length > 0;
-  const mode = rememberDmMode(host, tid, !existed);
-  const crewDir = join(host.cwd, ".crew");
-  const ask: AskFn = async ({ tool, args, botId }) => {
-    if (host.run?.stopped) return "deny";
-    if (!host.asksHuman) return "allow";
-    if (matchesAlways(loadAlways(crewDir), tool, args)) return "allow";
-    return await waitForHuman(host, { kind: "dm", id: tid }, botId ?? "", tool, args, onAsk);
-  };
-  let result: Awaited<ReturnType<typeof dispatchDm>>;
-  try {
-    result = await withMcpTools(host, (tools) =>
+  const thread: ThreadRef = { kind: "dm", id: tid };
+  const result = await doJob(host, humanId, (job) => {
+    if (!host.store.read(thread).length) rememberDmMode(host, tid);
+    return withMcpTools(host, job, (tools) =>
       dispatchDm({
-      store: host.store,
-      workspace: host.workspace,
-      provider: host.provider,
-      providerForBot: (botId) => harnessBind(host, botId, mode),
-      tools,
-      model: host.model,
-      fallbackModel: host.fallbackModel,
-      workspaceRoot: host.cwd,
-      ask,
-      ...bindReview(host),
-      turnGapMs: 0,
-      rateLimitGapMs: host.live ? 8000 : 0,
-      permissionModeFor: (thread) =>
-        thread.kind === "dm" ? resolveThreadMode(host, "dm", thread.id) : undefined,
-      shouldStop: () => {
-        if (host.run?.stopped) host.run.abort?.abort();
-        return Boolean(host.run?.stopped);
-      },
-      onEvent,
-      onStatus,
-      onToolDone,
-      onReceipt,
-      disk: host.disk,
-      from: fromParty,
-      to: toParty,
-      text,
-      threadId: threadId || undefined,
-      ...clock(),
-    }),
+        ...turnsOf(host, job, thread, tools, onAsk),
+        onEvent,
+        onStatus,
+        onToolDone,
+        onReceipt,
+        from: fromParty,
+        to: toParty,
+        text,
+        threadId: threadId || undefined,
+      }),
     );
-  } finally {
-    host.run = previous;
-  }
+  });
   if (from === "human") {
     try {
       const parsed = parseDmThreadId(result.threadId);
@@ -975,13 +1023,14 @@ export async function regenerateTitle(host: Host, kind: "channel" | "dm", id: st
   };
 }
 
-export function openDmChat(host: Host, to: string) {
+export function openDmChat(host: Host, to: string, humanId?: string) {
   assertBotId(to);
   if (!host.workspace.getBot(to)) throw new Error(`unknown bot: ${to}`);
+  const human = humanAuthor(humanId);
   const conv = `t${crypto.randomUUID().replace(/-/g, "").slice(0, 8)}`;
   assertSlug(conv);
-  const id = `${dmThreadId({ kind: "human" }, { kind: "bot", botId: to })}__${conv}`;
-  rememberDmMode(host, id, true);
+  const id = `${dmThreadId(human, { kind: "bot", botId: to })}__${conv}`;
+  rememberDmMode(host, id);
   const { nextId, now } = clock();
   host.store.append({
     v: 1,
@@ -991,22 +1040,20 @@ export function openDmChat(host: Host, to: string) {
     type: "dm.opened",
     parent: null,
     payload: {
-      participants: [{ kind: "human" }, { kind: "bot", botId: to }],
+      participants: [human, { kind: "bot", botId: to }],
     },
   });
   return { id };
 }
 
 export function setMode(host: Host, channelId: string, mode: string) {
-  if (!MODES.has(mode as PermissionMode)) {
-    throw new Error("unknown mode");
-  }
+  if (!isPermissionMode(mode)) throw new Error("unknown mode");
   const id = channelId.trim();
   if (host.workspace.getChannel(id)) {
-    host.workspace.setChannelMode(id, mode as PermissionMode);
+    host.workspace.setChannelMode(id, mode);
     return { mode, kind: "channel" as const, id };
   }
-  saveDmPrefs(host.cwd, setDmMode(loadDmPrefs(host.cwd), id, mode as PermissionMode));
+  saveDmPrefs(host.cwd, setDmMode(loadDmPrefs(host.cwd), id, mode));
   return { mode, kind: "dm" as const, id };
 }
 
@@ -1014,7 +1061,7 @@ export function resolveThreadMode(host: Host, kind: "channel" | "dm", id: string
   if (kind === "channel") {
     return (host.workspace.getChannel(id)?.permissionMode as PermissionMode) || "auto-accept";
   }
-  return dmModeOf(loadDmPrefs(host.cwd), id, "auto-accept");
+  return dmModeOf(loadDmPrefs(host.cwd), id, host.cfg.defaultPermissionMode);
 }
 
 async function collectReviewText(
@@ -1055,13 +1102,10 @@ function bindReview(host: Host): { hasReviewer: boolean; review?: ReviewFn } {
   };
 }
 
-function rememberDmMode(host: Host, id: string, isNew: boolean): PermissionMode {
-  const prefs = loadDmPrefs(host.cwd);
-  if (prefs.modes[id]) return prefs.modes[id]!;
-  if (!isNew) return "auto-accept";
-  const next = ensureDmMode(prefs, id, host.cfg.defaultPermissionMode ?? "auto-accept");
-  saveDmPrefs(host.cwd, next);
-  return dmModeOf(next, id, "auto-accept");
+/** A new chat keeps the mode that new chats had when it began. */
+function rememberDmMode(host: Host, id: string): void {
+  const mode = host.cfg.defaultPermissionMode ?? "auto-accept";
+  ownChange(host, () => saveDmPrefs(host.cwd, ensureDmMode(loadDmPrefs(host.cwd), id, mode)));
 }
 
 export function firstLine(context?: string): string {
@@ -1182,11 +1226,9 @@ export async function listCatalog(
 export function setApiKey(host: Host, key: string) {
   const id = key.trim();
   if (!id) throw new Error("key required");
-  host.cfg.apiKey = id;
+  host.cfg.apiKey = host.typed.apiKey = id;
   writeConfigFile(userConfigPath(host.home), { apiKey: id });
-  if (host.live) {
-    host.provider = new OpenAICompatProvider({ apiKey: id, baseUrl: host.cfg.baseUrl });
-  }
+  if (host.live) host.provider = providerFor(host.cfg);
   catalogCache = { at: 0, models: [] };
   return { key: maskKey(id), keySet: true };
 }
@@ -1239,19 +1281,17 @@ export function setModel(
 
 export function setBaseUrl(host: Host, baseUrl: string) {
   const id = baseUrl.trim();
-  host.cfg.baseUrl = id || undefined;
+  host.cfg.baseUrl = host.typed.baseUrl = id || undefined;
   writeConfigFile(projectConfigPath(host.cwd), { baseUrl: id || undefined });
-  if (host.live && host.cfg.apiKey) {
-    host.provider = new OpenAICompatProvider({ apiKey: host.cfg.apiKey, baseUrl: host.cfg.baseUrl });
-  }
+  if (host.live) host.provider = providerFor(host.cfg);
   catalogCache = { at: 0, models: [] };
   return { baseUrl: host.cfg.baseUrl ?? "" };
 }
 
 export function setDefaultPermissionMode(host: Host, mode: string) {
-  if (!MODES.has(mode as PermissionMode)) throw new Error("unknown mode");
-  host.cfg.defaultPermissionMode = mode as PermissionMode;
-  writeConfigFile(projectConfigPath(host.cwd), { defaultPermissionMode: mode as PermissionMode });
+  if (!isPermissionMode(mode)) throw new Error("unknown mode");
+  host.cfg.defaultPermissionMode = mode;
+  writeConfigFile(projectConfigPath(host.cwd), { defaultPermissionMode: mode });
   return { defaultPermissionMode: mode };
 }
 
@@ -1305,11 +1345,13 @@ export function putProviders(host: Host, body: Record<string, unknown>) {
 }
 
 export async function checkProviders(host: Host) {
+  mustBeAgreed(host);
   return { cards: await healthProviders(host.cwd) };
 }
 
 export async function listProviderModels(host: Host) {
-  return listAllProviderModels(host.cwd, allowedList(host), opencodeEnvs(host.home));
+  mustBeAgreed(host);
+  return listAllProviderModels(host.cwd, allowedList(host), opencodeEnvs(host.home, host.env));
 }
 
 export { parseHarness };
@@ -1324,13 +1366,9 @@ function inboxRel(raw: string): string {
   if (!parts.length || parts.some((p) => p === "." || p === "..")) {
     throw new Error("bad path");
   }
-  const safe = parts.map((p) => p.replace(/[^\w.\-]+/g, "_")).filter(Boolean);
-  if (!safe.length) throw new Error("bad path");
-  const rel = join("inbox", ...safe);
-  if (/(^|[\\/])\.env($|\.)/i.test(rel) || rel.toLowerCase().includes(".ssh")) {
-    throw new Error("that path is blocked");
-  }
-  return rel.replace(/\\/g, "/");
+  const rel = ["inbox", ...parts.map((p) => p.replace(/[^\w.\-]+/g, "_"))].join("/");
+  if (isDeniedPath(`/${rel}`)) throw new Error("that path is blocked");
+  return rel.replaceAll("/.", "/_"); // a `.git` in there could start programs
 }
 
 const IMAGE_EXT = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif"]);
@@ -1347,13 +1385,11 @@ export async function attachFiles(
     const rel = inboxRel(String(f.path ?? ""));
     const buf = Buffer.from(String(f.content ?? ""), "base64");
     if (buf.length > ATTACH_MAX) throw new Error(`${rel} is too large`);
-    const abs = resolve(root, rel);
-    const inside = relative(root, abs);
-    if (!inside || inside.startsWith("..") || isAbsolute(inside)) {
-      throw new Error("bad path");
-    }
-    mkdirSync(dirname(abs), { recursive: true });
-    writeFileSync(abs, buf);
+    const place = realPlace(root, rel);
+    const name = relative(root, place).replaceAll("\\", "/");
+    if (name.toLowerCase() !== rel.toLowerCase()) throw new Error(`${rel} is a link`);
+    mkdirSync(dirname(place), { recursive: true });
+    writeFileSync(place, buf);
     paths.push(rel);
   }
   const captions: Record<string, string> = {};

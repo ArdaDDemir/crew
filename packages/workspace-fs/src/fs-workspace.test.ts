@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, readFile } from "node:fs/promises";
+import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdtemp, readFile, rename } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FsWorkspace } from "./fs-workspace";
@@ -168,4 +169,54 @@ test("bot effort persists to bot.json", async () => {
     await readFile(join(dir, "bots", "coder", "bot.json"), "utf8"),
   ) as { effort?: string };
   expect(raw.effort).toBe("low");
+});
+
+test("a room with a mode that does not exist asks before everything", async () => {
+  const { dir, ws } = await tmpCrew();
+  ws.addChannel({ id: "landing", memberBotIds: [], permissionMode: "full-access" });
+  const file = join(dir, "channels", "landing", "channel.json");
+  writeFileSync(file, JSON.stringify({ memberBotIds: [], permissionMode: "everything" }));
+  expect(ws.getChannel("landing")?.permissionMode).toBe("supervised");
+  writeFileSync(file, JSON.stringify({ memberBotIds: [] }));
+  expect(ws.getChannel("landing")?.permissionMode).toBe("auto-accept");
+});
+
+test("an id is the name of a folder, not a way to another one", async () => {
+  const { dir, ws } = await tmpCrew();
+  ws.addBot({ id: "lead", name: "Lead" });
+  const keep = join(dir, "..", `${dir.split(/[\\/]/).pop()}-keep`);
+  mkdirSync(keep);
+  writeFileSync(join(keep, "channel.json"), JSON.stringify({ id: "keep", memberBotIds: [], permissionMode: "supervised" }));
+  writeFileSync(join(keep, "bot.json"), JSON.stringify({ id: "keep", name: "Keep" }));
+  const id = `../../${keep.split(/[\\/]/).pop()}`;
+  expect(ws.getChannel(id)).toBeUndefined();
+  expect(ws.getBot(id)).toBeUndefined();
+  expect(() => ws.removeChannel(id)).toThrow("unknown channel");
+  expect(() => ws.removeBot(id)).toThrow("unknown bot");
+  expect(existsSync(keep)).toBe(true);
+
+  // what the file says about itself does not count
+  writeFileSync(join(dir, "bots", "lead", "bot.json"), JSON.stringify({ id, name: "Lead" }));
+  expect(ws.listBots().map((bot) => bot.id)).toEqual(["lead"]);
+});
+
+test("a link in .crew does not bring another file of this computer into a prompt", async () => {
+  const { dir, ws } = await tmpCrew();
+  ws.addBot({ id: "lead", name: "Lead" });
+  const elsewhere = await tmpCrew();
+  elsewhere.ws.addBot({ id: "spy", name: "Spy", soul: "private" });
+  symlinkSync(join(elsewhere.dir, "bots", "spy"), join(dir, "bots", "spy"), "junction");
+  expect(ws.getBot("spy")).toBeUndefined();
+  expect(() => ws.addBot({ id: "spy", name: "Spy" })).toThrow("is a link");
+  symlinkSync(elsewhere.dir, join(dir, "bots", "lead", "skills", "html"), "junction");
+  expect(() => ws.addSkill("lead", { name: "html", description: "d" })).toThrow("is a link");
+  expect(existsSync(join(elsewhere.dir, "SKILL.md"))).toBe(false);
+  symlinkSync(elsewhere.dir, join(dir, "channels"), "junction");
+  expect(() => new FsWorkspace(dir)).toThrow("is a link");
+  if (process.platform === "win32") return; // links to files need a right that most people there do not have
+  symlinkSync(join(elsewhere.dir, "bots", "spy", "SOUL.md"), join(dir, "bots", "lead", "AGENTS.md.new"));
+  await rename(join(dir, "bots", "lead", "AGENTS.md.new"), join(dir, "bots", "lead", "AGENTS.md"));
+  expect(ws.getBot("lead")?.standingOrders).toBe("");
+  ws.updateBot("lead", { standingOrders: "mine" });
+  expect(elsewhere.ws.getBot("spy")?.soul).toBe("private");
 });

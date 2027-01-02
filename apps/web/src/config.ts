@@ -1,6 +1,8 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { isPermissionMode, type PermissionMode } from "@crew/core";
+import { writeJson } from "./json-file";
 import { asUpdateUrl } from "./update";
 
 export type CrewConfig = {
@@ -9,7 +11,7 @@ export type CrewConfig = {
   fallbackModel?: string;
   allowedModels?: string[];
   baseUrl?: string;
-  defaultPermissionMode?: "supervised" | "auto-accept" | "auto" | "full-access";
+  defaultPermissionMode?: PermissionMode;
   autoCompact?: boolean;
   reviewerModel?: string;
   defaultHarness?: string | null;
@@ -29,7 +31,7 @@ export function projectConfigPath(cwd: string): string {
 export function readConfigFile(path: string): CrewConfig {
   if (!existsSync(path)) return {};
   try {
-    return JSON.parse(readFileSync(path, "utf8")) as CrewConfig;
+    return (JSON.parse(readFileSync(path, "utf8")) as CrewConfig | null) ?? {};
   } catch {
     return {};
   }
@@ -39,9 +41,14 @@ export function mergeConfig(input: {
   cwd: string;
   home: string;
   env: NodeJS.ProcessEnv;
+  /** False leaves out what a project may not decide before the owner agreed: where messages go, and the mode (ADR-0078). */
+  agreed: boolean;
 }): CrewConfig {
   const user = readConfigFile(userConfigPath(input.home));
   const project = readConfigFile(projectConfigPath(input.cwd));
+  if (!input.agreed) {
+    for (const field of ["baseUrl", "apiKey", "defaultPermissionMode"] as const) delete project[field];
+  }
   return {
     ...user,
     ...project,
@@ -55,9 +62,7 @@ export function mergeConfig(input: {
     allowedModels: project.allowedModels ?? user.allowedModels,
     baseUrl: input.env.CREW_BASE_URL || project.baseUrl || user.baseUrl,
     defaultPermissionMode:
-      asMode(project.defaultPermissionMode) ||
-      asMode(user.defaultPermissionMode) ||
-      "auto-accept",
+      [project.defaultPermissionMode, user.defaultPermissionMode].find(isPermissionMode) ?? "auto-accept",
     autoCompact: project.autoCompact ?? user.autoCompact ?? true,
     reviewerModel: (project.reviewerModel || user.reviewerModel || "").trim(),
     defaultHarness: (project.defaultHarness || user.defaultHarness || "") || null,
@@ -67,18 +72,9 @@ export function mergeConfig(input: {
   };
 }
 
-function asMode(
-  raw: unknown,
-): "supervised" | "auto-accept" | "auto" | "full-access" | undefined {
-  if (raw === "supervised" || raw === "auto-accept" || raw === "auto" || raw === "full-access") {
-    return raw;
-  }
-  return undefined;
-}
-
 export function maskKey(key: string | undefined): string {
   if (!key) return "(not set)";
-  if (key.length < 8) return "****";
+  if (key.length < 16) return "****"; // its ends would be half of it
   return `${key.slice(0, 4)}…${key.slice(-4)}`;
 }
 
@@ -89,7 +85,6 @@ export function defaultHome(): string {
 export function writeConfigFile(path: string, patch: CrewConfig): CrewConfig {
   const current = readConfigFile(path);
   const next = { ...current, ...patch };
-  mkdirSync(join(path, ".."), { recursive: true });
-  writeFileSync(path, `${JSON.stringify(next, null, 2)}\n`);
+  writeJson(path, next);
   return next;
 }

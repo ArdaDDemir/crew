@@ -4,8 +4,9 @@ import { api } from "./office/api.js";
 import { fillAppTop } from "./office/desktop.js";
 import { decorateChrome } from "./office/dom.js";
 import { wireDrag, wireRailPull, wireSplitHandle } from "./office/drag.js";
-import { bindWhoChip } from "./office/invites.js";
+import { paintWhoChip } from "./office/invites.js";
 import { refreshLooks } from "./office/looks.js";
+import { isGuest } from "./office/people.js";
 import { openOnboarding } from "./office/onboarding.js";
 import { wirePane } from "./office/pane-wiring.js";
 import { applyDesk, markActivePane, paneOpen, restoreSplit } from "./office/panes.js";
@@ -13,6 +14,7 @@ import { renderRail } from "./office/rail.js";
 import { syncRunButton } from "./office/run.js";
 import { bindPane, state } from "./office/state.js";
 import { paintEmptyWorkspace } from "./office/thread.js";
+import { askTrust } from "./office/trust.js";
 import { addMessage } from "./office/turns.js";
 import { checkForUpdateQuietly } from "./office/updates.js";
 import { startWatch } from "./office/watch.js";
@@ -43,8 +45,8 @@ document.addEventListener(
 );
 
 async function boot() {
-  bindWhoChip();
   state.bootstrap = await (await api("/api/bootstrap")).json();
+  paintWhoChip();
   await refreshLooks();
   fillAppTop();
   applyDesk();
@@ -53,11 +55,12 @@ async function boot() {
   if (first) await paneOpen(0, "channel", first.id);
   else {
     paintEmptyWorkspace();
-    openOnboarding();
+    if (!isGuest()) openOnboarding();
   }
   await restoreSplit();
+  askTrust();
   startWatch();
-  void checkForUpdateQuietly();
+  if (!isGuest()) void checkForUpdateQuietly();
 }
 
 decorateChrome();

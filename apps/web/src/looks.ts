@@ -1,5 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { writeJson } from "./json-file";
 
 export const SKIN = ["light", "mid", "dark"] as const;
 export const HAIR = ["short", "ponytail", "buzz", "curly", "none"] as const;
@@ -61,9 +62,7 @@ export function loadLooks(cwd: string): LooksFile {
 
 export function saveLooks(cwd: string, file: LooksFile): LooksFile {
   const next = parseLooks(file);
-  const path = looksPath(cwd);
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, `${JSON.stringify(next, null, 2)}\n`, "utf8");
+  writeJson(looksPath(cwd), next);
   return next;
 }
 

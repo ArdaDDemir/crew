@@ -14,7 +14,7 @@ import { setRailOpen } from "./rail.js";
 import { startReplay } from "./replay.js";
 import { applySearch, nearBottom, scrollThread } from "./scroll.js";
 import { els, paneRoot, state } from "./state.js";
-import { parseDm } from "./people.js";
+import { dmWith, isGuest, parseDm } from "./people.js";
 import { regenerateTitle, setDraftPlaceholder } from "./thread.js";
 import { addMessage } from "./turns.js";
 
@@ -62,6 +62,7 @@ export function wirePane(i) {
   });
   r.querySelector(".room-brief")?.addEventListener("click", () => {
     activatePane(i);
+    if (isGuest()) return; // the sheets are for changing things
     if (state.kind === "channel") openChannelSettings();
     else openBotSettings(parseDm(state.id).b);
   });
@@ -82,7 +83,7 @@ export function wirePane(i) {
     if (!ping) return;
     const id = ping.dataset.id;
     if (!id || id === "everyone" || id === "you") return;
-    paneOpen(state.activePane, "dm", `human__${id}`);
+    paneOpen(state.activePane, "dm", dmWith(id));
   });
   r.querySelector(".log")?.addEventListener("contextmenu", onLogContextMenu);
   r.querySelector(".draft")?.addEventListener("input", () => {

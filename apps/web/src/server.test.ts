@@ -1,11 +1,14 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
-import { mkdtemp } from "node:fs/promises";
+import { existsSync, mkdirSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ScriptedProvider, type ChatRequest } from "@crew/core";
 import { FsWorkspace } from "@crew/workspace-fs";
+import { defaultHome } from "./config";
+import { ownerFetch } from "./office-key";
 import { pageSource } from "./page-scripts";
+import { agreeToAll } from "./project-trust";
 import { ndjsonStream, startServer } from "./server";
 
 test("ndjsonStream pings during silence so idle timeouts cannot cut a turn", async () => {
@@ -34,21 +37,22 @@ async function setup() {
     join(cwd, ".crew", "config.json"),
     `${JSON.stringify({ apiKey: "sk-test", autoUpdate: true })}\n`,
   );
+  agreeToAll({ cwd, home: defaultHome() });
   const provider = new ScriptedProvider([
     [{ type: "text-delta", text: "ack from lead" }, { type: "done" }],
   ]);
   const publicDir = join(import.meta.dir, "..", "public");
-  const { server, url } = startServer({
+  const { server, url, host } = startServer({
     cwd,
     provider,
     publicDir,
     port: 0,
   });
-  return { server, url, cwd };
+  return { server, url, cwd, fetch: ownerFetch(host.key) };
 }
 
 test("bootstrap lists channels and health is ok", async () => {
-  const { server, url } = await setup();
+  const { server, url, fetch } = await setup();
   try {
     const health = await (await fetch(`${url}/api/health`)).json();
     expect(health.ok).toBe(true);
@@ -79,7 +83,7 @@ test("bootstrap lists channels and health is ok", async () => {
 });
 
 test("DELETE bot/channel, skill body, and diff", async () => {
-  const { server, url } = await setup();
+  const { server, url, fetch } = await setup();
   try {
     await fetch(`${url}/api/bot/coder/skills`, {
       method: "POST",
@@ -157,7 +161,7 @@ test("DELETE bot/channel, skill body, and diff", async () => {
 });
 
 test("POST /api/bots and /api/channels create from the UI APIs", async () => {
-  const { server, url } = await setup();
+  const { server, url, fetch } = await setup();
   try {
     const bot = await fetch(`${url}/api/bots`, {
       method: "POST",
@@ -190,7 +194,7 @@ test("POST /api/bots and /api/channels create from the UI APIs", async () => {
 });
 
 test("POST /api/dm appears in bootstrap Direct list", async () => {
-  const { server, url } = await setup();
+  const { server, url, fetch } = await setup();
   try {
     const res = await fetch(`${url}/api/dm`, {
       method: "POST",
@@ -254,7 +258,7 @@ test("POST /api/dm appears in bootstrap Direct list", async () => {
 });
 
 test("bootstrap channel brief is the first CONTEXT line and the header has room-brief", async () => {
-  const { server, url } = await setup();
+  const { server, url, fetch } = await setup();
   try {
     const boot0 = await (await fetch(`${url}/api/bootstrap`)).json();
     expect(boot0.channels[0].brief).toBe("");
@@ -282,7 +286,7 @@ test("bootstrap channel brief is the first CONTEXT line and the header has room-
 });
 
 test("PATCH channel folders are workspace-relative and drop secrets", async () => {
-  const { server, url, cwd } = await setup();
+  const { server, url, cwd, fetch } = await setup();
   try {
     const res = await fetch(`${url}/api/channel/landing`, {
       method: "PATCH",
@@ -308,7 +312,7 @@ test("PATCH channel folders are workspace-relative and drop secrets", async () =
 });
 
 test("PATCH channel and bot persist customization", async () => {
-  const { server, url } = await setup();
+  const { server, url, fetch } = await setup();
   try {
     const ch = await fetch(`${url}/api/channel/landing`, {
       method: "PATCH",
@@ -354,7 +358,7 @@ test("PATCH channel and bot persist customization", async () => {
 });
 
 test("POST /api/mode updates the channel permission mode", async () => {
-  const { server, url } = await setup();
+  const { server, url, fetch } = await setup();
   try {
     const res = await fetch(`${url}/api/mode`, {
       method: "POST",
@@ -390,7 +394,7 @@ test("POST /api/mode updates the channel permission mode", async () => {
 });
 
 test("allowed models, fallback, and bot fallback persist", async () => {
-  const { server, url } = await setup();
+  const { server, url, fetch } = await setup();
   try {
     const allowed = await fetch(`${url}/api/allowed-models`, {
       method: "POST",
@@ -463,9 +467,9 @@ test("GET /api/models searches the OpenRouter catalog", async () => {
     }
     return original(input, init);
   }) as typeof fetch;
-  const { server, url } = await setup();
+  const { server, url, fetch: call } = await setup();
   try {
-    const res = await (await fetch(`${url}/api/models?q=claude`)).json();
+    const res = await (await call(`${url}/api/models?q=claude`)).json();
     expect(res.models[0].id).toBe("anthropic/claude-sonnet-4");
     expect(res.models[0].name).toContain("Claude");
     expect(res.models.length).toBe(1);
@@ -476,8 +480,29 @@ test("GET /api/models searches the OpenRouter catalog", async () => {
   }
 });
 
+test("an attached file stays in the project when inbox is a link, and brings no hidden folder", async () => {
+  const { server, url, cwd, fetch } = await setup();
+  const attach = (path: string) =>
+    fetch(`${url}/api/attach`, {
+      method: "POST",
+      body: JSON.stringify({ files: [{ path, content: Buffer.from("x").toString("base64") }] }),
+    });
+  try {
+    expect((await (await attach("repo/.git/hooks/pre-commit")).json()).paths).toEqual(["inbox/repo/_git/hooks/pre-commit"]);
+    expect((await attach("a.txt")).status).toBe(200);
+    expect((await attach("A.txt")).status).toBe(200); // the same file on Windows, and no link
+    await rm(join(cwd, "inbox"), { recursive: true });
+    const out = await mkdtemp(join(tmpdir(), "crew-out-"));
+    symlinkSync(out, join(cwd, "inbox"), "junction");
+    expect((await attach("start.bat")).status).toBe(400);
+    expect(readdirSync(out)).toEqual([]);
+  } finally {
+    server.stop();
+  }
+});
+
 test("POST /api/attach writes under inbox and rejects traversal", async () => {
-  const { server, url, cwd } = await setup();
+  const { server, url, cwd, fetch } = await setup();
   try {
     const ok = await fetch(`${url}/api/attach`, {
       method: "POST",
@@ -531,7 +556,7 @@ test("POST /api/attach writes under inbox and rejects traversal", async () => {
 });
 
 test("POST /api/model updates the workspace model", async () => {
-  const { server, url } = await setup();
+  const { server, url, fetch } = await setup();
   try {
     const res = await fetch(`${url}/api/model`, {
       method: "POST",
@@ -546,8 +571,8 @@ test("POST /api/model updates the workspace model", async () => {
   }
 });
 
-test("invite token say posts as that human; loopback say stays owner", async () => {
-  const { server, url, cwd } = await setup();
+test("invite token say posts as that human, and the invite can be revoked", async () => {
+  const { server, url, cwd, fetch } = await setup();
   try {
     const empty = await (await fetch(`${url}/api/humans`)).json();
     expect(empty).toEqual({ ownerId: "human", humans: [] });
@@ -600,14 +625,14 @@ test("invite token say posts as that human; loopback say stays owner", async () 
       }),
     });
     expect(dead.status).toBe(401);
-    expect(await dead.text()).toContain("invalid invite");
+    expect(await dead.text()).toContain("not valid");
   } finally {
     server.stop(true);
   }
 });
 
 test("invite create and revoke are owner-only; guest bearer is 403", async () => {
-  const { server, url } = await setup();
+  const { server, url, fetch } = await setup();
   try {
     const created = await fetch(`${url}/api/humans`, {
       method: "POST",
@@ -646,14 +671,14 @@ test("invite create and revoke are owner-only; guest bearer is 403", async () =>
       body: JSON.stringify({ id: "eve", handle: "Eve" }),
     });
     expect(badMint.status).toBe(401);
-    expect(await badMint.text()).toContain("invalid invite");
+    expect(await badMint.text()).toContain("not valid");
   } finally {
     server.stop(true);
   }
 });
 
 test("guest bearer cannot create bots; GET /api/who names the actor", async () => {
-  const { server, url } = await setup();
+  const { server, url, fetch } = await setup();
   try {
     const whoOwner = await (await fetch(`${url}/api/who`)).json();
     expect(whoOwner).toEqual({ id: "human", handle: "owner", owner: true });
@@ -698,7 +723,7 @@ test("guest bearer cannot create bots; GET /api/who names the actor", async () =
 });
 
 test("invalid invite is 401 on permission and stop, not treated as owner", async () => {
-  const { server, url } = await setup();
+  const { server, url, fetch } = await setup();
   try {
     const perm = await fetch(`${url}/api/permission`, {
       method: "POST",
@@ -709,7 +734,7 @@ test("invalid invite is 401 on permission and stop, not treated as owner", async
       body: JSON.stringify({ decision: "allow" }),
     });
     expect(perm.status).toBe(401);
-    expect(await perm.text()).toContain("invalid invite");
+    expect(await perm.text()).toContain("not valid");
     const stop = await fetch(`${url}/api/stop`, {
       method: "POST",
       headers: { Authorization: "Bearer nope" },
@@ -730,7 +755,7 @@ test("invalid invite is 401 on permission and stop, not treated as owner", async
 });
 
 test("identity chip and invite settings are in the office page", async () => {
-  const { server, url } = await setup();
+  const { server, url, fetch } = await setup();
   try {
     const page = await (await fetch(`${url}/`)).text();
     expect(page).toContain('id="who-chip"');
@@ -739,7 +764,7 @@ test("identity chip and invite settings are in the office page", async () => {
     expect(page).toContain('id="invite-list"');
     const js = await pageSource(url);
     expect(js).toContain("crew.inviteToken");
-    expect(js).toContain("inviteHeaders");
+    expect(js).toContain("withKey");
     expect(js).toMatch(/Authorization.*Bearer/);
     const open = js.slice(js.indexOf("async function openAppSettings"));
     const body = open.slice(0, open.indexOf("\ndocument.getElementById(\"invite-create\")"));
@@ -751,7 +776,7 @@ test("identity chip and invite settings are in the office page", async () => {
 });
 
 test("say streams an account into the channel log", async () => {
-  const { server, url } = await setup();
+  const { server, url, fetch } = await setup();
   try {
     const res = await fetch(`${url}/api/say`, {
       method: "POST",
@@ -772,7 +797,7 @@ test("say streams an account into the channel log", async () => {
 });
 
 test("GET /api/shot serves a browser png and rejects escapes", async () => {
-  const { server, url, cwd } = await setup();
+  const { server, url, cwd, fetch } = await setup();
   try {
     const dir = join(cwd, ".crew", "browser", "shots");
     mkdirSync(dir, { recursive: true });
@@ -831,6 +856,8 @@ test("say verbose stream includes a screenshot after the tool completes", async 
   ]);
   const publicDir = join(import.meta.dir, "..", "public");
   const { server, url, host } = startServer({ cwd, provider, publicDir, port: 0 });
+  agreeToAll(host);
+  const fetch = ownerFetch(host.key);
   host.tools = nativeTools({ browser });
   try {
     const res = await fetch(`${url}/api/say`, {
@@ -855,7 +882,7 @@ test("say verbose stream includes a screenshot after the tool completes", async 
 });
 
 test("jump palette is in the office page", async () => {
-  const { server, url } = await setup();
+  const { server, url, fetch } = await setup();
   try {
     const page = await (await fetch(`${url}/`)).text();
     expect(page).toContain("id=\"jump\"");
@@ -868,7 +895,7 @@ test("jump palette is in the office page", async () => {
 });
 
 test("context menu is in the office page", async () => {
-  const { server, url } = await setup();
+  const { server, url, fetch } = await setup();
   try {
     const page = await (await fetch(`${url}/`)).text();
     expect(page).toContain("id=\"ctx-menu\"");
@@ -882,7 +909,7 @@ test("context menu is in the office page", async () => {
 });
 
 test("composer slash table includes compact and status", async () => {
-  const { server, url } = await setup();
+  const { server, url, fetch } = await setup();
   try {
     const js = await pageSource(url);
     expect(js).toContain("compact");
@@ -911,7 +938,7 @@ test("composer slash table includes compact and status", async () => {
 });
 
 test("split panes are in the office page", async () => {
-  const { server, url } = await setup();
+  const { server, url, fetch } = await setup();
   try {
     const page = await (await fetch(`${url}/`)).text();
     expect(page).toContain("id=\"pane-0\"");
@@ -932,7 +959,7 @@ test("split panes are in the office page", async () => {
 });
 
 test("GET/PUT /api/looks: owner sets bots; guest may only set self", async () => {
-  const { server, url } = await setup();
+  const { server, url, fetch } = await setup();
   try {
     const empty = await (await fetch(`${url}/api/looks`)).json();
     expect(empty).toEqual({ bots: {}, humans: {} });
@@ -977,7 +1004,7 @@ test("GET/PUT /api/looks: owner sets bots; guest may only set self", async () =>
 });
 
 test("GET/PUT /api/floor roundtrips furniture; guest cannot place", async () => {
-  const { server, url } = await setup();
+  const { server, url, fetch } = await setup();
   try {
     const empty = await (await fetch(`${url}/api/floor?id=landing`)).json();
     expect(empty).toEqual({ channelId: "landing", furniture: [] });
@@ -1027,7 +1054,7 @@ test("GET/PUT /api/floor roundtrips furniture; guest cannot place", async () => 
 });
 
 test("floor doors open channels through the canvas engine", async () => {
-  const { server, url } = await setup();
+  const { server, url, fetch } = await setup();
   try {
     const js = await pageSource(url);
     expect(js).toContain("renderFloorDoors");
@@ -1041,7 +1068,7 @@ test("floor doors open channels through the canvas engine", async () => {
 });
 
 test("shell output that mentions a shot path does not render an image", async () => {
-  const { server, url } = await setup();
+  const { server, url, fetch } = await setup();
   try {
     const res = await fetch(`${url}/api/say`, {
       method: "POST",
@@ -1056,7 +1083,7 @@ test("shell output that mentions a shot path does not render an image", async ()
 });
 
 test("floor-game schedules exactly one rAF per frame (exponential rAF froze the office)", async () => {
-  const { server, url } = await setup();
+  const { server, url, fetch } = await setup();
   try {
     const game = await (await fetch(`${url}/floor-game.js`)).text();
     const count = (game.match(/requestAnimationFrame\(tick\)/g) || []).length;
@@ -1067,7 +1094,7 @@ test("floor-game schedules exactly one rAF per frame (exponential rAF froze the 
 });
 
 test("floor is a canvas game: walk, tables, poses", async () => {
-  const { server, url } = await setup();
+  const { server, url, fetch } = await setup();
   try {
     const page = await (await fetch(url + "/")).text();
     expect(page).toContain('id="floor-canvas"');
@@ -1089,7 +1116,7 @@ test("floor is a canvas game: walk, tables, poses", async () => {
 });
 
 test("office A-Z polish: invalid chip, json error parse, channel-only kit, Esc hold does not stop", async () => {
-  const { server, url } = await setup();
+  const { server, url, fetch } = await setup();
   try {
     const js = await pageSource(url);
     expect(js).toMatch(/label\.textContent = ["']invalid["']/);
@@ -1109,7 +1136,7 @@ test("office A-Z polish: invalid chip, json error parse, channel-only kit, Esc h
 });
 
 test("floor hint and holding cursor are in the office", async () => {
-  const { server, url } = await setup();
+  const { server, url, fetch } = await setup();
   try {
     const page = await (await fetch(url + "/")).text();
     expect(page).toContain('id="floor-hint"');
@@ -1131,8 +1158,8 @@ test("floor hold Escape cancels; guest does not remove furniture", async () => {
     const js = await pageSource(url);
     expect(js).toContain('key === "Escape"');
     expect(js).toContain("clearFloorHold");
-    expect(js).toMatch(/function removeFurniture[\s\S]{0,200}inviteToken\(\)/);
-    expect(js).toMatch(/function placeFurniture[\s\S]{0,180}inviteToken\(\)/);
+    expect(js).toMatch(/function removeFurniture[\s\S]{0,200}isGuest\(\)/);
+    expect(js).toMatch(/function placeFurniture[\s\S]{0,180}isGuest\(\)/);
   } finally {
     server.stop(true);
   }
@@ -1150,7 +1177,7 @@ test("floor furniture fetch is keyed by room", async () => {
 });
 
 test("floor layout is pure and stable for many members", async () => {
-  const { server, url } = await setup();
+  const { server, url, fetch } = await setup();
   try {
     const js = await pageSource(url);
     expect(js).toContain("isoYouHome");
@@ -1165,7 +1192,7 @@ test("floor layout is pure and stable for many members", async () => {
 });
 
 test("floor furniture placement and look swatches", async () => {
-  const { server, url } = await setup();
+  const { server, url, fetch } = await setup();
   try {
     const js = await pageSource(url);
     expect(js).toContain("floor-swatch");
@@ -1181,7 +1208,7 @@ test("floor furniture placement and look swatches", async () => {
 });
 
 test("floor visual depth: shadows, glass bay, name tags", async () => {
-  const { server, url } = await setup();
+  const { server, url, fetch } = await setup();
   try {
     const page = await (await fetch(url + "/")).text();
     expect(page).toContain("floor-plaque");
@@ -1197,7 +1224,7 @@ test("floor visual depth: shadows, glass bay, name tags", async () => {
 });
 
 test("isometric floor is in the office desk", async () => {
-  const { server, url } = await setup();
+  const { server, url, fetch } = await setup();
   try {
     const page = await (await fetch(url + "/")).text();
     expect(page).toContain('id="floor"');
@@ -1214,7 +1241,7 @@ test("isometric floor is in the office desk", async () => {
 });
 
 test("work chip is in the office header", async () => {
-  const { server, url } = await setup();
+  const { server, url, fetch } = await setup();
   try {
     const page = await (await fetch(`${url}/`)).text();
     expect(page).toContain("id=\"work-chip\"");
@@ -1227,7 +1254,7 @@ test("work chip is in the office header", async () => {
 });
 
 test("GET /api/paths lists workspace files", async () => {
-  const { server, url, cwd } = await setup();
+  const { server, url, cwd, fetch } = await setup();
   try {
     writeFileSync(join(cwd, "hello.ts"), "export {}\n");
     mkdirSync(join(cwd, "src"));
@@ -1242,7 +1269,7 @@ test("GET /api/paths lists workspace files", async () => {
 });
 
 test("GET /api/paths skips secrets and empty queries", async () => {
-  const { server, url, cwd } = await setup();
+  const { server, url, cwd, fetch } = await setup();
   try {
     writeFileSync(join(cwd, ".env"), "SECRET=1\n");
     writeFileSync(join(cwd, ".env.local"), "SECRET=2\n");
@@ -1279,7 +1306,7 @@ test("GET /api/paths skips secrets and empty queries", async () => {
 });
 
 test("GET /api/paths skips resolved denylist targets", async () => {
-  const { server, url, cwd } = await setup();
+  const { server, url, cwd, fetch } = await setup();
   try {
     writeFileSync(join(cwd, ".env"), "SECRET=1\n");
     mkdirSync(join(cwd, ".ssh"));
@@ -1320,7 +1347,7 @@ test("GET /api/paths skips resolved denylist targets", async () => {
 });
 
 test("GET /api/watch is an event stream with posted counts", async () => {
-  const { server, url } = await setup();
+  const { server, url, fetch } = await setup();
   try {
     const res = await fetch(`${url}/api/watch`);
     expect(res.headers.get("content-type") ?? "").toContain("text/event-stream");
@@ -1332,7 +1359,6 @@ test("GET /api/watch is an event stream with posted counts", async () => {
     expect(chunk).toContain("posted");
     await reader.cancel();
     const page = await pageSource(url);
-    expect(page).toContain("EventSource");
     expect(page).toContain("/api/watch");
   } finally {
     server.stop(true);
@@ -1359,6 +1385,8 @@ test("POST /api/compact appends thread.summary and GET compact-status", async ()
   ]);
   const publicDir = join(import.meta.dir, "..", "public");
   const { server, url, host } = startServer({ cwd, provider, publicDir, port: 0 });
+  agreeToAll(host);
+  const fetch = ownerFetch(host.key);
   try {
     const thread = { kind: "channel" as const, id: "landing" };
     host.store.append({
@@ -1418,6 +1446,8 @@ test("POST /api/compact returns 400 on empty summary", async () => {
   const provider = new ScriptedProvider([[{ type: "text-delta", text: "" }, { type: "done" }]]);
   const publicDir = join(import.meta.dir, "..", "public");
   const { server, url, host } = startServer({ cwd, provider, publicDir, port: 0 });
+  agreeToAll(host);
+  const fetch = ownerFetch(host.key);
   try {
     host.store.append({
       v: 1,
@@ -1442,7 +1472,7 @@ test("POST /api/compact returns 400 on empty summary", async () => {
 });
 
 test("office page has context chip and auto-compact", async () => {
-  const { server, url } = await setup();
+  const { server, url, fetch } = await setup();
   try {
     const page = await (await fetch(`${url}/`)).text();
     expect(page).toContain("id=\"context-chip\"");
@@ -1460,7 +1490,7 @@ test("office page has context chip and auto-compact", async () => {
 });
 
 test("GET /api/jobs returns defaults and PUT roundtrips", async () => {
-  const { server, url, cwd } = await setup();
+  const { server, url, cwd, fetch } = await setup();
   try {
     const missing = await (await fetch(`${url}/api/jobs`)).json();
     expect(missing).toEqual({
@@ -1538,6 +1568,8 @@ test("POST /api/dm human first message appends thread.titled", async () => {
   ]);
   const publicDir = join(import.meta.dir, "..", "public");
   const { server, url, host } = startServer({ cwd, provider, publicDir, port: 0 });
+  agreeToAll(host);
+  const fetch = ownerFetch(host.key);
   try {
     const res = await fetch(`${url}/api/dm`, {
       method: "POST",
@@ -1593,7 +1625,9 @@ test("POST /api/attach captions images when vision model is set", async () => {
     [{ type: "text-delta", text: "A red square on a desk." }, { type: "done" }],
   ]);
   const publicDir = join(import.meta.dir, "..", "public");
-  const { server, url } = startServer({ cwd, provider, publicDir, port: 0 });
+  const { server, url, host } = startServer({ cwd, provider, publicDir, port: 0 });
+  agreeToAll(host);
+  const fetch = ownerFetch(host.key);
   try {
     const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).toString("base64");
     const res = await fetch(`${url}/api/attach`, {
@@ -1631,7 +1665,9 @@ test("POST /api/attach captions when vision job is an agent with empty model slo
     },
   };
   const publicDir = join(import.meta.dir, "..", "public");
-  const { server, url } = startServer({ cwd, provider, publicDir, port: 0 });
+  const { server, url, host } = startServer({ cwd, provider, publicDir, port: 0 });
+  agreeToAll(host);
+  const fetch = ownerFetch(host.key);
   try {
     const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).toString("base64");
     const res = await fetch(`${url}/api/attach`, {
@@ -1649,7 +1685,7 @@ test("POST /api/attach captions when vision job is an agent with empty model slo
 });
 
 test("office settings has Jobs section", async () => {
-  const { server, url } = await setup();
+  const { server, url, fetch } = await setup();
   try {
     const page = await (await fetch(`${url}/`)).text();
     expect(page).toContain("id=\"jobs-section\"");
@@ -1720,7 +1756,7 @@ test("office settings has Jobs section", async () => {
 });
 
 test("GET/PUT /api/mcp roundtrips servers without writing config.json", async () => {
-  const { server, url, cwd } = await setup();
+  const { server, url, cwd, fetch } = await setup();
   try {
     const empty = await (await fetch(`${url}/api/mcp`)).json();
     expect(empty.servers).toEqual([]);
@@ -1745,8 +1781,21 @@ test("GET/PUT /api/mcp roundtrips servers without writing config.json", async ()
   }
 });
 
+test("an always rule for a file counts, however you write its path", async () => {
+  const { server, url, fetch } = await setup();
+  try {
+    const add = (path: string) =>
+      fetch(`${url}/api/permissions`, { method: "POST", body: JSON.stringify({ tool: "apply_patch", path }) });
+    await add("./src/../src/a.ts");
+    const { rules } = await (await add(process.platform === "win32" ? "src\\a.ts" : "src/a.ts")).json();
+    expect(rules).toEqual([{ tool: "apply_patch", key: 'apply_patch:{"path":"src/a.ts"}' }]);
+  } finally {
+    server.stop();
+  }
+});
+
 test("always rules add and delete one via /api/permissions", async () => {
-  const { server, url, cwd } = await setup();
+  const { server, url, cwd, fetch } = await setup();
   try {
     const add = await fetch(`${url}/api/permissions`, {
       method: "POST",
@@ -1780,7 +1829,7 @@ test("always rules add and delete one via /api/permissions", async () => {
 });
 
 test("GET/PUT /api/providers roundtrips without writing config.json", async () => {
-  const { server, url, cwd } = await setup();
+  const { server, url, cwd, fetch } = await setup();
   try {
     const missing = await (await fetch(`${url}/api/providers`)).json();
     expect(missing.openrouter.enabled).toBe(true);
@@ -1828,7 +1877,7 @@ test("GET/PUT /api/providers roundtrips without writing config.json", async () =
 });
 
 test("onboarding overlay and tour are served", async () => {
-  const { server, url } = await setup();
+  const { server, url, fetch } = await setup();
   try {
     const page = await (await fetch(`${url}/`)).text();
     expect(page).toContain('id="onboarding"');
@@ -1854,12 +1903,14 @@ test("onboarding overlay and tour are served", async () => {
 test("onboarding seed: bots then channel from an empty workspace", async () => {
   const cwd = await mkdtemp(join(tmpdir(), "crew-fresh-"));
   const provider = new ScriptedProvider([[{ type: "text-delta", text: "ack" }, { type: "done" }]]);
-  const { server, url } = startServer({
+  const { server, url, host } = startServer({
     cwd,
     provider,
     publicDir: join(import.meta.dir, "..", "public"),
     port: 0,
   });
+  agreeToAll(host);
+  const fetch = ownerFetch(host.key);
   try {
     const boot0 = await (await fetch(`${url}/api/bootstrap`)).json();
     expect(boot0.channels).toEqual([]);
@@ -1898,7 +1949,7 @@ test("onboarding seed: bots then channel from an empty workspace", async () => {
 });
 
 test("bot effort roundtrips through PATCH /api/bot", async () => {
-  const { server, url } = await setup();
+  const { server, url, fetch } = await setup();
   try {
     const res = await fetch(`${url}/api/bot/coder`, {
       method: "PATCH",
@@ -1914,7 +1965,7 @@ test("bot effort roundtrips through PATCH /api/bot", async () => {
 });
 
 test("update feed defaults to GitHub, opt-out persists, and the install endpoint takes no address", async () => {
-  const { server, url } = await setup();
+  const { server, url, fetch } = await setup();
   try {
     const boot0 = await (await fetch(`${url}/api/bootstrap`)).json();
     expect(boot0.autoUpdate).toBe(true);

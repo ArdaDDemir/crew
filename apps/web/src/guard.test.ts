@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { ScriptedProvider } from "@crew/core";
 import { FsWorkspace } from "@crew/workspace-fs";
 import { foreignRequest } from "./guard";
+import { ownerFetch } from "./office-key";
+import { agreeToAll } from "./project-trust";
 import { startServer } from "./server";
 
 function req(path: string, headers: Record<string, string>, method = "POST") {
@@ -82,7 +84,9 @@ test("a hostile page cannot drive a bot's shell through the office", async () =>
     ],
     [{ type: "text-delta", text: "ok" }, { type: "done" }],
   ]);
-  const { server, url } = startServer({ cwd, provider, port: 0 });
+  const { server, url, host } = startServer({ cwd, provider, port: 0 });
+  agreeToAll(host);
+  const fetch = ownerFetch(host.key); // even with the key
   try {
     const say = (headers: Record<string, string>) =>
       fetch(`${url}/api/say`, {
@@ -109,11 +113,42 @@ test("a hostile page cannot drive a bot's shell through the office", async () =>
 
 test("malformed JSON is a 400 json error, not an HTML stack page", async () => {
   const cwd = await mkdtemp(join(tmpdir(), "crew-guard-"));
-  const { server, url } = startServer({ cwd, provider: new ScriptedProvider([]), port: 0 });
+  const { server, url, host } = startServer({ cwd, provider: new ScriptedProvider([]), port: 0 });
+  const fetch = ownerFetch(host.key);
   try {
     const res = await fetch(`${url}/api/say`, { method: "POST", body: "{nope" });
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ error: "invalid json body" });
+  } finally {
+    server.stop(true);
+  }
+});
+
+test("every answer tells the browser to load nothing from elsewhere, and to show the office nowhere else", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "crew-guard-"));
+  const { server, url, host } = startServer({ cwd, provider: new ScriptedProvider([]), port: 0 });
+  const owner = ownerFetch(host.key);
+  try {
+    const answers = {
+      page: await fetch(url),
+      script: await fetch(`${url}/app.js`),
+      nothing: await fetch(`${url}/nothing`),
+      locked: await fetch(`${url}/api/bootstrap`),
+      refused: await fetch(`${url}/api/bootstrap`, { headers: { Origin: "https://evil.example" } }),
+      messages: await owner(`${url}/api/bootstrap`),
+      stream: await owner(`${url}/api/say`, { method: "POST", body: JSON.stringify({ channelId: "none", text: "hi" }) }),
+    };
+    for (const [name, { headers }] of Object.entries(answers)) {
+      const policy = headers.get("content-security-policy") ?? "";
+      const seen = { name, policy, type: headers.get("x-content-type-options"), from: headers.get("referrer-policy") };
+      expect(seen).toEqual({ name, policy: expect.stringContaining("default-src 'none'"), type: "nosniff", from: "no-referrer" });
+      expect(policy).toContain("script-src 'self';");
+      expect(policy).toContain("frame-ancestors 'none'");
+      expect(policy).not.toContain("unsafe");
+    }
+    // a browser must not keep private messages on the disk
+    expect(answers.messages.headers.get("cache-control")).toBe("no-store");
+    expect(answers.stream.headers.get("cache-control")).toBe("no-store");
   } finally {
     server.stop(true);
   }

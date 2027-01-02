@@ -1,46 +1,31 @@
 // Invited people: the name chip and the invite list.
 
-import { api, inviteToken } from "./api.js";
+import { api } from "./api.js";
+import { forgetInvite, inviteToken, signIn, whoIs } from "./key.js";
+import { state } from "./state.js";
 
-function paintWhoChip() {
-  const token = inviteToken();
-  const input = document.getElementById("who-token");
-  const label = document.getElementById("who-label");
+/** Who you are here. What you see depends on it, so another person is another page load. */
+async function changeWho(token) {
   const chip = document.getElementById("who-chip");
-  if (input && input.value !== token) input.value = token;
-  if (!label) return;
-  chip?.classList.remove("invalid");
-  if (!token) {
-    label.textContent = "owner";
+  const label = document.getElementById("who-label");
+  const who = token ? await whoIs(token).catch(() => null) : null;
+  if (token && !who) {
+    chip.classList.add("invalid");
+    label.textContent = "invalid";
     return;
   }
-  api("/api/who")
-    .then((res) => res.json())
-    .then((who) => {
-      chip?.classList.remove("invalid");
-      label.textContent = String(who.handle || who.id || "invite");
-    })
-    .catch(() => {
-      chip?.classList.add("invalid");
-      label.textContent = "invalid";
-    });
+  if (who) signIn(token, who);
+  else forgetInvite();
+  location.reload();
 }
 
-export function bindWhoChip() {
+export function paintWhoChip() {
+  const { handle, owner } = state.bootstrap.me;
+  document.getElementById("who-label").textContent = handle;
+  document.documentElement.classList.toggle("guest", !owner);
   const input = document.getElementById("who-token");
-  if (!input || input.dataset.bound) return;
-  input.dataset.bound = "1";
   input.value = inviteToken();
-  paintWhoChip();
-  const save = () => {
-    const raw = input.value.trim();
-    if (raw) localStorage.setItem("crew.inviteToken", raw);
-    else localStorage.removeItem("crew.inviteToken");
-    paintWhoChip();
-  };
-  input.addEventListener("change", save);
-  input.addEventListener("blur", save);
-  input.addEventListener("input", save);
+  input.onchange = () => changeWho(input.value.trim());
 }
 
 export async function loadInvites() {

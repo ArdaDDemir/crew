@@ -9,6 +9,7 @@ import {
   displayName,
   dmHeadline,
   dmWhen,
+  dmWith,
   humanChatsFor,
   latestHumanDm,
   parseDm,
@@ -16,6 +17,7 @@ import {
 import { deleteBot, openBotSettings } from "./person-sheet.js";
 import { renderPresence } from "./presence.js";
 import { els, paneShows, state } from "./state.js";
+import { paintTrust } from "./trust.js";
 import { addMessage } from "./turns.js";
 import { roomBadge } from "./unread.js";
 
@@ -45,11 +47,12 @@ export function renderRail() {
   renderPeople();
   renderDirect();
   renderPresence();
+  paintTrust();
 }
 
 export async function openPersonDm(botId) {
   const latest = latestHumanDm(botId);
-  await paneOpen(state.activePane, "dm", latest?.id || `human__${botId}`);
+  await paneOpen(state.activePane, "dm", latest?.id || dmWith(botId));
 }
 
 export async function newPersonChat(botId) {

@@ -1,5 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { writeJson } from "./json-file";
 
 export const FLOOR_KINDS = ["plant", "lamp", "sofa", "shelf", "rug"] as const;
 export type FloorKind = (typeof FLOOR_KINDS)[number];
@@ -94,8 +95,6 @@ export function saveFloor(
   const furniture = parseFurniture(input.furniture);
   const file = loadFloorFile(cwd);
   file.rooms[id] = furniture;
-  const path = floorPath(cwd);
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, `${JSON.stringify(file, null, 2)}\n`, "utf8");
+  writeJson(floorPath(cwd), file);
   return { channelId: id, furniture };
 }

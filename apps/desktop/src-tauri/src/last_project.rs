@@ -60,6 +60,7 @@ mod tests {
         assert!(load_last_project_from(&file).is_none());
         fs::write(&file, "{\"cwd\":\"C:\\\\definitely-not-a-crew-folder-xyz\"}\n").unwrap();
         assert!(load_last_project_from(&file).is_none());
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -72,5 +73,6 @@ mod tests {
         let body = fs::read_to_string(&file).unwrap();
         fs::write(&file, format!("\u{feff}{body}")).unwrap();
         assert_eq!(load_last_project_from(&file).as_deref(), Some(dir.as_path()));
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

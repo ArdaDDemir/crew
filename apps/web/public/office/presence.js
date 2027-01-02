@@ -3,7 +3,7 @@
 import { paintFace } from "./faces.js";
 import { renderFloor } from "./floor.js";
 import { paneOpen } from "./panes.js";
-import { displayName, parseDm } from "./people.js";
+import { displayName, dmWith, parseDm } from "./people.js";
 import { currentChannel, els, state } from "./state.js";
 
 function presenceRow(id, leadId) {
@@ -12,7 +12,7 @@ function presenceRow(id, leadId) {
   btn.className = "here-row";
   const doing = state.activity[id];
   if (doing) btn.classList.add("busy");
-  if (state.kind === "dm" && state.id === `human__${id}`) btn.classList.add("on");
+  if (state.kind === "dm" && state.id === dmWith(id)) btn.classList.add("on");
   const avWrap = document.createElement("span");
   avWrap.className = "here-av";
   const av = document.createElement("span");
@@ -41,7 +41,7 @@ function presenceRow(id, leadId) {
   if (!doing && bot?.role) btn.title = bot.role;
   meta.append(line);
   btn.append(avWrap, meta);
-  btn.onclick = () => paneOpen(state.activePane, "dm", `human__${id}`);
+  btn.onclick = () => paneOpen(state.activePane, "dm", dmWith(id));
   return btn;
 }
 

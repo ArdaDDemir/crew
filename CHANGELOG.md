@@ -4,6 +4,52 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [`do
 
 ## [Unreleased]
 
+## [0.19.0] - 2027-01-02
+
+### Changed
+
+- The card of a question shows what would change, and everything else that goes to the tool. In the terminal and on Discord it does too, where a long command was cut without a word.
+- On Discord only your own account can press Allow and Always. Map it to `human` in `discord.json`. The person who asked can press Deny.
+- A job from an invited person asks you before it changes a file or runs a command, in every room. The question says whose job it is.
+- In a command on Windows, a script of the project needs `.\` in front of its name, as in PowerShell. A script that is an MCP server needs it in `mcp.json` too.
+- The browser tools of Crew.exe take Playwright from `.crew\browser` in your home folder, and no longer from the project. The first try says what to run there.
+- In `supervised` and `auto`, people ask before they change their own soul and skills.
+- The people's browser keeps its sign-ins in your home folder. They have to sign in once more, and you can delete what is in the old `.crew/browser` of a project, except `shots/` with the pictures of your chats.
+- Crew.exe no longer takes its settings from the `.env` of a project. Put your key into Settings → Providers. Others, such as `CREW_MODEL` or `DISCORD_BOT_TOKEN`, can be environment variables of your Windows account.
+
+### Fixed
+
+- **Crew did not open without an API key**, although Settings is the place to add one. Now it opens, and says what is missing when you give the first job.
+- Links in messages did nothing in Crew.exe. They open in your browser, and show their address when you point at them.
+- When you and an invited person had a job at the same time, Stop could end the wrong one, and the questions of one job were answered with no when the other one ended.
+- A Discord message that failed could end the office.
+- A room or a person whose file is not valid JSON, for example after a merge conflict, is named in the error.
+- Crew.exe lost its office when the engine printed a second line. Discord did that as soon as it was connected.
+
+### Security
+
+- **Crew.exe ran code from the folder you opened.** If a project had a `bunfig.toml` that names a script, the engine ran that script as soon as you opened the folder, without a question. A `.env` there could change the address of the model. All versions so far do this, so update before you open a project that is not yours.
+- **The office needs a key.** Crew makes one at each start and puts it in the link it prints; Crew.exe does this for you. The address alone shows a locked page. Before, any program on the computer could give jobs, and a person with `shell` could set their own room to `full-access` ([ADR-0077](docs/adr/0077-the-office-needs-a-key.md)).
+- **A project waits for your OK.** The files of a project can start programs, send your messages and your API key somewhere, allow commands, and let people in. All of that happened as soon as you opened the folder. Now Crew lists it and waits, and asks again for what a later `git pull` adds. An office that you already have asks once. In a terminal it is `crew trust` ([ADR-0078](docs/adr/0078-a-project-waits-for-its-owner.md)).
+- **Git can start programs by itself**, and a project from a zip can name them. They ran when a person used `git status`. The list for your OK has them now ([ADR-0085](docs/adr/0085-what-git-starts-waits-too.md)).
+- **Invited people are only themselves.** Without their invite they were the owner. With it they could read your private messages, write as someone else, and allow commands on your computer.
+- **A permission is for the real file.** A link in a project could lead a person out of it without a question, and `.env` could be read under its short Windows name. Crew now follows the path first, and the card shows where it ends ([ADR-0079](docs/adr/0079-a-permission-is-for-the-real-file.md)).
+- **People cannot change Crew's own settings with the file tools**, or read its keys and logs. `auto-accept` also asks before a change to files that start programs later, such as Git hooks.
+- **A private note is no way out of a supervised room.** The teammate who got one ran commands in the mode of private chats. Now the stricter of both modes counts.
+- An id with `../` in a request could read the log of another project and delete a folder.
+- **Keys stay with Crew.** Commands, MCP servers, and CLIs had your OpenRouter key in their environment, so one `env` put it into the log and sent it to the model. Now they do not get it, except OpenCode and Codex. Secrets that Crew knows, also from `.env`, are hidden in what tools print ([ADR-0080](docs/adr/0080-keys-stay-with-crew.md)).
+- The settings page showed the secrets of MCP servers, and a turn of Claude Code left them in `.crew/harness-mcp.json`. Both are gone.
+- Crew puts a `.gitignore` into `.crew/`. Before, `git add -A` could publish your private chats, your key, and the sign-ins of the people's browser.
+- On Linux and macOS, a link in the place of a log could make Crew write into your `.bashrc`. Settings and logs can now be read only by your account.
+- **The office page loads nothing from elsewhere and cannot be framed.** Another page on your computer could put it into an invisible frame and let you click Allow ([ADR-0081](docs/adr/0081-the-office-shows-only-itself.md)).
+- **Only you say yes.** In a room with `auto-accept`, an invited person could have any command run on your computer, and you were not asked. On Discord, whoever wrote last could press Allow, also a stranger ([ADR-0082](docs/adr/0082-only-you-say-yes.md)).
+- **A project could bring its own `git`.** On Windows, a `git.exe` or `npx.cmd` in the folder of a project ran in place of the real one, also for an MCP server that you had agreed to. Its own `playwright` package ran inside Crew.exe when a person opened a page. Programs now come from your PATH only, and that package from Crew's own folder ([ADR-0083](docs/adr/0083-a-program-comes-from-your-path.md)).
+- **An update has to be for its version.** Crew.exe took any installer that we had signed, so someone with access to the release page could offer an old version with known holes as the newest. The key that signs updates is also out of the reach of the compiler now: the code of 70 packages ran there and could read it. No version that we ever used is known to be malicious ([ADR-0084](docs/adr/0084-packages-and-updates-are-checked.md)).
+- Characters that hide or turn text around appear as their number in questions and in the terminal, so a command cannot look like another one.
+- The window of Crew.exe stays on the office, and the page may ask Crew.exe only for what it uses. Nine Rust packages with known holes are updated or gone.
+- `crew config set key` asks for your key and does not show it. As part of the command, it stays in the history of your terminal.
+- New: [`SECURITY.md`](SECURITY.md) says what protects you, what does not, and how to report a problem.
+
 ## [0.18.0] - 2027-01-01
 
 ### Added

@@ -3,8 +3,9 @@
 
 import { api } from "./api.js";
 import { ico } from "./dom.js";
+import { colorDiff } from "./files.js";
 import { tellWaiting } from "./notify.js";
-import { displayName } from "./people.js";
+import { displayName, isGuest } from "./people.js";
 import { renderRail } from "./rail.js";
 import { setActivity, toolLabel } from "./run.js";
 import { pinBottom } from "./scroll.js";
@@ -14,10 +15,42 @@ import { addMessage } from "./turns.js";
 /** Answered here. The office may still list them for a moment. */
 const answered = new Set();
 
+const FILE_VERBS = { apply_patch: "edit", read: "read", list_dir: "look into" };
+
 export function askLabel(tool, args) {
-  if (tool === "apply_patch") return `edit ${args?.path ?? "a file"}`;
   if (tool === "shell") return `run ${args?.command ?? "a command"}`;
-  return `use ${toolLabel(tool, args)}`;
+  const verb = FILE_VERBS[tool];
+  if (!verb) return `use ${toolLabel(tool, args)}`;
+  const path = args?.path ?? "a file";
+  // the office sends a path in the project without its start
+  return `${verb} ${path}${/^([a-z]:|[\\/])/i.test(path) ? ", outside this project" : ""}`;
+}
+
+/** Whose job it is, if it is not yours. */
+const fromWhom = ({ by }) => (by ? `. The job is from ${by}.` : "");
+
+/** What the sentence on the card leaves out. Nobody should have to allow words they cannot read. */
+function askText(tool, { path, command, ...rest }) {
+  const marked = (sign, text) => (text ? String(text).split("\n").map((line) => sign + line) : []);
+  if (tool === "apply_patch") return [...marked("-", rest.old_text), ...marked("+", rest.new_text)].join("\n");
+  return Object.entries(rest)
+    .map(([name, value]) => `${name}: ${typeof value === "string" ? value : JSON.stringify(value, null, 2)}`)
+    .join("\n");
+}
+
+function askMore(tool, args) {
+  const text = askText(tool, args ?? {});
+  if (!text) return [];
+  const more = document.createElement("details");
+  more.className = "more";
+  const summary = document.createElement("summary");
+  summary.textContent = tool === "apply_patch" ? "Show what changes" : "Show all of it";
+  const pre = document.createElement("pre");
+  pre.className = "diff";
+  if (tool === "apply_patch") pre.innerHTML = colorDiff(text);
+  else pre.textContent = text;
+  more.append(summary, pre);
+  return [more];
 }
 
 function askCard(ask) {
@@ -26,20 +59,25 @@ function askCard(ask) {
   li.dataset.ask = ask.id;
   const label = document.createElement("span");
   label.textContent = `${displayName(ask.botId)} wants to ${askLabel(ask.tool, ask.args)}`;
+  const actions = document.createElement("div");
+  actions.className = "ask-actions";
   const button = (decision, cls, ...content) => {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = cls;
     btn.append(...content);
     btn.onclick = () => answer(ask, decision, li);
-    return btn;
+    actions.append(btn);
   };
-  li.append(
-    label,
-    button("allow", "primary", ico("check"), "Allow"),
-    button("always", "ghost", "Always"),
-    button("deny", "danger", ico("x"), "Deny"),
-  );
+  // what runs on this computer is the owner's decision
+  if (isGuest()) label.textContent += ". The owner has to allow it.";
+  else {
+    label.textContent += fromWhom(ask);
+    button("allow", "primary", ico("check"), "Allow");
+    button("always", "ghost", "Always");
+  }
+  button("deny", "danger", ico("x"), "Deny");
+  li.append(label, actions, ...askMore(ask.tool, ask.args));
   return li;
 }
 
@@ -78,10 +116,10 @@ export function syncAsks() {
     }
   });
   tellWaiting(
-    asks.map(({ id, botId, tool, args }) => ({
-      id,
-      title: `${displayName(botId)} is waiting for you`,
-      body: `Wants to ${askLabel(tool, args)}`,
+    asks.map((ask) => ({
+      id: ask.id,
+      title: `${displayName(ask.botId)} is waiting for you`,
+      body: `Wants to ${askLabel(ask.tool, ask.args)}${fromWhom(ask)}`,
     })),
   );
 }

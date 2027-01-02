@@ -1,5 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { writeJson } from "./json-file";
 
 export type McpServer = {
   name: string;
@@ -103,27 +104,20 @@ export function loadMcp(cwd: string): McpFile {
   }
 }
 
-export function writeHarnessMcpConfig(cwd: string, file: McpFile): string | undefined {
+/** The servers that are on, in the words of Claude Code. */
+export function harnessMcpServers(file: McpFile): Record<string, unknown> | undefined {
   const enabled = file.servers.filter((s) => s.enabled && (s.command || s.url));
   if (!enabled.length) return undefined;
-  const mcpServers: Record<string, unknown> = {};
-  for (const s of enabled) {
-    if (s.url) {
-      mcpServers[s.name] = { type: "http", url: s.url, headers: s.headers ?? {} };
-    } else {
-      mcpServers[s.name] = { command: s.command, args: s.args, env: s.env };
-    }
-  }
-  const path = join(cwd, ".crew", "harness-mcp.json");
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, `${JSON.stringify({ mcpServers }, null, 2)}\n`, "utf8");
-  return path;
+  return Object.fromEntries(
+    enabled.map(({ name, url, headers = {}, command, args, env }) => [
+      name,
+      url ? { type: "http", url, headers } : { command, args, env },
+    ]),
+  );
 }
 
 export function saveMcp(cwd: string, file: McpFile): McpFile {
   const next = parseMcpBody(file);
-  const path = mcpPath(cwd);
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, `${JSON.stringify(next, null, 2)}\n`, "utf8");
+  writeJson(mcpPath(cwd), next);
   return next;
 }

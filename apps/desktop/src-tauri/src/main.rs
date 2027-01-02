@@ -3,12 +3,14 @@
 #[cfg(windows)]
 mod child_job;
 mod last_project;
+mod links;
 mod listen_url;
 #[cfg(windows)]
 mod notify;
+mod update;
 
 use last_project::{last_project_file, load_last_project, save_last_project};
-use listen_url::parse_listen_url;
+use listen_url::{parse_office_link, without_key};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -18,7 +20,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Listener, Manager};
+use tauri::webview::NewWindowResponse;
+use tauri::{AppHandle, Listener, Manager, Url};
 
 const DESKTOP_INIT: &str = r#"
 window.__CREW_DESKTOP__ = true;
@@ -27,6 +30,8 @@ window.__CREW_DESKTOP__ = true;
 struct Office {
     child: Mutex<Option<Child>>,
     cwd: Mutex<Option<PathBuf>>,
+    /// The only page that the window may show.
+    page: Mutex<Option<Url>>,
 }
 
 static STARTED: AtomicBool = AtomicBool::new(false);
@@ -111,21 +116,24 @@ fn sidecar_exe() -> Result<PathBuf, String> {
     Err("crew-server.exe not found next to Crew.exe".into())
 }
 
+/// Starts the engine for the project in `cwd`, but not in that folder. Windows and Bun both look for
+/// files where a program starts, and the project can be someone else's.
 fn spawn_office(cwd: &Path) -> Result<(Child, String), String> {
     let mut cmd = if cfg!(debug_assertions) {
         let bun = find_bun()?;
-        let script = repo_root().join("apps/web/src/server.ts");
+        let root = repo_root();
+        let script = root.join("apps/web/src/server.ts");
         if !script.is_file() {
             return Err(format!("server missing: {}", script.display()));
         }
         let mut c = Command::new(bun);
-        c.arg(script).arg("--cwd").arg(cwd).arg("--hostname").arg("127.0.0.1");
+        c.current_dir(root).arg(script);
         c
     } else {
         let exe = sidecar_exe()?;
         let mut c = Command::new(&exe);
-        c.arg("--cwd").arg(cwd).arg("--hostname").arg("127.0.0.1");
         if let Some(dir) = exe.parent() {
+            c.current_dir(dir);
             let public = dir.join("public");
             if public.is_dir() {
                 c.arg("--public").arg(public);
@@ -133,10 +141,13 @@ fn spawn_office(cwd: &Path) -> Result<(Child, String), String> {
         }
         c
     };
-    cmd.stdout(Stdio::piped())
+    cmd.arg("--cwd")
+        .arg(cwd)
+        .arg("--hostname")
+        .arg("127.0.0.1")
+        .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .stdin(Stdio::null())
-        .current_dir(cwd);
+        .stdin(Stdio::null());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -147,11 +158,11 @@ fn spawn_office(cwd: &Path) -> Result<(Child, String), String> {
     if let Err(err) = child_job::end_with_us(&child) {
         log_line(&format!("engine is not tied to the window: {err}"));
     }
-    let url = wait_for_url(&mut child)?;
-    Ok((child, url))
+    let link = wait_for_link(&mut child)?;
+    Ok((child, link))
 }
 
-fn wait_for_url(child: &mut Child) -> Result<String, String> {
+fn wait_for_link(child: &mut Child) -> Result<String, String> {
     let stdout = child.stdout.take().ok_or_else(|| "no stdout".to_string())?;
     let err_buf = Arc::new(Mutex::new(String::new()));
     if let Some(stderr) = child.stderr.take() {
@@ -168,15 +179,15 @@ fn wait_for_url(child: &mut Child) -> Result<String, String> {
     std::thread::spawn(move || {
         for line in BufReader::new(stdout).lines() {
             let Ok(line) = line else { break };
-            if let Some(url) = parse_listen_url(&line) {
-                let _ = tx.send(Ok(url));
+            if let Some(link) = parse_office_link(&line) {
+                let _ = tx.send(Ok(link));
                 return;
             }
         }
-        let _ = tx.send(Err("no listen url".to_string()));
+        let _ = tx.send(Err("the engine printed no link".to_string()));
     });
     match rx.recv_timeout(Duration::from_secs(20)) {
-        Ok(Ok(url)) => Ok(url),
+        Ok(Ok(link)) => Ok(link),
         Ok(Err(why)) => Err(finish_err(why, &err_buf, child)),
         Err(_) => {
             let _ = child.kill();
@@ -207,8 +218,10 @@ fn kill_office(office: &Office) {
     }
 }
 
-fn load_window(app: &AppHandle, url: &str) -> Result<(), String> {
-    let parsed: url::Url = url.parse().map_err(|e: url::ParseError| e.to_string())?;
+/// The page takes the key out of the link and keeps it (office/key.js).
+fn load_window(app: &AppHandle, link: &str) -> Result<(), String> {
+    let parsed: Url = link.parse().map_err(|e: url::ParseError| e.to_string())?;
+    *app.state::<Office>().page.lock().map_err(|e| e.to_string())? = Some(parsed.clone());
     if let Some(win) = app.get_webview_window("main") {
         let _ = win.set_decorations(false);
         win.navigate(parsed).map_err(|e| e.to_string())?;
@@ -216,6 +229,7 @@ fn load_window(app: &AppHandle, url: &str) -> Result<(), String> {
         let _ = win.set_focus();
         return Ok(());
     }
+    let office = app.clone();
     tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::External(parsed))
         .title("Crew")
         .inner_size(1280.0, 800.0)
@@ -223,6 +237,23 @@ fn load_window(app: &AppHandle, url: &str) -> Result<(), String> {
         .decorations(false)
         .shadow(true)
         .initialization_script(DESKTOP_INIT)
+        .on_navigation(move |url| {
+            let stays = office
+                .state::<Office>()
+                .page
+                .lock()
+                .is_ok_and(|page| links::is_office(url, page.as_ref()));
+            if !stays {
+                log_line("kept the window on the office");
+            }
+            stays
+        })
+        .on_new_window(|url, _| {
+            if !links::open_in_browser(&url) {
+                log_line(&format!("opened no {} link", url.scheme()));
+            }
+            NewWindowResponse::Deny
+        })
         .build()
         .map_err(|e| e.to_string())?;
     Ok(())
@@ -231,11 +262,11 @@ fn load_window(app: &AppHandle, url: &str) -> Result<(), String> {
 fn start_into(app: &AppHandle, cwd: &Path) -> Result<(), String> {
     let office = app.state::<Office>();
     kill_office(&office);
-    let (child, url) = spawn_office(cwd)?;
+    let (child, link) = spawn_office(cwd)?;
     *office.child.lock().map_err(|e| e.to_string())? = Some(child);
     *office.cwd.lock().map_err(|e| e.to_string())? = Some(cwd.to_path_buf());
-    log_line(&format!("listening {url}"));
-    load_window(app, &url)?;
+    log_line(&format!("listening {}", without_key(&link)));
+    load_window(app, &link)?;
     save_last_project(cwd).map_err(|e| e.to_string())?;
     log_line("window up");
     Ok(())
@@ -352,7 +383,11 @@ fn main() {
         format!("{extra} --disable-features=CalculateNativeWinOcclusion --disable-backgrounding-occluded-windows --disable-renderer-backgrounding"),
     );
     let built = tauri::Builder::default()
-        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(
+            tauri_plugin_updater::Builder::new()
+                .default_version_comparator(|current, release| release.version > current && update::is_signed_for_its_version(&release))
+                .build(),
+        )
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(win) = app.get_webview_window("main") {
@@ -364,6 +399,7 @@ fn main() {
         .manage(Office {
             child: Mutex::new(None),
             cwd: Mutex::new(None),
+            page: Mutex::new(None),
         })
         .setup(|app| {
             log_line("setup:start");

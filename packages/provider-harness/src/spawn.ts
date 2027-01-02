@@ -14,7 +14,7 @@ export type HarnessProc = {
 
 export type HarnessSpawnFn = (
   argv: string[],
-  opts: { cwd: string; env?: Record<string, string>; stdout: "pipe"; stderr: "pipe"; stdin: "ignore" },
+  opts: { cwd: string; env: NodeJS.ProcessEnv; stdout: "pipe"; stderr: "pipe"; stdin: "ignore" },
 ) => HarnessProc;
 
 export type TreeKillFn = (pid: number) => void;
@@ -67,7 +67,7 @@ export function spawnHarness(
   const treeKill = opts.treeKill ?? defaultTreeKill;
   const proc = spawn(argv, {
     cwd: opts.cwd,
-    ...(opts.env ? { env: opts.env } : {}),
+    env: opts.env ?? process.env,
     stdout: "pipe",
     stderr: "pipe",
     stdin: "ignore",

@@ -1,5 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { shortPath } from "./permissions";
 
 export type AlwaysRule = { tool: string; key: string };
 
@@ -26,20 +27,36 @@ export function fingerprint(tool: string, args: Record<string, unknown>): string
   return `${tool}:${JSON.stringify(sorted(key ? { [key]: args[key] } : args))}`;
 }
 
+/** Up to 0.18 a path was kept as it was typed. Now it is named from the project on, as in the question. */
+function withShortPath(project: string, rule: AlwaysRule): AlwaysRule {
+  if (rule.tool !== "apply_patch") return rule;
+  try {
+    const { path } = JSON.parse(rule.key.slice("apply_patch:".length)) as { path: string };
+    return { ...rule, key: fingerprint(rule.tool, { path: shortPath(project, resolve(project, path)) }) };
+  } catch {
+    return rule;
+  }
+}
+
 export function loadAlways(crewRoot: string): AlwaysRule[] {
   const path = alwaysPath(crewRoot);
   if (!existsSync(path)) return [];
   try {
     const raw = JSON.parse(readFileSync(path, "utf8")) as { rules?: AlwaysRule[] };
-    return Array.isArray(raw.rules) ? raw.rules : [];
+    return raw
+      .rules!.filter((rule) => typeof rule?.tool === "string" && typeof rule.key === "string")
+      .map((rule) => withShortPath(dirname(resolve(crewRoot)), rule));
   } catch {
     return [];
   }
 }
 
 export function saveAlways(crewRoot: string, rules: AlwaysRule[]): void {
+  const path = alwaysPath(crewRoot);
   mkdirSync(crewRoot, { recursive: true });
-  writeFileSync(alwaysPath(crewRoot), `${JSON.stringify({ rules }, null, 2)}\n`);
+  // a project can bring a link to another file of yours
+  if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) rmSync(path);
+  writeFileSync(path, `${JSON.stringify({ rules }, null, 2)}\n`);
 }
 
 export function matchesAlways(

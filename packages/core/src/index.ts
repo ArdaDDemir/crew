@@ -14,6 +14,7 @@ export {
   humanAuthor,
   humanIdOf,
   OWNER_HUMAN_ID,
+  isDmOf,
   parseDmThreadId,
   threadKey,
   type BotRef,
@@ -34,7 +35,7 @@ export {
   type Workspace,
 } from "./workspace";
 export { postToChannel, postToDm, type Clock } from "./post";
-export { assertBotId, assertSlug, RESERVED_IDS } from "./slug";
+export { assertBotId, assertSlug, isSlug, RESERVED_IDS } from "./slug";
 export {
   ScriptedProvider,
   type ChatEvent,
@@ -52,9 +53,13 @@ export {
   hardDenyUrl,
   isDeniedPath,
   isInsideWorkspace,
+  isPermissionMode,
   parseReviewerVerdict,
+  shortPath,
+  stricterMode,
   toolKind,
 } from "./permissions";
+export { askText, visible, visibleArgs } from "./ask-text";
 export { runBotTurn, type AskFn, type ReviewFn, type Tool } from "./turn";
 export {
   buildTurnReceipt,

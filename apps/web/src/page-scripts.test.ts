@@ -36,3 +36,8 @@ test("a name imported from another part is exported there", async () => {
   }
   expect(missing).toEqual([]);
 });
+
+test("every request of the page goes through the one place that adds the key", async () => {
+  const talks = (await pageScripts(read)).filter((s) => /\bfetch\(|new (EventSource|XMLHttpRequest|WebSocket)|sendBeacon|\.(src|href) = [`"']\/api/.test(s.text));
+  expect(talks.map((s) => s.path).sort()).toEqual(["office/api.js", "office/key.js"]);
+});

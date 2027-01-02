@@ -16,6 +16,7 @@ import {
   writeUpdaterManifest,
 } from "../apps/web/src/update";
 import { CREW_VERSION } from "../apps/web/src/version";
+import { ENGINE_FLAGS } from "./engine-flags";
 
 const root = join(import.meta.dir, "..");
 const tauriDir = join(root, "apps", "desktop", "src-tauri");
@@ -40,62 +41,42 @@ function run(cmd: string[], cwd: string, env?: Record<string, string>) {
 mkdirSync(releaseDir, { recursive: true });
 mkdirSync(join(sidecar, ".."), { recursive: true });
 console.log("compile crew-server.exe");
-run(
-  [
-    bun,
-    "build",
-    "--compile",
-    "--external",
-    "playwright",
-    join(root, "apps", "web", "src", "server.ts"),
-    "--outfile",
-    sidecar,
-  ],
-  root,
-);
+run([bun, "build", ...ENGINE_FLAGS, join(root, "apps", "web", "src", "server.ts"), "--outfile", sidecar], root);
+// Of the lock file. Nothing may be downloaded here, because the last step has the key that signs updates.
+const tauriExe = join(root, "apps", "desktop", "node_modules", ".bin", "tauri.exe");
+if (!existsSync(tauriExe)) throw new Error("the Tauri tool is missing. Run bun install first");
+/** With the engine and the office pages. Only here, so a debug build does not need a compiled engine. */
+const tauri = (...args: string[]) => [tauriExe, ...args, "--config", "tauri.bundle.json"];
+
 console.log("tauri build");
+// Foreign packages run code in this step, so they must not see the key (ADR-0084).
+run([...tauri("build", "--no-bundle"), "--", "--locked"], tauriDir);
+
+console.log("tauri bundle");
 const signingKey = join(homedir(), ".tauri", "crew-updater.key");
 const signingPw = join(homedir(), ".tauri", "crew-updater.pw");
-let signEnv: Record<string, string> | undefined;
-if (existsSync(signingKey)) {
-  signEnv = {
-    TAURI_SIGNING_PRIVATE_KEY: readFileSync(signingKey, "utf8"),
-    TAURI_SIGNING_PRIVATE_KEY_PASSWORD: existsSync(signingPw)
-      ? readFileSync(signingPw, "utf8").trim()
-      : "",
-  };
-  console.log("updater signing key loaded");
-} else {
-  console.log("no updater signing key (updater artifacts will fail)");
-}
-const tauriExe = join(root, "apps", "desktop", "node_modules", ".bin", "tauri.exe");
-const tauriJs = join(root, "apps", "desktop", "node_modules", "@tauri-apps", "cli", "tauri.js");
-function tauriCmd(mode: "all" | "none" | "nsis" | "msi") {
-  // The engine and the office pages. Only here, so a debug build does not need a compiled engine.
-  const flag = ["--config", "tauri.bundle.json"];
-  if (mode === "none") flag.push("--no-bundle");
-  else if (mode !== "all") flag.push("--bundles", mode);
-  if (existsSync(tauriExe)) return [tauriExe, "build", ...flag];
-  if (existsSync(tauriJs)) return [bun, tauriJs, "build", ...flag];
-  return [bun, "x", "@tauri-apps/cli", "build", ...flag];
-}
-// tauri resolves --config against the working directory
-const desktopDir = tauriDir;
-function tryTauri(mode: "all" | "none" | "nsis" | "msi"): boolean {
+const signEnv = existsSync(signingKey)
+  ? {
+      TAURI_SIGNING_PRIVATE_KEY: readFileSync(signingKey, "utf8"),
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: existsSync(signingPw) ? readFileSync(signingPw, "utf8").trim() : "",
+    }
+  : undefined;
+if (!signEnv) console.log("no key to sign updates with: these installers cannot be served as an update");
+/** The installers of this version in a folder, which keeps those of older versions too. */
+const made = (dir: string) => (existsSync(dir) ? readdirSync(dir).filter((name) => name.startsWith(`Crew_${CREW_VERSION}_`)) : []);
+const nsisDir = join(releaseDir, "bundle", "nsis");
+const msiDir = join(releaseDir, "bundle", "msi");
+const nsisOut = join(root, "dist", "crew-windows-nsis");
+const msiOut = join(root, "dist", "crew-windows-msi");
+// If an installer fails, one from an earlier build of this version must not pass for it.
+for (const dir of [nsisDir, msiDir, nsisOut, msiOut]) for (const name of made(dir)) rmSync(join(dir, name));
+// The bundler marks Crew.exe with each kind, and the portable folder gets the last mark: nsis, as the updates are.
+for (const kind of ["msi", "nsis"]) {
   try {
-    run(tauriCmd(mode), desktopDir, signEnv);
-    return true;
+    run([...tauri("bundle", "--bundles", kind), ...(signEnv ? [] : ["--no-sign"])], tauriDir, signEnv);
   } catch {
-    return false;
+    console.log(`the ${kind} installer failed`);
   }
-}
-if (!tryTauri("all")) {
-  console.log("combined NSIS+MSI bundle failed; trying each installer, then portable");
-  const nsisOk = tryTauri("nsis");
-  if (!nsisOk) console.log("NSIS bundle failed (install NSIS for the .exe installer)");
-  const msiOk = tryTauri("msi");
-  if (!msiOk) console.log("MSI bundle failed (install WiX for the .msi)");
-  if (!nsisOk && !msiOk && !tryTauri("none")) throw new Error("tauri portable build failed");
 }
 
 const built = ["Crew.exe", "crew-desktop.exe"]
@@ -110,19 +91,13 @@ if (existsSync(sidecar)) cpSync(sidecar, join(dist, "crew-server.exe"));
 rmSync(join(dist, "public"), { recursive: true, force: true }); // no pages left over from an older build
 cpSync(publicSrc, join(dist, "public"), { recursive: true });
 console.log(`portable folder  ${dist}`);
-const nsisDir = join(tauriDir, "target", "release", "bundle", "nsis");
-if (existsSync(nsisDir)) {
-  const out = join(root, "dist", "crew-windows-nsis");
-  mkdirSync(out, { recursive: true });
-  cpSync(nsisDir, out, { recursive: true });
-  console.log(`NSIS installer  ${out}`);
+if (made(nsisDir).length) {
+  cpSync(nsisDir, nsisOut, { recursive: true });
+  console.log(`NSIS installer  ${nsisOut}`);
 }
-const msiDir = join(tauriDir, "target", "release", "bundle", "msi");
-if (existsSync(msiDir)) {
-  const out = join(root, "dist", "crew-windows-msi");
-  mkdirSync(out, { recursive: true });
-  cpSync(msiDir, out, { recursive: true });
-  console.log(`MSI installer   ${out}`);
+if (made(msiDir).length) {
+  cpSync(msiDir, msiOut, { recursive: true });
+  console.log(`MSI installer   ${msiOut}`);
 }
 
 /** Every installer up to 0.12.9 shipped without the engine. Unpack the MSI (no install) and look. */
@@ -142,15 +117,10 @@ function assertInstallerIsComplete(msi: string) {
   }
 }
 
-function firstFile(dir: string, re: RegExp): string | undefined {
-  if (!existsSync(dir)) return undefined;
-  const names = readdirSync(dir).filter((name) => re.test(name));
-  return names.find((name) => name.includes(CREW_VERSION)) ?? names[0];
-}
-const nsisName = firstFile(join(root, "dist", "crew-windows-nsis"), /\.exe$/i);
-const msiName = firstFile(join(root, "dist", "crew-windows-msi"), /\.msi$/i);
+const nsisName = made(nsisOut).find((name) => name.endsWith(".exe"));
+const msiName = made(msiOut).find((name) => name.endsWith(".msi"));
 if (msiName) {
-  assertInstallerIsComplete(join(root, "dist", "crew-windows-msi", msiName));
+  assertInstallerIsComplete(join(msiOut, msiName));
   console.log("installer has the engine and the office pages");
 }
 const changelog = existsSync(join(root, "CHANGELOG.md"))
@@ -158,7 +128,7 @@ const changelog = existsSync(join(root, "CHANGELOG.md"))
   : "";
 const notes = changelogNotesForVersion(changelog, CREW_VERSION);
 const sigName = nsisName ? `${nsisName}.sig` : undefined;
-const sigPath = sigName ? join(root, "dist", "crew-windows-nsis", sigName) : undefined;
+const sigPath = sigName ? join(nsisOut, sigName) : undefined;
 if (sigPath && existsSync(sigPath)) {
   const signature = readFileSync(sigPath, "utf8");
   const latest = writeUpdaterManifest(join(root, "dist"), {

@@ -1,11 +1,12 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   RESERVED_IDS,
   type CrewEvent,
   type Provider,
   type ThreadRef,
 } from "@crew/core";
+import { writeJson } from "./json-file";
 
 export const JOB_KEYS = ["title", "compact", "vision", "read"] as const;
 export type JobKey = (typeof JOB_KEYS)[number];
@@ -84,9 +85,7 @@ export function loadJobs(host: JobsHost): Jobs {
 export function saveJobs(host: JobsHost, jobs: Jobs): Jobs {
   const next = defaultJobs();
   for (const key of JOB_KEYS) next[key] = asSlot(jobs[key]);
-  const path = jobsPath(host);
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, `${JSON.stringify(next, null, 2)}\n`, "utf8");
+  writeJson(jobsPath(host), next);
   return next;
 }
 

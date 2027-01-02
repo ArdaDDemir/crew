@@ -1,5 +1,7 @@
 // Calls to the local server, and its errors in plain words.
 
+import { showLock, withKey } from "./key.js";
+
 export function shortenChatError(text) {
   const raw = String(text ?? "").trim();
   if (!raw) return raw;
@@ -26,19 +28,6 @@ export function shortenChatError(text) {
   return raw.length > 400 ? `${raw.slice(0, 400)}…` : raw;
 }
 
-export function inviteToken() {
-  return String(localStorage.getItem("crew.inviteToken") || "").trim();
-}
-
-export function inviteHeaders(extra) {
-  const headers = extra instanceof Headers
-    ? Object.fromEntries(extra.entries())
-    : { ...(extra || {}) };
-  const token = inviteToken();
-  if (token) headers.Authorization = `Bearer ${token}`;
-  return headers;
-}
-
 function httpErrorMessage(raw) {
   try {
     const data = JSON.parse(raw);
@@ -49,10 +38,16 @@ function httpErrorMessage(raw) {
   return raw;
 }
 
+/** The one way from the page to the office: every request needs the key. */
+export async function call(path, opts = {}) {
+  const res = await fetch(path, { ...opts, headers: withKey(opts.headers) });
+  if (res.status === 401) showLock();
+  return res;
+}
+
+/** The same, and an answer that is not OK is an error. */
 export async function api(path, opts) {
-  const next = { ...(opts || {}) };
-  next.headers = inviteHeaders(next.headers);
-  const res = await fetch(path, next);
+  const res = await call(path, opts);
   if (!res.ok) throw new Error(httpErrorMessage((await res.text()) || res.statusText));
   return res;
 }

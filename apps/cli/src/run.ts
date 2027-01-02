@@ -1,8 +1,10 @@
 import { createInterface } from "node:readline/promises";
 import { readFileSync } from "node:fs";
 import { stdin as stdinStream, stdout as stdoutStream } from "node:process";
+import { Writable } from "node:stream";
 import { join } from "node:path";
 import {
+  askText,
   dispatchChannelPost,
   dispatchDm,
   dmThreadId,
@@ -13,14 +15,16 @@ import {
   type CrewEvent,
   type Provider,
   type Tool,
-  loadAlways,
+  isPermissionMode,
   matchesAlways,
   parseReviewerVerdict,
   rememberAlways,
   type ReviewFn,
+  type ThreadRef,
+  visible,
 } from "@crew/core";
 import { JsonlEventStore } from "@crew/store-jsonl";
-import { FolderWatch, FsWorkspace } from "@crew/workspace-fs";
+import { FolderWatch } from "@crew/workspace-fs";
 import { OpenAICompatProvider } from "@crew/provider-openai";
 import {
   type CrewPermissionMode,
@@ -38,29 +42,33 @@ import {
   projectConfigPath,
   userConfigPath,
   writeConfigFile,
-} from "./config";
+} from "../../web/src/config";
 import { parseServerArgv } from "../../web/src/argv";
+import { browserProfile, hidingTools, secretsAt, ownEnv } from "../../web/src/secrets";
+import type { Power } from "../../web/src/project-powers";
+import {
+  agree,
+  agreedRules,
+  HOW_TO_AGREE,
+  ownChange,
+  OwnWorkspace,
+  waiting,
+  type Project,
+  isAgreed,
+} from "../../web/src/project-trust";
 
-function setThreadMode(
-  cwd: string,
-  workspace: FsWorkspace,
-  id: string,
-  mode: PermissionMode,
-): "channel" | "dm" {
-  if (workspace.getChannel(id)) {
-    workspace.setChannelMode(id, mode);
-    return "channel";
-  }
-  saveDmPrefs(cwd, setDmMode(loadDmPrefs(cwd), id, mode));
-  return "dm";
+function setThreadMode(at: Project, workspace: OwnWorkspace, id: string, mode: PermissionMode): void {
+  if (workspace.getChannel(id)) workspace.setChannelMode(id, mode);
+  else ownChange(at, () => saveDmPrefs(at.cwd, setDmMode(loadDmPrefs(at.cwd), id, mode)));
 }
 
-const MODES = new Set<PermissionMode>([
-  "supervised",
-  "auto-accept",
-  "auto",
-  "full-access",
-]);
+/** What waits for the owner, each heading once. */
+function powerList(powers: Power[]): string {
+  const headings = [...new Set(powers.map((power) => power.heading))];
+  return headings
+    .map((heading) => [heading, ...powers.filter((p) => p.heading === heading).map((p) => `  ${p.text}`)].join("\n"))
+    .join("\n");
+}
 
 export type Io = {
   cwd: string;
@@ -224,7 +232,7 @@ function resolveProvider(
   if (deps.provider) return deps.provider;
   if (!cfg.apiKey) {
     throw new Error(
-      "no API key: run  crew config set key <OPENROUTER_KEY>  or set OPENROUTER_API_KEY",
+      "no API key: run  crew config set key  or set OPENROUTER_API_KEY",
     );
   }
   return new OpenAICompatProvider({
@@ -254,6 +262,7 @@ const USAGE = `crew — local multi-bot CLI
   crew log <channel> [--thinking] [--verbose]
   crew config set model|fallback|key|base-url|allowed <value>
   crew config show
+  crew trust              what this project wants to do, and your OK to it (--yes: without the question)
   crew serve [--port N] [--cwd DIR] [--hostname 127.0.0.1] [--cors ORIGIN]
   --yes   allow asked tools this process
   --thinking   stream thoughts (desk). default: crew log --thinking
@@ -266,18 +275,15 @@ function readOptionalFile(path: string | undefined): string | undefined {
   return readFileSync(path, "utf8");
 }
 
-function defaultAsk(io: Io, yes: boolean): AskFn {
-  const root = join(io.cwd, ".crew");
-  return async ({ tool, args }) => {
+function defaultAsk(io: Io, at: Project, yes: boolean): AskFn {
+  return async ({ tool, args, botId }) => {
     if (yes) return "allow";
-    if (matchesAlways(loadAlways(root), tool, args)) return "allow";
+    if (matchesAlways(agreedRules(at), tool, args)) return "allow";
     if (!io.readLine) return "deny";
-    io.writeOut(
-      `allow ${tool} ${JSON.stringify(args).slice(0, 200)}? [y/N/always] `,
-    );
+    io.writeOut(`@${botId} wants to use ${tool}.\n${askText(tool, args).replace(/^/gm, "  ")}\nAllow? [y/N/always] `);
     const answer = (await io.readLine())?.trim().toLowerCase() ?? "n";
     if (answer === "always") {
-      rememberAlways(root, tool, args);
+      ownChange(at, () => rememberAlways(crewRoot(at.cwd), tool, args));
       return "always";
     }
     if (answer === "y" || answer === "yes") return "allow";
@@ -285,11 +291,13 @@ function defaultAsk(io: Io, yes: boolean): AskFn {
   };
 }
 
-async function defaultReadLine(): Promise<string | null> {
-  const rl = createInterface({ input: stdinStream, output: stdoutStream });
+/** With `hidden`, what you type or paste does not show. */
+async function defaultReadLine(hidden = false): Promise<string | null> {
+  const output = hidden ? new Writable({ write: (_text, _encoding, done) => done() }) : stdoutStream;
+  const rl = createInterface({ input: stdinStream, output, terminal: hidden && stdinStream.isTTY ? true : undefined });
+  const ended = new Promise<null>((resolve) => rl.once("close", () => resolve(null)));
   try {
-    const line = await rl.question("> ");
-    return line;
+    return await Promise.race([rl.question("> "), ended]);
   } finally {
     rl.close();
   }
@@ -297,9 +305,15 @@ async function defaultReadLine(): Promise<string | null> {
 
 export async function runCli(
   argv: string[],
-  io: Io,
+  terminal: Io,
   deps: CliDeps = {},
 ): Promise<number> {
+  // what people write can have codes in it that hide or rewrite what the terminal shows
+  const io: Io = {
+    ...terminal,
+    writeOut: (text) => terminal.writeOut(visible(text)),
+    writeErr: (text) => terminal.writeErr(visible(text)),
+  };
   const yes = argv.includes("--yes");
   const globalFlag = argv.includes("--global");
   const showThinking = argv.includes("--thinking");
@@ -313,13 +327,16 @@ export async function runCli(
   );
   const [cmd, sub, ...rest] = argv;
   const root = crewRoot(io.cwd);
-  const workspace = new FsWorkspace(root);
+  const home = io.home ?? defaultHome();
+  const at = { cwd: io.cwd, home };
+  const workspace = new OwnWorkspace(at);
   const store = new JsonlEventStore(join(root, "logs"));
   const tools =
     deps.tools ??
-    nativeTools({ browser: lazyPlaywrightBrowser(join(io.cwd, ".crew", "browser")) });
-  const home = io.home ?? defaultHome();
-  const bindCli = (mode: CrewPermissionMode) => (botId: string) => {
+    nativeTools({ browser: lazyPlaywrightBrowser(browserProfile(at)) });
+  const env = ownEnv(io.cwd, io.env);
+  const withMcp = (more: Tool[]) => hidingTools([...tools, ...more], secretsAt({ ...at, env }));
+  const bindCli = (botId: string, mode: CrewPermissionMode) => {
     const bot = workspace.getBot(botId);
     return bindHarness({
       cwd: io.cwd,
@@ -328,14 +345,20 @@ export async function runCli(
       harnessModel: bot?.harnessModel,
       account: bot?.harnessAccount,
       mode,
+      env,
       run: deps.harnessRun,
     });
   };
-  const env = io.env ?? process.env;
-  const cfg = mergeConfig({ cwd: io.cwd, home, env });
+  const cfg = mergeConfig({ ...at, env, agreed: isAgreed(at) });
   const model = deps.model ?? cfg.model ?? "z-ai/glm-5.3-flash";
-  const ask = deps.ask ?? defaultAsk(io, yes);
+  const ask = deps.ask ?? defaultAsk(io, at, yes);
   const liveFlags = { thinking: showThinking, verbose };
+
+  /** Nobody works, and no program of the project starts, before the owner agreed to its settings (ADR-0078). */
+  const mustBeAgreed = () => {
+    const powers = waiting(at);
+    if (powers.length) throw new Error(`${powerList(powers)}\nNobody works here until you agree to this. Run  crew trust`);
+  };
 
   const halt = { stopped: false };
   const disk = new FolderWatch(io.cwd);
@@ -343,15 +366,14 @@ export async function runCli(
     store,
     workspace,
     provider: resolveProvider(deps, cfg),
-    tools,
+    tools: withMcp([]),
     model,
     workspaceRoot: io.cwd,
     disk,
     ask,
-    permissionModeFor: (thread: { kind: "channel" | "dm"; id: string }) => {
-      if (thread.kind === "channel") return workspace.getChannel(thread.id)?.permissionMode;
-      return dmModeOf(loadDmPrefs(io.cwd), thread.id, "auto-accept");
-    },
+    providerForBot: bindCli,
+    permissionModeFor: (thread: ThreadRef) =>
+      thread.kind === "dm" ? dmModeOf(loadDmPrefs(io.cwd), thread.id, cfg.defaultPermissionMode) : undefined,
     hasReviewer: Boolean((cfg.reviewerModel ?? "").trim()),
     review: (cfg.reviewerModel ?? "").trim()
       ? (async ({ tool, args }) => {
@@ -555,13 +577,21 @@ export async function runCli(
 
     if (cmd === "config" && sub === "set") {
       const field = rest[0];
-      const value = rest.slice(1).join(" ");
+      const isKey = field === "key" || field === "api-key";
+      let value = rest.slice(1).join(" ");
+      if (isKey && !value) {
+        // as an argument it would stay in the history of the terminal
+        io.writeOut("Paste the key and press Enter. It does not show: ");
+        value = (await (io.readLine?.() ?? defaultReadLine(true)))?.trim() ?? "";
+        io.writeOut("\n");
+        if (!value) throw new Error("no key was given");
+      }
       if (!field || !value) {
         throw new Error(
           "usage: crew config set <model|fallback|key|base-url|allowed> <value> [--global]",
         );
       }
-      const global = globalFlag || field === "key" || field === "api-key";
+      const global = globalFlag || isKey;
       const path = global ? userConfigPath(home) : projectConfigPath(io.cwd);
       const patch =
         field === "model"
@@ -570,14 +600,14 @@ export async function runCli(
             ? { fallbackModel: value }
             : field === "allowed"
               ? { allowedModels: value.split(",").map((s) => s.trim()).filter(Boolean) }
-              : field === "key" || field === "api-key"
+              : isKey
                 ? { apiKey: value }
                 : field === "base-url"
                   ? { baseUrl: value }
                   : undefined;
       if (!patch) throw new Error("unknown config field (model|fallback|key|base-url|allowed)");
-      writeConfigFile(path, patch);
-      if (field === "key" || field === "api-key") {
+      ownChange(at, () => writeConfigFile(path, patch));
+      if (isKey) {
         io.writeOut(`key saved to ${path} (${maskKey(value)})\n`);
       } else {
         io.writeOut(`${field} = ${value}\n`);
@@ -589,7 +619,7 @@ export async function runCli(
     if (cmd === "mode") {
       const channelId = sub;
       const mode = rest[0] as PermissionMode | undefined;
-      if (!channelId || !mode || !MODES.has(mode)) {
+      if (!channelId || !isPermissionMode(mode)) {
         throw new Error(
           "usage: crew mode <channel|dmId> <supervised|auto-accept|auto|full-access>",
         );
@@ -597,8 +627,28 @@ export async function runCli(
       if (mode === "auto" && !(cfg.reviewerModel ?? "").trim()) {
         io.writeErr("auto has no reviewer model; behaving as supervised\n");
       }
-      setThreadMode(io.cwd, workspace, channelId, mode);
+      setThreadMode(at, workspace, channelId, mode);
       io.writeOut(`mode: ${mode}\n`);
+      return 0;
+    }
+
+    if (cmd === "trust") {
+      const powers = waiting(at);
+      if (!powers.length) {
+        io.writeOut("nothing waits for your OK\n");
+        return 0;
+      }
+      io.writeOut(`${powerList(powers)}\n`);
+      if (!yes) {
+        io.writeOut("Agree to all of this? [y/N]\n");
+        const answer = await (io.readLine ?? defaultReadLine)();
+        if (!/^y(es)?$/i.test(answer?.trim() ?? "")) {
+          io.writeOut("not agreed\n");
+          return 1;
+        }
+      }
+      agree(at, powers.map((power) => power.id));
+      io.writeOut("agreed\n");
       return 0;
     }
 
@@ -606,11 +656,11 @@ export async function runCli(
       const channelId = sub;
       const text = rest.join(" ");
       if (!channelId || !text) throw new Error("usage: crew say <channel> <text>");
+      mustBeAgreed();
       const channel = workspace.getChannel(channelId);
       if (channel?.permissionMode === "auto" && !(cfg.reviewerModel ?? "").trim()) {
         io.writeErr("auto has no reviewer model; behaving as supervised\n");
       }
-      const mode = (channel?.permissionMode as CrewPermissionMode) || "auto-accept";
       const mcp = await collectMcpSessions({
         servers: loadMcp(io.cwd).servers,
         cwd: io.cwd,
@@ -619,8 +669,7 @@ export async function runCli(
       try {
       const result = await dispatchChannelPost({
         ...dispatchBase(),
-        tools: [...tools, ...mcp.tools],
-        providerForBot: bindCli(mode),
+        tools: withMcp(mcp.tools),
         channelId,
         text,
       });
@@ -669,6 +718,7 @@ export async function runCli(
       const b = rest[0];
       const text = rest.slice(1).join(" ");
       if (!a || !b || !text) throw new Error("usage: crew dm <from> <to> <text>");
+      mustBeAgreed();
       const mcp = await collectMcpSessions({
         servers: loadMcp(io.cwd).servers,
         cwd: io.cwd,
@@ -677,23 +727,13 @@ export async function runCli(
       try {
       const dmId = dmThreadId(party(a), party(b));
       const existed = store.read({ kind: "dm", id: dmId }).length > 0;
-      const prefs = loadDmPrefs(io.cwd);
-      const mode = existed
-        ? dmModeOf(prefs, dmId, "auto-accept")
-        : dmModeOf(
-            saveDmPrefs(
-              io.cwd,
-              ensureDmMode(prefs, dmId, cfg.defaultPermissionMode ?? "auto-accept"),
-            ),
-            dmId,
-            "auto-accept",
-          );
+      if (!existed) {
+        const mode = cfg.defaultPermissionMode ?? "auto-accept";
+        ownChange(at, () => saveDmPrefs(io.cwd, ensureDmMode(loadDmPrefs(io.cwd), dmId, mode)));
+      }
       const result = await dispatchDm({
         ...dispatchBase(),
-        tools: [...tools, ...mcp.tools],
-        providerForBot: bindCli(mode),
-        permissionModeFor: (thread) =>
-          thread.kind === "dm" ? dmModeOf(loadDmPrefs(io.cwd), thread.id, "auto-accept") : undefined,
+        tools: withMcp(mcp.tools),
         from: party(a),
         to: party(b),
         text,
@@ -712,6 +752,7 @@ export async function runCli(
       if (!workspace.getChannel(channelId)) {
         throw new Error(`unknown channel: ${channelId}`);
       }
+      mustBeAgreed();
       io.writeOut(
         `opened #${channelId}  (/thinking on|off | /verbose on|off | /mode ... | /stop | /quit)\n`,
       );
@@ -767,14 +808,14 @@ export async function runCli(
         }
         if (trimmed.startsWith("/mode ")) {
           const mode = trimmed.slice(6).trim() as PermissionMode;
-          if (!MODES.has(mode)) {
+          if (!isPermissionMode(mode)) {
             io.writeErr("unknown mode\n");
             continue;
           }
           if (mode === "auto" && !(cfg.reviewerModel ?? "").trim()) {
             io.writeErr("auto has no reviewer model; behaving as supervised\n");
           }
-          setThreadMode(io.cwd, workspace, channelId, mode);
+          setThreadMode(at, workspace, channelId, mode);
           io.writeOut(`mode: ${mode}\n`);
           continue;
         }
@@ -817,10 +858,12 @@ export async function runCli(
       }
       const { startServer } = await import("../../web/src/server.ts");
       const { attachDiscordHost } = await import("../../web/src/discord-attach.ts");
-      const { url, server, host } = startServer(opts);
-      io.writeOut(`crew ui  ${url}\n`);
-      const discord = await attachDiscordHost(host);
-      if (discord.started) io.writeOut("crew discord  attached\n");
+      const { link, server, host } = startServer({ ...opts, env });
+      io.writeOut(`crew ui  ${link}\n`);
+      if (!isAgreed(host)) io.writeOut(`${HOW_TO_AGREE}\n`);
+      void attachDiscordHost(host).then(({ started }) => {
+        if (started) io.writeOut("crew discord  attached\n");
+      });
       await new Promise<void>((resolve) => {
         const stop = () => {
           server.stop(true);

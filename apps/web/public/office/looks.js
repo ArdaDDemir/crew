@@ -28,8 +28,7 @@ async function save(look) {
 
 export async function refreshLooks() {
   try {
-    const who = await (await api("/api/who")).json();
-    state.whoId = who.id || "human";
+    state.whoId = state.bootstrap.me.id;
     state.looks = await (await api("/api/looks")).json();
   } catch {
     state.whoId = "human";

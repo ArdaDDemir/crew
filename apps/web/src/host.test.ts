@@ -1,9 +1,11 @@
 import { expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadAlways, matchesAlways, ScriptedProvider, type Provider } from "@crew/core";
+import { OpenAICompatProvider } from "@crew/provider-openai";
+import { FsWorkspace } from "@crew/workspace-fs";
 import {
   checkHostUpdate,
   createChannel,
@@ -12,6 +14,9 @@ import {
   readThread,
   resolveAsk,
   sayChannel,
+  setApiKey,
+  setBaseUrl,
+  mustBeAgreed,
   setMode,
   setUpdateUrl,
   snapshot,
@@ -20,27 +25,29 @@ import {
 } from "./host";
 import { fakeMcpRpc } from "./mcp-client";
 import { saveMcp } from "./mcp";
-import { writeConfigFile, projectConfigPath } from "./config";
+import { defaultHome, writeConfigFile, projectConfigPath } from "./config";
 import { loadJobs, resolveJobModel, saveJobs } from "./jobs";
+import { agreeToAll, ownChange } from "./project-trust";
 import { defaultProviders, loadProviders, saveProviders } from "./providers";
 
 test("resolveAsk always persists the fingerprint of the ask itself", async () => {
   const cwd = await mkdtemp(join(tmpdir(), "crew-host-"));
   const host = createHost({ cwd, provider: new ScriptedProvider([]) });
   let decided = "";
+  const args = { path: "src/a.ts", old_text: "", new_text: "a long file" };
   host.asks.set("a1", {
     botId: "coder",
     thread: { kind: "channel", id: "landing" },
-    run: { stopped: false },
+    job: { stop: new AbortController() },
     tool: "apply_patch",
-    args: { path: "src/a.ts", old_text: "", new_text: "a long file" },
+    args,
     resolve: (d) => {
       decided = d;
     },
   });
-  // every window can draw the question from this
+  // every window can draw the question from this, with what would change
   expect(snapshot(host).asks).toEqual([
-    { id: "a1", kind: "channel", threadId: "landing", botId: "coder", tool: "apply_patch", args: { path: "src/a.ts" } },
+    { id: "a1", kind: "channel", threadId: "landing", botId: "coder", tool: "apply_patch", args, by: undefined },
   ]);
   expect(watchPayload(host).asks).toEqual(["a1"]);
   expect(() => resolveAsk(host, "allow", "other")).toThrow("no longer waiting");
@@ -330,6 +337,7 @@ test("Grok harness person turn spawns grok, not OpenRouter", async () => {
     model: "z-ai/glm-5.3-flash",
   });
   createChannel(host, { id: "landing", memberBotIds: ["coder"], leadBotId: "coder" });
+  agreeToAll(host);
   const result = await sayChannel(host, "landing", "@coder list files");
   expect(result.replies.map((r) => `${r.botId}:${r.text}`)).toEqual(["coder:I listed the files."]);
   expect(result.replies[0]?.error).toBeUndefined();
@@ -385,6 +393,7 @@ test("Claude Codex OpenCode harness turns spawn those CLIs", async () => {
       model: "z-ai/glm-5.3-flash",
     });
     createChannel(host, { id: "landing", memberBotIds: ["coder"], leadBotId: "coder" });
+    agreeToAll(host);
     const result = await sayChannel(host, "landing", "@coder go");
     expect(result.replies[0]?.text).toBe(`${row.kind} account`);
     expect(result.replies[0]?.error).toBeUndefined();
@@ -420,6 +429,7 @@ test("Crew-native turn can call an MCP echo tool", async () => {
   });
   host.workspace.addBot({ id: "coder", name: "Coder" });
   createChannel(host, { id: "landing", memberBotIds: ["coder"], leadBotId: "coder" });
+  agreeToAll(host);
   const result = await sayChannel(host, "landing", "@coder ping");
   expect(result.replies[0]?.text).toBe("I used echo.");
   expect(result.replies[0]?.error).toBeUndefined();
@@ -448,6 +458,7 @@ test("supervised channel does not spawn Grok", async () => {
     leadBotId: "coder",
     permissionMode: "supervised",
   });
+  agreeToAll(host);
   const result = await sayChannel(host, "landing", "@coder hi");
   expect(grokCalls).toBe(0);
   expect(result.replies[0]?.text).toBe("crew asked");
@@ -467,6 +478,7 @@ test("Grok harness off stays on OpenRouter", async () => {
   });
   host.workspace.addBot({ id: "coder", name: "Coder", harness: "grok", harnessModel: "grok-4.6" });
   createChannel(host, { id: "landing", memberBotIds: ["coder"], leadBotId: "coder" });
+  agreeToAll(host);
   const result = await sayChannel(host, "landing", "@coder hi");
   expect(grokCalls).toBe(0);
   expect(result.replies[0]?.text).toBe("openrouter account");
@@ -475,9 +487,11 @@ test("Grok harness off stays on OpenRouter", async () => {
 test("createChannel uses workspace defaultPermissionMode when mode is omitted", async () => {
   const cwd = await mkdtemp(join(tmpdir(), "crew-host-"));
   writeConfigFile(projectConfigPath(cwd), { apiKey: "sk-test", defaultPermissionMode: "supervised" });
+  agreeToAll({ cwd, home: defaultHome() });
   const host = createHost({ cwd, provider: new ScriptedProvider([]) });
   host.workspace.addBot({ id: "lead", name: "Lead" });
   createChannel(host, { id: "lab" });
+  agreeToAll(host);
   expect(host.workspace.getChannel("lab")?.permissionMode).toBe("supervised");
 });
 
@@ -569,6 +583,7 @@ test("checkHostUpdate uses injected fetch and does not hit the network", async (
 test("new DM stores workspace defaultPermissionMode; setMode updates it", async () => {
   const cwd = await mkdtemp(join(tmpdir(), "crew-host-"));
   writeConfigFile(projectConfigPath(cwd), { apiKey: "sk-test", defaultPermissionMode: "supervised" });
+  agreeToAll({ cwd, home: defaultHome() });
   const host = createHost({ cwd, provider: new ScriptedProvider([[{ type: "text-delta", text: "hi" }, { type: "done" }]]) });
   host.workspace.addBot({ id: "coder", name: "Coder" });
   const opened = openDmChat(host, "coder");
@@ -583,6 +598,7 @@ test("auto channel with reviewerModel calls that model before a patch", async ()
     apiKey: "sk-test",
     reviewerModel: "review/cheap",
   });
+  agreeToAll({ cwd, home: defaultHome() });
   const models: string[] = [];
   let round = 0;
   const provider: Provider = {
@@ -616,6 +632,43 @@ test("auto channel with reviewerModel calls that model before a patch", async ()
     leadBotId: "coder",
     permissionMode: "auto",
   });
+  agreeToAll(host);
   await sayChannel(host, "lab", "@coder patch n.ts");
   expect(models).toContain("review/cheap");
+});
+
+test("the office opens without an API key, and says what is missing once someone should work", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "crew-nokey-"));
+  const ws = new FsWorkspace(join(cwd, ".crew"));
+  ws.addBot({ id: "lead", name: "Lead" });
+  ws.addChannel({ id: "landing", leadBotId: "lead", memberBotIds: ["lead"], permissionMode: "supervised" });
+  agreeToAll({ cwd, home: cwd });
+  const host = createHost({ cwd, home: cwd, env: {} });
+  expect(snapshot(host).keySet).toBe(false);
+  const { replies } = await sayChannel(host, "landing", "hello");
+  expect(replies[0]?.error).toBe("No API key yet. Add one in Settings, under Providers.");
+  setApiKey(host, "sample-key");
+  expect(snapshot(host).keySet).toBe(true);
+  expect(host.provider).toBeInstanceOf(OpenAICompatProvider);
+});
+
+test("a key and an address typed in Settings stay until Crew ends, whatever the environment says", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "crew-typed-"));
+  const env = { OPENROUTER_API_KEY: "sample-expired", CREW_BASE_URL: "https://old.example/v1" };
+  const host = createHost({ cwd, home: join(cwd, "home"), env });
+  setApiKey(host, "sample-new");
+  ownChange(host, () => setBaseUrl(host, "https://new.example/v1"));
+  mustBeAgreed(host); // every job reads the settings again
+  expect(host.cfg).toMatchObject({ apiKey: "sample-new", baseUrl: "https://new.example/v1" });
+});
+
+test("a settings file that is not JSON does not keep the office shut, and the error names it", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "crew-broken-"));
+  const ws = new FsWorkspace(join(cwd, ".crew"));
+  ws.addBot({ id: "lead", name: "Lead" });
+  ws.addChannel({ id: "landing", leadBotId: "lead", memberBotIds: ["lead"], permissionMode: "supervised" });
+  writeFileSync(join(cwd, ".crew", "channels", "landing", "channel.json"), "<<<<<<< HEAD\n{}");
+  const host = createHost({ cwd, home: cwd, env: {} });
+  expect(() => snapshot(host)).toThrow(/landing.channel\.json is not valid JSON/);
+  expect(() => mustBeAgreed(host)).toThrow(/landing.channel\.json is not valid JSON/);
 });

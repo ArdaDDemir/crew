@@ -1,10 +1,12 @@
 /**
- * Visual + behavior pass against the live office (http://127.0.0.1:7734).
- * Chrome headless via CDP. Not a unit test — run: bun run tour/visual.ts
+ * Visual + behavior pass against a live office.
+ * Chrome headless via CDP. Not a unit test — run: bun run tour/visual.ts <the link that Crew printed>
  */
 const CHROME =
   "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
-const ORIGIN = "http://127.0.0.1:7734";
+const LINK = process.argv[2] ?? "";
+if (!LINK.includes("/#key=")) throw new Error("usage: bun run tour/visual.ts <the link that Crew printed>");
+const ORIGIN = new URL(LINK).origin;
 const PORT = 9333;
 
 type CdpMsg = { id?: number; method?: string; result?: unknown; error?: { message: string } };
@@ -71,7 +73,7 @@ async function main() {
       `--remote-debugging-port=${PORT}`,
       `--user-data-dir=${process.cwd()}\\tour\\.chrome-profile`,
       "--window-size=1440,900",
-      ORIGIN,
+      LINK,
     ],
     { stdout: "ignore", stderr: "ignore" },
   );
@@ -113,7 +115,7 @@ async function main() {
     await send("Runtime.enable");
     await send("Network.enable");
     await send("Network.setCacheDisabled", { cacheDisabled: true });
-    await send("Page.navigate", { url: ORIGIN });
+    await send("Page.navigate", { url: LINK });
     await send("Page.loadEventFired").catch(() => null);
     await Bun.sleep(800);
 

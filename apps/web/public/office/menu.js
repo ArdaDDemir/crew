@@ -2,7 +2,7 @@
 
 import { copyText } from "./dom.js";
 import { activatePane, paneOpen, splitOpen } from "./panes.js";
-import { latestHumanDm } from "./people.js";
+import { dmWith, latestHumanDm } from "./people.js";
 import { messageCopyText, pinMessage } from "./pins.js";
 import { openPersonDm, persistDmPrefs } from "./rail.js";
 import { els, state } from "./state.js";
@@ -62,7 +62,7 @@ function railMenuItems(kind, id) {
       label: "Open to the right",
       run: () => {
         if (kind === "person") {
-          splitOpen("dm", latestHumanDm(id)?.id || `human__${id}`, "right");
+          splitOpen("dm", latestHumanDm(id)?.id || dmWith(id), "right");
         } else {
           splitOpen(kind, id, "right");
         }
@@ -73,7 +73,7 @@ function railMenuItems(kind, id) {
       label: "Open below",
       run: () => {
         if (kind === "person") {
-          splitOpen("dm", latestHumanDm(id)?.id || `human__${id}`, "below");
+          splitOpen("dm", latestHumanDm(id)?.id || dmWith(id), "below");
         } else {
           splitOpen(kind, id, "below");
         }

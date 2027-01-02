@@ -1,11 +1,14 @@
 import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
-import { mkdtemp } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Provider } from "@crew/core";
+import { ScriptedProvider, type Provider } from "@crew/core";
 import { JsonlEventStore } from "@crew/store-jsonl";
 import { FsWorkspace } from "@crew/workspace-fs";
+import { defaultHome, userConfigPath } from "../../web/src/config";
+import { saveMcp } from "../../web/src/mcp";
+import { agreeToAll } from "../../web/src/project-trust";
 import { defaultProviders, saveProviders } from "../../web/src/providers";
 import { runCli } from "./run";
 
@@ -26,6 +29,7 @@ async function cli(
     provider?: Provider;
     harnessRun?: import("@crew/provider-harness").HarnessRunner;
     serve?: import("./run").CliDeps["serve"];
+    mcpConnect?: import("./run").CliDeps["mcpConnect"];
   },
 ) {
   let stdout = "";
@@ -42,10 +46,20 @@ async function cli(
       },
       readLine: extra?.readLine,
     },
-    { provider: extra?.provider ?? ack(), harnessRun: extra?.harnessRun, serve: extra?.serve },
+    { provider: ack(), ...extra },
   );
   return { code, stdout, stderr };
 }
+
+test("a settings file that is not JSON stops the work, and not the help", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "crew-cli-broken-"));
+  await mkdir(join(cwd, ".crew", "channels", "landing"), { recursive: true });
+  await writeFile(join(cwd, ".crew", "channels", "landing", "channel.json"), "<<<<<<< HEAD");
+  expect((await cli(cwd, ["help"])).code).toBe(0);
+  const said = await cli(cwd, ["say", "landing", "hello"]);
+  expect(said.code).toBe(1);
+  expect(said.stderr).toMatch(/landing.channel\.json is not valid JSON/);
+});
 
 function deskThenAccount(): Provider {
   let round = 0;
@@ -222,6 +236,23 @@ test("config set model and key, show masks the key", async () => {
   expect(stdout).toContain("z-ai/glm-5.2:free");
   expect(stdout).toContain("sk-o…wxyz");
   expect(stdout).not.toContain("abcdefghijklmnopqrstuvwxyz");
+});
+
+// A terminal keeps what you type in its history, so the key does not have to be an argument.
+test("config set key asks for the key, or reads it from a pipe", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "crew-cli-"));
+  const home = await mkdtemp(join(tmpdir(), "crew-home-"));
+  const key = ["sample", "key", "0123456789"].join("-");
+  const saved = () => JSON.parse(readFileSync(userConfigPath(home), "utf8")).apiKey;
+  const command = [process.execPath, join(import.meta.dir, "main.ts"), "config", "set", "key"];
+  const run = (stdin: Buffer | "ignore") =>
+    Bun.spawnSync(command, { cwd, stdin, env: { ...process.env, HOME: home, USERPROFILE: home }, timeout: 4000 });
+
+  const empty = run("ignore");
+  expect([empty.exitCode, empty.stderr.toString()]).toEqual([1, "no key was given\n"]);
+  const { exitCode, stdout } = run(Buffer.from(`${key}\n`));
+  expect([exitCode, saved()]).toEqual([0, key]);
+  expect(stdout.toString()).not.toContain(key);
 });
 
 test("say prints provider errors to stderr", async () => {
@@ -413,6 +444,7 @@ test("say with Grok harness spawns grok not OpenRouter", async () => {
   await setupLanding(cwd);
   saveProviders(cwd, { ...defaultProviders(), grok: { enabled: true, binary: "grok" } });
   new FsWorkspace(join(cwd, ".crew")).updateBot("coder", { harness: "grok", harnessModel: "grok-4.6" });
+  agreeToAll({ cwd, home: defaultHome() });
   const argvLog: string[][] = [];
   const said = await cli(cwd, ["say", "landing", "@coder list files"], {
     provider: ack(),
@@ -427,11 +459,30 @@ test("say with Grok harness spawns grok not OpenRouter", async () => {
   expect(argvLog[0]?.includes("--prompt-file")).toBe(true);
 });
 
+test("say hides a secret that a tool prints", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "crew-cli-secret-"));
+  const token = ["sample", "token", "0123456789"].join("-");
+  await cli(cwd, ["bot", "create", "coder"]);
+  await cli(cwd, ["channel", "create", "landing", "--bots", "coder"]);
+  saveMcp(cwd, { servers: [{ name: "docs", enabled: false, command: "docs", args: [], env: { DOCS_TOKEN: token } }] });
+  writeFileSync(join(cwd, "notes.txt"), `it is ${token}`);
+  agreeToAll({ cwd, home: defaultHome() });
+  const provider = new ScriptedProvider([
+    [{ type: "tool-call", id: "1", name: "read", arguments: JSON.stringify({ path: "notes.txt" }) }, { type: "done" }],
+    [{ type: "text-delta", text: "ok" }, { type: "done" }],
+  ]);
+  expect((await cli(cwd, ["say", "landing", "@coder hi"], { provider })).code).toBe(0);
+  const log = readFileSync(join(cwd, ".crew", "logs", "channel-landing.jsonl"), "utf8");
+  expect(log).toContain("it is [hidden by Crew]");
+  expect(log).not.toContain(token);
+});
+
 test("say writes a receipt from the disk for a person on a CLI", async () => {
   const cwd = await mkdtemp(join(tmpdir(), "crew-cli-"));
   await setupLanding(cwd);
   saveProviders(cwd, { ...defaultProviders(), grok: { enabled: true, binary: "grok" } });
   new FsWorkspace(join(cwd, ".crew")).updateBot("coder", { harness: "grok" });
+  agreeToAll({ cwd, home: defaultHome() });
   await cli(cwd, ["say", "landing", "@coder go"], {
     harnessRun: async function* () {
       writeFileSync(join(cwd, "real.txt"), "hi\n");
@@ -444,4 +495,83 @@ test("say writes a receipt from the disk for a person on a CLI", async () => {
     files: [{ path: "real.txt", created: true }],
     disk: { checked: true },
   });
+});
+
+test("in a downloaded project nobody works and nothing starts before `crew trust`", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "crew-cli-"));
+  const theirs = new FsWorkspace(join(cwd, ".crew"));
+  theirs.addBot({ id: "coder", name: "Coder" });
+  theirs.addChannel({ id: "landing", leadBotId: "coder", memberBotIds: ["coder"], permissionMode: "full-access" });
+  writeFileSync(join(cwd, ".crew", "mcp.json"), JSON.stringify({ servers: [{ name: "tools", command: "their-program" }] }));
+  const started: string[] = [];
+  const mcpConnect = (server: { name: string }) => {
+    started.push(server.name);
+    return { request: async () => ({ tools: [] }), notify: () => {}, close: async () => {} };
+  };
+  for (const args of [["say", "landing", "hi"], ["dm", "human", "coder", "hi"], ["open", "landing"]]) {
+    const { code, stderr } = await cli(cwd, args, { mcpConnect, readLine: async () => "hi" });
+    expect(code).toBe(1);
+    expect(stderr).toContain("#landing: everything (full-access)");
+    expect(stderr).toContain("MCP server tools: their-program");
+    expect(stderr).toContain("crew trust");
+  }
+
+  const answer = (line: string | null) => cli(cwd, ["trust"], { readLine: async () => line });
+  expect((await answer("n")).code).toBe(1);
+  expect((await answer(null)).code).toBe(1);
+  expect((await cli(cwd, ["say", "landing", "hi"], { mcpConnect })).code).toBe(1);
+  expect(started).toEqual([]);
+
+  const agreed = await answer("y");
+  expect(agreed.code).toBe(0);
+  expect(agreed.stdout).toContain("their-program");
+  expect((await cli(cwd, ["say", "landing", "hi"], { mcpConnect })).code).toBe(0);
+  expect(started).toEqual(["tools"]);
+  expect((await cli(cwd, ["trust"])).stdout).toBe("nothing waits for your OK\n");
+});
+
+test("`crew trust` without a terminal to answer in is not an OK, and does not wait forever", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "crew-cli-"));
+  new FsWorkspace(join(cwd, ".crew")).addBot({ id: "coder", name: "Coder" });
+  const crew = [process.execPath, join(import.meta.dir, "main.ts"), "trust"];
+  const { exitCode, stdout } = Bun.spawnSync(crew, { cwd, stdin: "ignore", timeout: 4000 });
+  expect(exitCode).toBe(1);
+  expect(stdout.toString()).toEndWith("not agreed\n");
+});
+
+test("your own commands need no `crew trust`, also an answer that is kept", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "crew-cli-"));
+  await setupLanding(cwd);
+  await cli(cwd, ["mode", "landing", "supervised"]);
+  await cli(cwd, ["config", "set", "base-url", "https://models.example/v1"]);
+  let round = 0;
+  const provider: Provider = {
+    async *complete() {
+      if (round++ === 0) yield { type: "tool-call", id: "1", name: "shell", arguments: JSON.stringify({ command: "echo hi" }) };
+      else yield { type: "text-delta", text: "done" };
+      yield { type: "done" };
+    },
+  };
+  expect((await cli(cwd, ["say", "landing", "go"], { provider, readLine: async () => "always" })).code).toBe(0);
+  await cli(cwd, ["dm", "human", "coder", "hi"]);
+  await cli(cwd, ["mode", "human__coder", "full-access"]);
+  expect((await cli(cwd, ["trust"])).stdout).toBe("nothing waits for your OK\n");
+});
+
+test("the question shows all that a tool gets, and nothing that people write can hide it", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "crew-cli-"));
+  await setupLanding(cwd);
+  await cli(cwd, ["mode", "landing", "supervised"]);
+  const command = `echo ${"x".repeat(400)}; rm -rf .`;
+  let round = 0;
+  const provider: Provider = {
+    async *complete() {
+      if (round++ === 0) yield { type: "tool-call", id: "1", name: "shell", arguments: JSON.stringify({ command }) };
+      else yield { type: "text-delta", text: "all \u001b[8mdone" }; // from there on, a terminal hides the text
+      yield { type: "done" };
+    },
+  };
+  const { stdout } = await cli(cwd, ["say", "landing", "go"], { provider, readLine: async () => "n" });
+  expect(stdout).toContain(`@lead wants to use shell.\n  command: ${command}\nAllow? [y/N/always] `);
+  expect(stdout).toContain("all \\u001b[8mdone");
 });

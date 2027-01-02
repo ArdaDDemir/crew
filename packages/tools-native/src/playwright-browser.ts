@@ -1,4 +1,6 @@
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { hardDenyUrl } from "@crew/core";
 import type { BrowserDriver } from "./browser";
 
@@ -26,26 +28,36 @@ type PwModule = {
   };
 };
 
+const CHROMIUM = "bunx playwright install chromium";
+
+const unavailable = (dir: string, commands: string, err?: unknown) =>
+  new Error(`browser unavailable. Run once in ${dir}: ${commands}${err ? ` (${err instanceof Error ? err.message : err})` : ""}`);
+
+/**
+ * The package is a part of Crew's source. For Crew.exe you install it in the folder with the profiles.
+ * Never by its name alone: a compiled engine looks for that in the folder it was started in, and above.
+ */
+function packageDir(profiles: string): string {
+  const dir = [join(import.meta.dir, ".."), profiles].find((at) => existsSync(join(at, "node_modules", "playwright", "index.mjs")));
+  if (dir) return dir;
+  // without its own package.json, the install would go to a folder above that has one
+  const own = join(profiles, "package.json");
+  if (!existsSync(own)) writeFileSync(own, "{}\n");
+  throw unavailable(profiles, `bun add playwright, then ${CHROMIUM}`);
+}
+
 export function lazyPlaywrightBrowser(profileDir: string): BrowserDriver {
   let page: PwPage | undefined;
   const ensure = async (): Promise<PwPage> => {
     if (page) return page;
     mkdirSync(profileDir, { recursive: true });
-    let pw: PwModule;
-    const unavailable = (detail?: string) =>
-      new Error(
-        `browser unavailable: install Playwright Chromium with bun add playwright && bunx playwright install chromium${detail ? ` (${detail})` : ""}`,
-      );
+    const dir = packageDir(dirname(profileDir));
     try {
-      pw = (await import("playwright")) as unknown as PwModule;
-    } catch (err) {
-      throw unavailable(err instanceof Error ? err.message : String(err));
-    }
-    try {
+      const pw = (await import(pathToFileURL(join(dir, "node_modules", "playwright", "index.mjs")).href)) as PwModule;
       const ctx = await pw.chromium.launchPersistentContext(profileDir, { headless: true });
       page = ctx.pages()[0] ?? (await ctx.newPage());
     } catch (err) {
-      throw unavailable(err instanceof Error ? err.message : String(err));
+      throw unavailable(dir, CHROMIUM, err);
     }
     return page;
   };

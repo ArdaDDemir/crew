@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ScriptedProvider } from "@crew/core";
 import { createChannel, sayChannel } from "./host";
+import { ownerFetch } from "./office-key";
+import { agreeToAll } from "./project-trust";
 import { defaultProviders, saveProviders } from "./providers";
 import { startServer } from "./server";
 
@@ -29,9 +31,10 @@ async function office() {
   saveProviders(cwd, { ...defaultProviders(), claude: { enabled: true, binary: "claude" } });
   host.workspace.addBot({ id: "coder", name: "Coder", harness: "claude" });
   createChannel(host, { id: "landing", memberBotIds: ["coder"], leadBotId: "coder" });
+  agreeToAll(host);
   const send = async (method: string, path: string, body?: unknown) => {
     const headers = { "Content-Type": "application/json" };
-    const res = await fetch(`${url}${path}`, { method, headers, body: body ? JSON.stringify(body) : undefined });
+    const res = await ownerFetch(host.key)(`${url}${path}`, { method, headers, body: body ? JSON.stringify(body) : undefined });
     return { status: res.status, text: await res.text() };
   };
   return { envs, host, send };
@@ -48,9 +51,9 @@ test("a person works with the default account, or with their own", async () => {
   await sayChannel(host, "landing", "@coder go");
   await send("PATCH", "/api/bot/coder", { harnessAccount: "computer" });
   await sayChannel(host, "landing", "@coder go");
-  // without an account the environment is not touched at all
   expect(envs.map((env) => env?.ANTHROPIC_API_KEY)).toEqual([undefined, "sample-key-work", "sample-key-home", undefined]);
-  expect(envs[0]).toBeUndefined();
+  // without an account the CLI works as it does in your terminal
+  expect(envs[0]).toEqual({ ...process.env } as Record<string, string>);
 });
 
 test("no answer of the server holds a key", async () => {

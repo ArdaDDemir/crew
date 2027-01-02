@@ -26,16 +26,20 @@ crew dms show <a> <b>
 crew dms show <threadId>   # also human__bot__t… (`ADR-0025`)
 crew open <channel>     (/thinking /verbose /mode /stop /quit)
 crew log <channel> [--thinking] [--verbose]
-crew config set model|fallback|key|base-url|allowed <value>
+crew config set model|fallback|base-url|allowed <value>
+crew config set key     # asks for it, or reads it from a pipe
 crew config show
+crew trust [--yes]
 crew serve [--port N] [--cwd DIR] [--hostname 127.0.0.1] [--cors ORIGIN]
 ```
 
-`crew serve` starts the same loopback office as `bun run ui` (`ADR-0048`). Hostname must be loopback. `--cors` is opt-in. Invite: `Authorization: Bearer` or JSON `token`. Not a TUI.
+`crew serve` starts the same loopback office as `bun run ui` (`ADR-0048`). Hostname must be loopback. `--cors` is opt-in. Prints the link with the key of this start (`ADR-0077`). Not a TUI.
+
+`crew trust` shows what the files of this project turn on and asks for your OK (`ADR-0078`). `--yes` skips the question. Until then `say`, `dm`, and `open` exit 1 with the same list. What you change with `crew` needs no OK.
 
 `--bots` is the membership list. The human is always included. `--soul FILE` writes `SOUL.md`. Human `crew skill add` may write onto any bot; agents still use `skill_acquire` (copy or self-write only).
 
-`say` / `dm` / `open` call OpenRouter when `OPENROUTER_API_KEY` is set. `--yes` allows asked tools for that process. `always` at a prompt writes `.crew/permissions.json` (`ADR-0018`).
+`say` / `dm` / `open` call OpenRouter when `OPENROUTER_API_KEY` is set. `--yes` allows asked tools for that process. `always` at a prompt writes `.crew/permissions.json` (`ADR-0018`). A question shows all that the tool gets. Control codes in what people write, and in files, are printed as their number, so they cannot change the terminal (`ADR-0082`).
 
 Default live output is the channel account only (`→ bot → model` then `bot: …`). Desk work is hidden:
 
@@ -62,7 +66,7 @@ The account prints when that bot’s desk round finishes (not tool-round mutter)
 
 ## Config
 
-Env: `OPENROUTER_API_KEY`, optional `CREW_BASE_URL` / `CREW_MODEL`. Files: `~/.crew/config.json`, `.crew/config.json`.
+Env: `OPENROUTER_API_KEY`, optional `CREW_BASE_URL` / `CREW_MODEL`. Programs that `crew` starts do not get the key (`ADR-0080`). Files: `~/.crew/config.json`, `.crew/config.json`.
 
 The same engine is `bun run ui` (`docs/specs/web-ui.md`).
 

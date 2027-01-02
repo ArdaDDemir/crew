@@ -119,6 +119,17 @@ export function appendThinking(botId, text, ts) {
   pinBottom();
 }
 
+/** An <img> cannot send the key, so the picture is fetched and handed to it. */
+async function loadShot(img, path) {
+  try {
+    const url = URL.createObjectURL(await (await api(`/api/shot?path=${encodeURIComponent(path)}`)).blob());
+    img.onload = img.onerror = () => URL.revokeObjectURL(url);
+    img.src = url;
+  } catch {
+    img.remove();
+  }
+}
+
 export function appendTool(botId, name, args, output, shot) {
   if (!name && !shot) return;
   const turn = ensureTurn(botId);
@@ -145,9 +156,8 @@ export function appendTool(botId, name, args, output, shot) {
     const img = document.createElement("img");
     img.className = "desk-shot";
     img.alt = "Browser screenshot";
-    img.onerror = () => img.remove();
-    img.src = `/api/shot?path=${encodeURIComponent(path)}`;
     li.append(img);
+    loadShot(img, path);
   }
   pinBottom();
 }

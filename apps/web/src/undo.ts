@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, relative, resolve } from "node:path";
+import { dirname, relative } from "node:path";
 import { isDeniedPath, isInsideWorkspace, planUndo, turnPatches, type TurnReceipt } from "@crew/core";
+import { realPlace } from "@crew/tools-native";
 import { clock, type Host } from "./host";
 
 function readText(path: string): string | null {
@@ -36,18 +37,23 @@ export function undoTurn(
   const receipt = events.find((e) => e.id === receiptId)?.payload as Partial<TurnReceipt> | undefined;
   if (receipt?.disk && !receipt.disk.undo) throw new Error("this turn cannot be undone as a whole, so nothing was changed");
   // one name per file, however the bot spelled it
+  const places = new Map<string, string>();
   const names = new Map<string, string>();
   const patches = turnPatches(events, receiptId).map((patch) => {
-    const name = relative(host.cwd, resolve(host.cwd, patch.path)).replaceAll("\\", "/");
+    const place = realPlace(host.cwd, patch.path);
+    if (!isInsideWorkspace(host.cwd, place) || isDeniedPath(place)) {
+      throw new Error(`${patch.path} is outside what Crew may write`);
+    }
+    const name = relative(host.cwd, place).replaceAll("\\", "/");
+    // a file that is gone keeps the spelling of the log
     const key = process.platform === "win32" ? name.toLowerCase() : name;
     if (!names.has(key)) names.set(key, name);
+    places.set(names.get(key)!, place);
     return { ...patch, path: names.get(key)! };
   });
   if (!patches.length) throw new Error("there is nothing to undo in this turn");
 
-  const abs = (path: string) => resolve(host.cwd, path);
-  const refused = patches.find(({ path }) => !isInsideWorkspace(host.cwd, abs(path)) || isDeniedPath(abs(path)));
-  if (refused) throw new Error(`${refused.path} is outside what Crew may write`);
+  const abs = (path: string) => places.get(path)!;
 
   const before = new Map<string, string | null>();
   const { files, conflicts } = planUndo(patches, (path) => {

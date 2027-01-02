@@ -1,15 +1,16 @@
 import { watchPayload, type Host } from "./host";
 import { messageOf } from "./http";
+import type { Viewer } from "./humans";
 
 /** Server-sent events: one line whenever posted counts or the roster change. */
-export function watchStream(host: Host, req: Request): Response {
+export function watchStream(host: Host, req: Request, me: Viewer): Response {
   const encoder = new TextEncoder();
   let last = "";
   let timer: ReturnType<typeof setInterval> | undefined;
   const stream = new ReadableStream({
     start(controller) {
       const send = () => {
-        const payload = JSON.stringify(watchPayload(host));
+        const payload = JSON.stringify(watchPayload(host, me));
         if (payload === last) return;
         last = payload;
         controller.enqueue(encoder.encode(`data: ${payload}\n\n`));
@@ -38,7 +39,7 @@ export function watchStream(host: Host, req: Request): Response {
   return new Response(stream, {
     headers: {
       "Content-Type": "text/event-stream; charset=utf-8",
-      "Cache-Control": "no-cache",
+      "Cache-Control": "no-store",
       Connection: "keep-alive",
     },
   });
@@ -79,7 +80,7 @@ export function ndjsonStream(
   return new Response(stream, {
     headers: {
       "Content-Type": "application/x-ndjson; charset=utf-8",
-      "Cache-Control": "no-cache",
+      "Cache-Control": "no-store",
     },
   });
 }
