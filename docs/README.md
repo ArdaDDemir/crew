@@ -16,7 +16,7 @@ Law: repo-root [`AGENTS.md`](../AGENTS.md). If a file here disagrees, AGENTS + `
 | [specs/provider.md](specs/provider.md) | `complete()` port + harness spawn |
 | [specs/edge-cases.md](specs/edge-cases.md) | Catalog; fixed items point at ADRs |
 | [../SECURITY.md](../SECURITY.md) | What protects you, what does not, and how to report a problem |
-| [versioning.md](versioning.md) | 0.x semver. Current **0.19.0**; newer work is `[Unreleased]` |
+| [versioning.md](versioning.md) | 0.x semver. Current **0.20.0**; newer work is `[Unreleased]` |
 | [roadmap.md](roadmap.md) | **What comes next, ranked** |
 | [todos/now.md](todos/now.md) | What is in, by release |
 | [todos/multi-human-remote.md](todos/multi-human-remote.md) | Parked: public bind. Loopback `crew serve` is in (`ADR-0048`) |

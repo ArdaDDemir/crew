@@ -4,6 +4,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [`do
 
 ## [Unreleased]
 
+## [0.20.0] - 2027-01-02
+
 ### Security
 
 - **Commands run in a sandbox on Windows.** They can write only in the project, cannot read Crew's keys, and cannot change what starts programs later, such as `.git/hooks`. A command that needs more asks you, also in `auto-accept`. Git Bash, `git push -u`, and `bun install` in a workspace are of that kind. `full-access` works as before ([ADR-0086](docs/adr/0086-commands-run-in-a-sandbox.md)).
