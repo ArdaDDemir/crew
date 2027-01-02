@@ -66,7 +66,6 @@ packages/store-jsonl   append-only JSONL EventStore
 packages/workspace-fs  .crew/ bots + channels on disk; compares the project folder for CLI receipts
 packages/tools-native  read / apply_patch / list_dir / shell
 packages/provider-openai  OpenRouter-compatible adapter
-packages/provider-grok    Grok CLI spawn adapter (`ADR-0034`)
 packages/provider-harness Claude / Codex / OpenCode / Grok spawn (`ADR-0035`)
 apps/cli               `crew` argv adapter
 apps/web               local UI adapter (Bun.serve); providers, jobs, mcp json

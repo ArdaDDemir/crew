@@ -31,7 +31,6 @@ They are plain text in `~/.crew`, so a backup or a synced folder takes them alon
 ## Housekeeping
 
 - Crew.exe keeps painting the floor while it is minimized: WebView2 has to be told that it is hidden (`SetIsVisible`), and the page is not. Notifications and a running job have to survive that.
-- Nothing uses `packages/provider-grok` any more, and it starts Grok with everything allowed. Delete it.
 
 ## Not planned
 
