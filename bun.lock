@@ -52,7 +52,6 @@
       "version": "0.1.0",
       "dependencies": {
         "@crew/core": "workspace:*",
-        "@crew/provider-grok": "workspace:*",
         "@crew/provider-harness": "workspace:*",
         "@crew/provider-openai": "workspace:*",
         "@crew/store-jsonl": "workspace:*",
@@ -63,13 +62,6 @@
     "packages/core": {
       "name": "@crew/core",
       "version": "0.1.0",
-    },
-    "packages/provider-grok": {
-      "name": "@crew/provider-grok",
-      "version": "0.1.0",
-      "dependencies": {
-        "@crew/core": "workspace:*",
-      },
     },
     "packages/provider-harness": {
       "name": "@crew/provider-harness",
@@ -118,8 +110,6 @@
     "@crew/desktop": ["@crew/desktop@workspace:apps/desktop"],
 
     "@crew/discord": ["@crew/discord@workspace:apps/discord"],
-
-    "@crew/provider-grok": ["@crew/provider-grok@workspace:packages/provider-grok"],
 
     "@crew/provider-harness": ["@crew/provider-harness@workspace:packages/provider-harness"],
 
